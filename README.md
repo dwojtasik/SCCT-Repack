@@ -41,6 +41,7 @@ With use of SCCT-Repack I was able to prepare some quality improvements for Spli
 - High FPS physics fix (`HighFpsForcedTickrate=35` in `Remaster.ini`).
   - Fixes ropes / hanging objects that are swaying too fast due to too high tickrate.
   - Possibly also solves issues with NPC pathfinding on high FPS.
+- Alt-tab / resolution change resets the Direct3D device instead of recreating it, so the Shader Model 3 shaders are not cached again ("Caching shaders").
 - Bink videos support up to 4K (stock is 640×480).
   - Links to remastered 4K videos with all audio tracks are in [installation details](#installation-of-remastered-version-and-best-settings).
 - Localization support (includes all retail and fan translations).
@@ -94,6 +95,31 @@ https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
 - Option to display current mission statistics - same screen that is displayed after end of the level (`EnableOpsatStatistics` in `Remaster.ini`).
 - OPSAT menu centering (`EnableOpsatCentering` in `Remaster.ini`): the OPSAT main menu is moved up to the middle of its panel vertically.
 - Bathhouse vent fix (`FixBathhouseVentEnemySpotted` in `Remaster.ini`): in Bathhouse, the night vision guard below the vent room seeing Sam crawl in the vent no longer counts as TIMES IDENTIFIED AS INTRUDER (the guard still reacts the same way).
+- Reactive shoulder light (`EnableReactiveShoulderLight` in `Remaster.ini`), as in Double Agent v1: the radio light on Sam's shoulder keeps its colour while he is hidden, turns yellow while he is lit enough for the guards to see him and red once he has been identified as an intruder, an alarm has been raised or a body has been found (the statistics that lower the mission rating). Red stays until the end of the level.
+- Minimal HUD (`MinimalHUD` in `Remaster.ini`): only the reticle, the interaction box (top right), mission countdowns and the gadget selection while Ctrl is held stay on screen.
+- Added proper first person camera mode for whole game.
+  - All Sam's actions were verified in FPP view and updated for immersive feel.
+  - Movement was adjusted in FPP (sidestepping, aiming, move on pipes, corner peek).
+  - FPP view can be enabled for any difficulty in Remaster.ini with EnableFirstPersonMode=1.
+  - Saves are mostly compatible between TPP and FPP ones. There could be initial camera cut to new perspective though.
+- Added new difficulties (`EnableCustomDifficulties` in `Remaster.ini`):
+  - HARDCORE
+    - based on EXPERT
+    - saving is disabled
+  - REALISTIC
+    - based on HARDCORE
+    - minimal HUD is enforced
+    - limited hack time to 40% of expert
+    - limited OCP charges to 10
+      - charge level is visible by light indicator on SC pistol as it goes darker with every shot
+      - when light turns orange it means that SC pistol has no more charges
+    - alarms/bodies found/cameras spotting are counted as intruder detected
+    - guards fighting with Sam are also counted as intruder detected
+  - I AM A SPLINTER CELL
+    - based on REALISTIC
+    - FPP camera is enforced
+    - limited hack time to 25% of expert
+    - limited OCP charges to 5
 
 Modification was tested on Steam and Ubisoft Connect version but should work with any DRM version.
 

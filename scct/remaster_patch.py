@@ -20,8 +20,13 @@ read from ``Remaster.ini``:
     [Gameplay]  EnableCustomLoadouts, CustomLoadoutMax*Amount (CUSTOM briefing loadout),
                 EnableOpsatStatistics (OPSAT MISSION STATISTICS page),
                 EnableOpsatCentering (OPSAT menu centered),
-                FixBathhouseVentEnemySpotted (Bathhouse vent sighting not counted)
-    [Physics]   HighFpsForcedTickrate - hanging-lamp / cable Tick Hz (0 = original)
+                FixBathhouseVentEnemySpotted (Bathhouse vent sighting not counted),
+                EnableReactiveShoulderLight, ShoulderLight* (shoulder light colours),
+                EnableCustomDifficulties (HARDCORE: EXPERT without saving; REALISTIC: + minimal HUD;
+                I AM A SPLINTER CELL: + first person),
+                MinimalHUD (reticle, interaction box and gadget selection only),
+                EnableFirstPersonMode (first person camera, always on)
+    [Physics]   HighFpsForcedTickrate - hanging-lamp / cable / rope Tick Hz (0 = original)
     [UI]        DisplayDialogs overlay, DialogShowVideos Bink transcript, DialogShowBarks P_Barks cues
 
 4K Bink support is always on (no INI key).
@@ -194,6 +199,46 @@ EnableOpsatCentering=1
 ;     not count as TIMES IDENTIFIED AS INTRUDER (the guard still reacts)
 ; 0 = original
 FixBathhouseVentEnemySpotted=1
+; 1 = reactive shoulder light (as in Double Agent v1): Sam's radio light on the shoulder
+;     keeps its colour while he is hidden, turns orange while he is visible (lit enough
+;     for the guards to see him) and red once he has been identified as an intruder, an
+;     alarm has been raised or a body has been found; red stays until the end of the level. Only the shoulder light changes: the goggle
+;     lights keep their colour.
+; 0 = original light
+EnableReactiveShoulderLight=1
+; How lit Sam must be for orange (the game's visibility levels):
+; 1 = barely visible, 2 = partially, 3 = mostly, 4 = fully visible
+ShoulderLightVisibleLevel=1
+; Colours as Unreal hue 0-255 (0 = red, 20 = orange, 40 = yellow, 85 = green, 170 = blue)
+ShoulderLightVisibleHue=30
+ShoulderLightIdentifiedHue=0
+; 0 = full colour ... 255 = white
+ShoulderLightSaturation=0
+; 1 = add three new game difficulties after EXPERT:
+;     HARDCORE: EXPERT with saving turned off (no quick save, quick load, saves or
+;     checkpoints; a failed mission restarts the level). Loading a save from the LOAD GAME
+;     menu and restarting the level still work. The CUSTOM briefing loadout becomes
+;     NO ITEMS: no ammo and no gadgets, not editable (the mission's own loadouts can still
+;     be picked).
+;     REALISTIC: HARDCORE with the minimal HUD (as MinimalHUD=1), 40% of the EXPERT time for
+;     the hacking minigame, 10 OCP shots per mission, and every body found, alarm raised,
+;     camera that sees Sam or guard who starts a fight with him counted as TIMES IDENTIFIED
+;     AS INTRUDER.
+;     I AM A SPLINTER CELL: REALISTIC in first person (as EnableFirstPersonMode=1), 25% of
+;     the EXPERT time for the hacking minigame and 5 OCP shots per mission.
+; 0 = original difficulties
+EnableCustomDifficulties=1
+; 1 = minimal HUD: only the reticle, the interaction box (top right), mission countdowns and
+;     the gadget selection while Ctrl is held are shown; health, weapon / ammo, light and noise
+;     meters, messages, objective / note popups and the other HUD parts are hidden
+; 0 = full HUD
+MinimalHUD=0
+; 1 = first person camera, always on: the view is pinned to Sam's eyes in every action and
+;     follows his animations (doors, locks, ledges, ladders...); he looks up / down as fast
+;     as left / right. SplinterCell3Settings.ini is changed in memory only (the file is not
+;     modified). I AM A SPLINTER CELL (EnableCustomDifficulties) is always first person.
+; 0 = original camera
+EnableFirstPersonMode=0
 
 
 [LocalizationKeys]
@@ -224,12 +269,61 @@ CustomLoadoutHint.pol=LPM: WIĘCEJ   PPM: MNIEJ
 CustomLoadoutHint.prt=ESQ.: MAIS   DIR.: MENOS
 CustomLoadoutHint.rus=ЛКМ: БОЛЬШЕ   ПКМ: МЕНЬШЕ
 CustomLoadoutHint.svk=ĽTM: VIAC   PTM: MENEJ
+; HARDCORE new game difficulty
+Hardcore.cze=HARDCORE
+Hardcore.deu=HARDCORE
+Hardcore.esp=EXTREMO
+Hardcore.fra=HARDCORE
+Hardcore.hun=HARDCORE
+Hardcore.int=HARDCORE
+Hardcore.ita=ESTREMO
+Hardcore.pol=HARDCORE
+Hardcore.prt=EXTREMO
+Hardcore.rus=ХАРДКОР
+Hardcore.svk=HARDCORE
+; REALISTIC new game difficulty (HARDCORE + minimal HUD)
+Realistic.cze=REALISTICKÁ
+Realistic.deu=REALISTISCH
+Realistic.esp=REALISTA
+Realistic.fra=RÉALISTE
+Realistic.hun=VALÓSÁGHŰ
+Realistic.int=REALISTIC
+Realistic.ita=REALISTICO
+Realistic.pol=REALISTYCZNY
+Realistic.prt=REALISTA
+Realistic.rus=РЕАЛИСТИЧНЫЙ
+Realistic.svk=REALISTICKÁ
+; I AM A SPLINTER CELL new game difficulty (REALISTIC in first person; SPLINTER CELL stays
+; untranslated)
+IAmASplinterCell.cze=JSEM SPLINTER CELL
+IAmASplinterCell.deu=ICH BIN EIN SPLINTER CELL
+IAmASplinterCell.esp=SOY UN SPLINTER CELL
+IAmASplinterCell.fra=JE SUIS UN SPLINTER CELL
+IAmASplinterCell.hun=SPLINTER CELL VAGYOK
+IAmASplinterCell.int=I AM A SPLINTER CELL
+IAmASplinterCell.ita=SONO UNO SPLINTER CELL
+IAmASplinterCell.pol=JESTEM SPLINTER CELL
+IAmASplinterCell.prt=SOU UM SPLINTER CELL
+IAmASplinterCell.rus=Я - SPLINTER CELL
+IAmASplinterCell.svk=SOM SPLINTER CELL
+; CUSTOM briefing loadout while playing HARDCORE (no ammo, no gadgets)
+NoItemsLoadout.cze=BEZ VYBAVENÍ
+NoItemsLoadout.deu=KEINE AUSRÜSTUNG
+NoItemsLoadout.esp=SIN EQUIPO
+NoItemsLoadout.fra=AUCUN ÉQUIPEMENT
+NoItemsLoadout.hun=NINCS FELSZERELÉS
+NoItemsLoadout.int=NO ITEMS
+NoItemsLoadout.ita=NESSUN OGGETTO
+NoItemsLoadout.pol=BEZ WYPOSAŻENIA
+NoItemsLoadout.prt=SEM EQUIPAMENTO
+NoItemsLoadout.rus=БЕЗ СНАРЯЖЕНИЯ
+NoItemsLoadout.svk=BEZ VÝBAVY
 
 
 [Physics]
 ; EXPERIMENTAL OPTION !
-; Tick frequency for hanging lamps and swaying cables (ESoftBody / ESBRope / ERope)
-; Default is ~35 Hz
+; Tick frequency for hanging lamps and swaying cables (ESoftBody / ESBRope / ERope); while Sam
+; is on a rope, ropes tick every frame so he stays in step with them. Default is ~35 Hz
 ; 0 = original high-FPS tick behaviour.
 HighFpsForcedTickrate=35
 
@@ -300,6 +394,55 @@ CustomLoadoutHint.pol=LPM: WIĘCEJ   PPM: MNIEJ
 CustomLoadoutHint.prt=ESQ.: MAIS   DIR.: MENOS
 CustomLoadoutHint.rus=ЛКМ: БОЛЬШЕ   ПКМ: МЕНЬШЕ
 CustomLoadoutHint.svk=ĽTM: VIAC   PTM: MENEJ
+; HARDCORE new game difficulty
+Hardcore.cze=HARDCORE
+Hardcore.deu=HARDCORE
+Hardcore.esp=EXTREMO
+Hardcore.fra=HARDCORE
+Hardcore.hun=HARDCORE
+Hardcore.int=HARDCORE
+Hardcore.ita=ESTREMO
+Hardcore.pol=HARDCORE
+Hardcore.prt=EXTREMO
+Hardcore.rus=ХАРДКОР
+Hardcore.svk=HARDCORE
+; REALISTIC new game difficulty (HARDCORE + minimal HUD)
+Realistic.cze=REALISTICKÁ
+Realistic.deu=REALISTISCH
+Realistic.esp=REALISTA
+Realistic.fra=RÉALISTE
+Realistic.hun=VALÓSÁGHŰ
+Realistic.int=REALISTIC
+Realistic.ita=REALISTICO
+Realistic.pol=REALISTYCZNY
+Realistic.prt=REALISTA
+Realistic.rus=РЕАЛИСТИЧНЫЙ
+Realistic.svk=REALISTICKÁ
+; I AM A SPLINTER CELL new game difficulty (REALISTIC in first person; SPLINTER CELL stays
+; untranslated)
+IAmASplinterCell.cze=JSEM SPLINTER CELL
+IAmASplinterCell.deu=ICH BIN EIN SPLINTER CELL
+IAmASplinterCell.esp=SOY UN SPLINTER CELL
+IAmASplinterCell.fra=JE SUIS UN SPLINTER CELL
+IAmASplinterCell.hun=SPLINTER CELL VAGYOK
+IAmASplinterCell.int=I AM A SPLINTER CELL
+IAmASplinterCell.ita=SONO UNO SPLINTER CELL
+IAmASplinterCell.pol=JESTEM SPLINTER CELL
+IAmASplinterCell.prt=SOU UM SPLINTER CELL
+IAmASplinterCell.rus=Я - SPLINTER CELL
+IAmASplinterCell.svk=SOM SPLINTER CELL
+; CUSTOM briefing loadout while playing HARDCORE (no ammo, no gadgets)
+NoItemsLoadout.cze=BEZ VYBAVENÍ
+NoItemsLoadout.deu=KEINE AUSRÜSTUNG
+NoItemsLoadout.esp=SIN EQUIPO
+NoItemsLoadout.fra=AUCUN ÉQUIPEMENT
+NoItemsLoadout.hun=NINCS FELSZERELÉS
+NoItemsLoadout.int=NO ITEMS
+NoItemsLoadout.ita=NESSUN OGGETTO
+NoItemsLoadout.pol=BEZ WYPOSAŻENIA
+NoItemsLoadout.prt=SEM EQUIPAMENTO
+NoItemsLoadout.rus=БЕЗ СНАРЯЖЕНИЯ
+NoItemsLoadout.svk=BEZ VÝBAVY
 """
 
 CAMERA_PHYSICS_BLOCK = """
@@ -363,11 +506,51 @@ EnableOpsatCentering=1
 ;     not count as TIMES IDENTIFIED AS INTRUDER (the guard still reacts)
 ; 0 = original
 FixBathhouseVentEnemySpotted=1
+; 1 = reactive shoulder light (as in Double Agent v1): Sam's radio light on the shoulder
+;     keeps its colour while he is hidden, turns orange while he is visible (lit enough
+;     for the guards to see him) and red once he has been identified as an intruder, an
+;     alarm has been raised or a body has been found; red stays until the end of the level. Only the shoulder light changes: the goggle
+;     lights keep their colour.
+; 0 = original light
+EnableReactiveShoulderLight=1
+; How lit Sam must be for orange (the game's visibility levels):
+; 1 = barely visible, 2 = partially, 3 = mostly, 4 = fully visible
+ShoulderLightVisibleLevel=1
+; Colours as Unreal hue 0-255 (0 = red, 20 = orange, 40 = yellow, 85 = green, 170 = blue)
+ShoulderLightVisibleHue=30
+ShoulderLightIdentifiedHue=0
+; 0 = full colour ... 255 = white
+ShoulderLightSaturation=0
+; 1 = add three new game difficulties after EXPERT:
+;     HARDCORE: EXPERT with saving turned off (no quick save, quick load, saves or
+;     checkpoints; a failed mission restarts the level). Loading a save from the LOAD GAME
+;     menu and restarting the level still work. The CUSTOM briefing loadout becomes
+;     NO ITEMS: no ammo and no gadgets, not editable (the mission's own loadouts can still
+;     be picked).
+;     REALISTIC: HARDCORE with the minimal HUD (as MinimalHUD=1), 40% of the EXPERT time for
+;     the hacking minigame, 10 OCP shots per mission, and every body found, alarm raised,
+;     camera that sees Sam or guard who starts a fight with him counted as TIMES IDENTIFIED
+;     AS INTRUDER.
+;     I AM A SPLINTER CELL: REALISTIC in first person (as EnableFirstPersonMode=1), 25% of
+;     the EXPERT time for the hacking minigame and 5 OCP shots per mission.
+; 0 = original difficulties
+EnableCustomDifficulties=1
+; 1 = minimal HUD: only the reticle, the interaction box (top right), mission countdowns and
+;     the gadget selection while Ctrl is held are shown; health, weapon / ammo, light and noise
+;     meters, messages, objective / note popups and the other HUD parts are hidden
+; 0 = full HUD
+MinimalHUD=0
+; 1 = first person camera, always on: the view is pinned to Sam's eyes in every action and
+;     follows his animations (doors, locks, ledges, ladders...); he looks up / down as fast
+;     as left / right. SplinterCell3Settings.ini is changed in memory only (the file is not
+;     modified). I AM A SPLINTER CELL (EnableCustomDifficulties) is always first person.
+; 0 = original camera
+EnableFirstPersonMode=0
 
 [Physics]
 ; EXPERIMENTAL OPTION !
-; Tick frequency for hanging lamps and swaying cables (ESoftBody / ESBRope / ERope)
-; Default is ~35 Hz
+; Tick frequency for hanging lamps and swaying cables (ESoftBody / ESBRope / ERope); while Sam
+; is on a rope, ropes tick every frame so he stays in step with them. Default is ~35 Hz
 ; 0 = original high-FPS tick behaviour.
 HighFpsForcedTickrate=35
 """
@@ -552,6 +735,22 @@ def _relocate_section_to_top(text: str, name: str) -> str:
     if not rest:
         return block + "\n"
     return block + "\n\n" + rest + "\n"
+
+
+_CUSTOM_DIFFICULTIES_COMMENT = """; 1 = add three new game difficulties after EXPERT:
+;     HARDCORE: EXPERT with saving turned off (no quick save, quick load, saves or
+;     checkpoints; a failed mission restarts the level). Loading a save from the LOAD GAME
+;     menu and restarting the level still work. The CUSTOM briefing loadout becomes
+;     NO ITEMS: no ammo and no gadgets, not editable (the mission's own loadouts can still
+;     be picked).
+;     REALISTIC: HARDCORE with the minimal HUD (as MinimalHUD=1), 40% of the EXPERT time for
+;     the hacking minigame, 10 OCP shots per mission, and every body found, alarm raised,
+;     camera that sees Sam or guard who starts a fight with him counted as TIMES IDENTIFIED
+;     AS INTRUDER.
+;     I AM A SPLINTER CELL: REALISTIC in first person (as EnableFirstPersonMode=1), 25% of
+;     the EXPERT time for the hacking minigame and 5 OCP shots per mission.
+; 0 = original difficulties
+"""
 
 
 def _migrate_ini_keys(text: str) -> str:
@@ -851,6 +1050,255 @@ def _migrate_ini_keys(text: str) -> str:
                     + "; 0 = original\n"
                     + "FixBathhouseVentEnemySpotted=1\n"
                     + text[m.end():])
+    if "EnableReactiveShoulderLight=" not in text:
+        m = re.search(r"(?m)^FixBathhouseVentEnemySpotted=.*\n", text)
+        if m is not None:
+            text = text[: m.end()] + """; 1 = reactive shoulder light (as in Double Agent v1): Sam's radio light on the shoulder
+;     keeps its colour while he is hidden, turns orange while he is visible (lit enough
+;     for the guards to see him) and red once he has been identified as an intruder, an
+;     alarm has been raised or a body has been found; red stays until the end of the level. Only the shoulder light changes: the goggle
+;     lights keep their colour.
+; 0 = original light
+EnableReactiveShoulderLight=1
+; How lit Sam must be for orange (the game's visibility levels):
+; 1 = barely visible, 2 = partially, 3 = mostly, 4 = fully visible
+ShoulderLightVisibleLevel=1
+; Colours as Unreal hue 0-255 (0 = red, 20 = orange, 40 = yellow, 85 = green, 170 = blue)
+ShoulderLightVisibleHue=30
+ShoulderLightIdentifiedHue=0
+; 0 = full colour ... 255 = white
+ShoulderLightSaturation=0
+; 1 = add three new game difficulties after EXPERT:
+;     HARDCORE: EXPERT with saving turned off (no quick save, quick load, saves or
+;     checkpoints; a failed mission restarts the level). Loading a save from the LOAD GAME
+;     menu and restarting the level still work. The CUSTOM briefing loadout becomes
+;     NO ITEMS: no ammo and no gadgets, not editable (the mission's own loadouts can still
+;     be picked).
+;     REALISTIC: HARDCORE with the minimal HUD (as MinimalHUD=1), 40% of the EXPERT time for
+;     the hacking minigame, 10 OCP shots per mission, and every body found, alarm raised,
+;     camera that sees Sam or guard who starts a fight with him counted as TIMES IDENTIFIED
+;     AS INTRUDER.
+;     I AM A SPLINTER CELL: REALISTIC in first person (as EnableFirstPersonMode=1), 25% of
+;     the EXPERT time for the hacking minigame and 5 OCP shots per mission.
+; 0 = original difficulties
+EnableCustomDifficulties=1
+; 1 = minimal HUD: only the reticle, the interaction box (top right), mission countdowns and
+;     the gadget selection while Ctrl is held are shown; health, weapon / ammo, light and noise
+;     meters, messages, objective / note popups and the other HUD parts are hidden
+; 0 = full HUD
+MinimalHUD=0
+""" + text[m.end():]
+    if "[localizationkeys]" in text.lower() and "Hardcore.int=" not in text:
+        m = re.search(r"(?m)^CustomLoadoutHint\.svk=.*\n", text)
+        if m is not None:
+            text = text[: m.end()] + """; HARDCORE new game difficulty
+Hardcore.cze=HARDCORE
+Hardcore.deu=HARDCORE
+Hardcore.esp=EXTREMO
+Hardcore.fra=HARDCORE
+Hardcore.hun=HARDCORE
+Hardcore.int=HARDCORE
+Hardcore.ita=ESTREMO
+Hardcore.pol=HARDCORE
+Hardcore.prt=EXTREMO
+Hardcore.rus=ХАРДКОР
+Hardcore.svk=HARDCORE
+; REALISTIC new game difficulty (HARDCORE + minimal HUD)
+Realistic.cze=REALISTICKÁ
+Realistic.deu=REALISTISCH
+Realistic.esp=REALISTA
+Realistic.fra=RÉALISTE
+Realistic.hun=VALÓSÁGHŰ
+Realistic.int=REALISTIC
+Realistic.ita=REALISTICO
+Realistic.pol=REALISTYCZNY
+Realistic.prt=REALISTA
+Realistic.rus=РЕАЛИСТИЧНЫЙ
+Realistic.svk=REALISTICKÁ
+; I AM A SPLINTER CELL new game difficulty (REALISTIC in first person; SPLINTER CELL stays
+; untranslated)
+IAmASplinterCell.cze=JSEM SPLINTER CELL
+IAmASplinterCell.deu=ICH BIN EIN SPLINTER CELL
+IAmASplinterCell.esp=SOY UN SPLINTER CELL
+IAmASplinterCell.fra=JE SUIS UN SPLINTER CELL
+IAmASplinterCell.hun=SPLINTER CELL VAGYOK
+IAmASplinterCell.int=I AM A SPLINTER CELL
+IAmASplinterCell.ita=SONO UNO SPLINTER CELL
+IAmASplinterCell.pol=JESTEM SPLINTER CELL
+IAmASplinterCell.prt=SOU UM SPLINTER CELL
+IAmASplinterCell.rus=Я - SPLINTER CELL
+IAmASplinterCell.svk=SOM SPLINTER CELL
+; CUSTOM briefing loadout while playing HARDCORE (no ammo, no gadgets)
+NoItemsLoadout.cze=BEZ VYBAVENÍ
+NoItemsLoadout.deu=KEINE AUSRÜSTUNG
+NoItemsLoadout.esp=SIN EQUIPO
+NoItemsLoadout.fra=AUCUN ÉQUIPEMENT
+NoItemsLoadout.hun=NINCS FELSZERELÉS
+NoItemsLoadout.int=NO ITEMS
+NoItemsLoadout.ita=NESSUN OGGETTO
+NoItemsLoadout.pol=BEZ WYPOSAŻENIA
+NoItemsLoadout.prt=SEM EQUIPAMENTO
+NoItemsLoadout.rus=БЕЗ СНАРЯЖЕНИЯ
+NoItemsLoadout.svk=BEZ VÝBAVY
+""" + text[m.end():]
+    if "[localizationkeys]" in text.lower() and "NoItemsLoadout.int=" not in text:
+        m = re.search(r"(?m)^Hardcore\.svk=.*\n", text)
+        if m is not None:
+            text = text[: m.end()] + """; CUSTOM briefing loadout while playing HARDCORE (no ammo, no gadgets)
+NoItemsLoadout.cze=BEZ VYBAVENÍ
+NoItemsLoadout.deu=KEINE AUSRÜSTUNG
+NoItemsLoadout.esp=SIN EQUIPO
+NoItemsLoadout.fra=AUCUN ÉQUIPEMENT
+NoItemsLoadout.hun=NINCS FELSZERELÉS
+NoItemsLoadout.int=NO ITEMS
+NoItemsLoadout.ita=NESSUN OGGETTO
+NoItemsLoadout.pol=BEZ WYPOSAŻENIA
+NoItemsLoadout.prt=SEM EQUIPAMENTO
+NoItemsLoadout.rus=БЕЗ СНАРЯЖЕНИЯ
+NoItemsLoadout.svk=BEZ VÝBAVY
+""" + text[m.end():]
+    if "EnableReactiveShoulderLight=" in text and "ShoulderLightVisibleLevel=" not in text:
+        m = re.search(r"(?m)^EnableReactiveShoulderLight=.*\n", text)
+        if m is not None:
+            text = (text[: m.end()]
+                    + "; How lit Sam must be for orange (the game's visibility levels):\n"
+                    + "; 1 = barely visible, 2 = partially, 3 = mostly, 4 = fully visible\n"
+                    + "ShoulderLightVisibleLevel=1\n"
+                    + text[m.end():])
+    text = re.sub(r"(?m)^ShoulderLightVisibleHue=(?:40|20)[ \t]*$", "ShoulderLightVisibleHue=30", text)   # old defaults
+    text = text.replace("(0 = red, 40 = yellow, 85 = green", "(0 = red, 20 = orange, 40 = yellow, 85 = green")
+    text = text.replace("turns yellow while he is visible", "turns orange while he is visible")
+    text = text.replace("How lit Sam must be for yellow", "How lit Sam must be for orange")
+    text = text.replace(
+        ";     red stays until the end of the level. Suits whose shoulder light shares its glow with\n"
+        ";     the goggle lights (SamC) keep the original light.\n",
+        ";     red stays until the end of the level. Only the shoulder light changes: the goggle\n"
+        ";     lights keep their colour.\n")
+    text = text.replace(
+        ";     for the guards to see him) and red once he has been identified as an intruder;\n"
+        ";     red stays until the end of the level.",
+        ";     for the guards to see him) and red once he has been identified as an intruder or an\n"
+        ";     alarm has been raised; red stays until the end of the level.")
+    text = text.replace(
+        ";     for the guards to see him) and red once he has been identified as an intruder or an\n"
+        ";     alarm has been raised; red stays until the end of the level.",
+        ";     for the guards to see him) and red once he has been identified as an intruder, an\n"
+        ";     alarm has been raised or a body has been found; red stays until the end of the level.")
+    if "MinimalHUD=" not in text:
+        m = re.search(r"(?m)^Enable(?:CustomDifficulties|HardcoreDifficulty)=.*\n", text)
+        if m is not None:
+            text = text[: m.end()] + """; 1 = minimal HUD: only the reticle, the interaction box (top right), mission countdowns and
+;     the gadget selection while Ctrl is held are shown; health, weapon / ammo, light and noise
+;     meters, messages, objective / note popups and the other HUD parts are hidden
+; 0 = full HUD
+MinimalHUD=0
+""" + text[m.end():]
+    text = text.replace('; 1 = minimal HUD: only the interaction box (top right), mission countdowns and the gadget\n;     selection while Ctrl is held are shown; health, weapon / ammo, light and noise meters,\n;     messages and the other HUD parts are hidden\n', '; 1 = minimal HUD: only the reticle, the interaction box (top right), mission countdowns and\n;     the gadget selection while Ctrl is held are shown; health, weapon / ammo, light and noise\n;     meters, messages and the other HUD parts are hidden\n')
+    text = text.replace(";     The CUSTOM briefing loadout becomes NO ITEMS: no ammo and no gadgets, not editable\n;     (the mission's own loadouts can still be picked).\n; 0 = original difficulties\n", ";     The CUSTOM briefing loadout becomes NO ITEMS: no ammo and no gadgets, not editable\n;     (the mission's own loadouts can still be picked).\n;     Also adds REALISTIC: HARDCORE with the minimal HUD (as MinimalHUD=1).\n; 0 = original difficulties\n")
+    text = text.replace("MinimalHUD=1\n", "MinimalHUD=0\n")   # dev default
+    text = text.replace("""; 1 = first person camera: aiming a weapon and aiming a throw (also crouched) use a camera
+;     inside Sam's head, Sam walks faster while aiming and looks up / down as fast as left /
+;     right. SplinterCell3Settings.ini is changed in memory only (the file is not modified).
+""", """; 1 = first person camera, always on: the view is pinned to Sam's eyes in every action and
+;     follows his animations (doors, locks, ledges, ladders...); he looks up / down as fast
+;     as left / right. SplinterCell3Settings.ini is changed in memory only (the file is not
+;     modified). I AM A SPLINTER CELL (EnableCustomDifficulties) is always first person.
+""")
+    text = text.replace("""; 1 = first person camera, always on: walking, running, crouching, aiming and throwing use a
+;     camera at Sam's eyes; Sam walks faster while aiming and looks up / down as fast as left /
+;     right. Carrying, grabbing, back to the wall, ladders, pipes, ropes and vents keep their
+;     cameras. SplinterCell3Settings.ini is changed in memory only (the file is not modified).
+""", """; 1 = first person camera, always on: the view is pinned to Sam's eyes in every action and
+;     follows his animations (doors, locks, ledges, ladders...); he looks up / down as fast
+;     as left / right. SplinterCell3Settings.ini is changed in memory only (the file is not
+;     modified). I AM A SPLINTER CELL (EnableCustomDifficulties) is always first person.
+""")
+    text = text.replace("""; 1 = first person camera: walking, running, crouching, jumping, aiming and throwing use a
+;     camera at Sam's head; Sam walks faster while aiming and looks up / down as fast as left /
+;     right. Doors, locks, ledges, ladders, pipes, carrying and the other actions keep their
+;     third person cameras. SplinterCell3Settings.ini is changed in memory only (the file is
+;     not modified).
+""", """; 1 = first person camera, always on: the view is pinned to Sam's eyes in every action and
+;     follows his animations (doors, locks, ledges, ladders...); he looks up / down as fast
+;     as left / right. SplinterCell3Settings.ini is changed in memory only (the file is not
+;     modified). I AM A SPLINTER CELL (EnableCustomDifficulties) is always first person.
+""")
+    text = text.replace("""; 1 = first person camera, in every action: the view is at Sam's head and follows his
+;     animations (doors, locks, ledges, ladders...); Sam walks faster while aiming and looks
+;     up / down as fast as left / right. SplinterCell3Settings.ini is changed in memory only
+;     (the file is not modified).
+""", """; 1 = first person camera, always on: the view is pinned to Sam's eyes in every action and
+;     follows his animations (doors, locks, ledges, ladders...); he looks up / down as fast
+;     as left / right. SplinterCell3Settings.ini is changed in memory only (the file is not
+;     modified). I AM A SPLINTER CELL (EnableCustomDifficulties) is always first person.
+""")
+    text = text.replace("""; 1 = first person camera, always on: the view is at Sam's head in every action and follows
+;     his animations (doors, locks, ledges, ladders...); while he moves freely he turns with
+;     the view; he walks faster while aiming and looks up / down as fast as left / right.
+;     SplinterCell3Settings.ini is changed in memory only (the file is not modified).
+""", """; 1 = first person camera, always on: the view is pinned to Sam's eyes in every action and
+;     follows his animations (doors, locks, ledges, ladders...); he looks up / down as fast
+;     as left / right. SplinterCell3Settings.ini is changed in memory only (the file is not
+;     modified). I AM A SPLINTER CELL (EnableCustomDifficulties) is always first person.
+""")
+    if "EnableFirstPersonMode=" not in text:
+        m = re.search(r"(?m)^MinimalHUD=.*\n", text)
+        if m is not None:
+            text = text[: m.end()] + """; 1 = first person camera, always on: the view is pinned to Sam's eyes in every action and
+;     follows his animations (doors, locks, ledges, ladders...); he looks up / down as fast
+;     as left / right. SplinterCell3Settings.ini is changed in memory only (the file is not
+;     modified). I AM A SPLINTER CELL (EnableCustomDifficulties) is always first person.
+; 0 = original camera
+EnableFirstPersonMode=0
+""" + text[m.end():]
+    # EnableHardcoreDifficulty -> EnableCustomDifficulties (HARDCORE and REALISTIC), value kept
+    text = re.sub(
+        r"; 1 = add HARDCORE to the new game difficulties:.*?\nEnableHardcoreDifficulty=([^\n]*)\n",
+        lambda m: _CUSTOM_DIFFICULTIES_COMMENT + "EnableCustomDifficulties=" + m.group(1) + "\n",
+        text, flags=re.S)
+    text = re.sub(r"(?m)^Enable(?:Hardcore|dCustom)Difficult(?:y|ies)=", "EnableCustomDifficulties=", text)
+    for _old in ('; EXPERIMENTAL OPTION !\n; Tick frequency for hanging lamps and swaying cables (ESoftBody / ESBRope / ERope)\n; Default is ~35 Hz\n; 0 = original high-FPS tick behaviour.\n',
+                 "; EXPERIMENTAL OPTION !\n; High-FPS physics fix. Soft bodies (cloth, cables, climbable ropes) step with the real frame\n; time instead of the game's 15 ms minimum, so they move at the right speed at any FPS; hanging\n; lamps and wind tick at this frequency (Hz). Default is ~35 Hz\n; 0 = original high-FPS tick behaviour.\n",
+                 "; EXPERIMENTAL OPTION !\n; High-FPS physics fix: soft bodies (cloth, cables, hanging lamps, climbable ropes) step with\n; the real frame time instead of the game's 15 ms minimum, so they move at the right speed at\n; any FPS. Any value above 0 turns it on.\n; 0 = original high-FPS behaviour.\n",
+                 '; EXPERIMENTAL OPTION !\n; Tick frequency for hanging lamps and swaying cables (ESoftBody / ESBRope / ERope); while Sam\n; is on a rope he ticks at this frequency too, in step with it. Default is ~35 Hz\n; 0 = original high-FPS tick behaviour.\n'):
+        text = text.replace(_old, '; EXPERIMENTAL OPTION !\n; Tick frequency for hanging lamps and swaying cables (ESoftBody / ESBRope / ERope); while Sam\n; is on a rope, ropes tick every frame so he stays in step with them. Default is ~35 Hz\n; 0 = original high-FPS tick behaviour.\n')
+    for _old in (';     REALISTIC: HARDCORE with the minimal HUD (as MinimalHUD=1) and half the time for the\n;     hacking minigame.\n',
+                 ';     REALISTIC: HARDCORE with the minimal HUD (as MinimalHUD=1) and a tenth of the EXPERT\n;     time for the hacking minigame.\n',
+                 ';     REALISTIC: HARDCORE with the minimal HUD (as MinimalHUD=1) and half the EXPERT time\n;     for the hacking minigame.\n',
+                 ';     REALISTIC: HARDCORE with the minimal HUD (as MinimalHUD=1) and 40% of the EXPERT time\n;     for the hacking minigame.\n',
+                 ';     REALISTIC: HARDCORE with the minimal HUD (as MinimalHUD=1), 40% of the EXPERT time for\n;     the hacking minigame, 10 OCP shots per mission, and every body found or guard who starts\n;     a fight with Sam counted as TIMES IDENTIFIED AS INTRUDER.\n',
+                 ';     REALISTIC: HARDCORE with the minimal HUD (as MinimalHUD=1), 40% of the EXPERT time for\n;     the hacking minigame, 10 OCP shots per mission, and every body found, alarm raised or\n;     guard who starts a fight with Sam counted as TIMES IDENTIFIED AS INTRUDER.\n'):
+        text = text.replace(_old, ';     REALISTIC: HARDCORE with the minimal HUD (as MinimalHUD=1), 40% of the EXPERT time for\n;     the hacking minigame, 10 OCP shots per mission, and every body found, alarm raised,\n;     camera that sees Sam or guard who starts a fight with him counted as TIMES IDENTIFIED\n;     AS INTRUDER.\n')
+    if "[localizationkeys]" in text.lower() and "Realistic.int=" not in text:
+        m = re.search(r"(?m)^Hardcore\.svk=.*\n", text)
+        if m is not None:
+            text = text[: m.end()] + """; REALISTIC new game difficulty (HARDCORE + minimal HUD)
+Realistic.cze=REALISTICKÁ
+Realistic.deu=REALISTISCH
+Realistic.esp=REALISTA
+Realistic.fra=RÉALISTE
+Realistic.hun=VALÓSÁGHŰ
+Realistic.int=REALISTIC
+Realistic.ita=REALISTICO
+Realistic.pol=REALISTYCZNY
+Realistic.prt=REALISTA
+Realistic.rus=РЕАЛИСТИЧНЫЙ
+Realistic.svk=REALISTICKÁ
+; I AM A SPLINTER CELL new game difficulty (REALISTIC in first person; SPLINTER CELL stays
+; untranslated)
+IAmASplinterCell.cze=JSEM SPLINTER CELL
+IAmASplinterCell.deu=ICH BIN EIN SPLINTER CELL
+IAmASplinterCell.esp=SOY UN SPLINTER CELL
+IAmASplinterCell.fra=JE SUIS UN SPLINTER CELL
+IAmASplinterCell.hun=SPLINTER CELL VAGYOK
+IAmASplinterCell.int=I AM A SPLINTER CELL
+IAmASplinterCell.ita=SONO UNO SPLINTER CELL
+IAmASplinterCell.pol=JESTEM SPLINTER CELL
+IAmASplinterCell.prt=SOU UM SPLINTER CELL
+IAmASplinterCell.rus=Я - SPLINTER CELL
+IAmASplinterCell.svk=SOM SPLINTER CELL
+""" + text[m.end():]
+    text = text.replace(';     the gadget selection while Ctrl is held are shown; health, weapon / ammo, light and noise\n;     meters, messages and the other HUD parts are hidden\n', ';     the gadget selection while Ctrl is held are shown; health, weapon / ammo, light and noise\n;     meters, messages, objective / note popups and the other HUD parts are hidden\n')
     if "DialogVideoFontSize=" not in text:
         insert = (
             "\n; Dialog font settings for video subtitles\n"
@@ -936,6 +1384,23 @@ def _migrate_ini_keys(text: str) -> str:
                 text = text.replace("FixHighFPS=0", "HighFpsForcedTickrate=0").replace(
                     "FixHighFPS=1", "HighFpsForcedTickrate=35"
                 )
+    # I AM A SPLINTER CELL (third custom difficulty)
+    if "I AM A SPLINTER CELL:" not in text:
+        text = text.replace("; 1 = add two new game difficulties after EXPERT:",
+                            "; 1 = add three new game difficulties after EXPERT:")
+        text = text.replace(";     AS INTRUDER.\n; 0 = original difficulties\n",
+                            ";     AS INTRUDER.\n" + ';     I AM A SPLINTER CELL: REALISTIC in first person (as EnableFirstPersonMode=1), 25% of\n;     the EXPERT time for the hacking minigame and 5 OCP shots per mission.\n' + "; 0 = original difficulties\n")
+    if "[localizationkeys]" in text.lower() and "IAmASplinterCell.int=" not in text:
+        m = re.search(r"(?m)^Realistic\.svk=.*\n", text)
+        if m is not None:
+            text = text[: m.end()] + '; I AM A SPLINTER CELL new game difficulty (REALISTIC in first person; SPLINTER CELL stays\n; untranslated)\nIAmASplinterCell.cze=JSEM SPLINTER CELL\nIAmASplinterCell.deu=ICH BIN EIN SPLINTER CELL\nIAmASplinterCell.esp=SOY UN SPLINTER CELL\nIAmASplinterCell.fra=JE SUIS UN SPLINTER CELL\nIAmASplinterCell.hun=SPLINTER CELL VAGYOK\nIAmASplinterCell.int=I AM A SPLINTER CELL\nIAmASplinterCell.ita=SONO UNO SPLINTER CELL\nIAmASplinterCell.pol=JESTEM SPLINTER CELL\nIAmASplinterCell.prt=SOU UM SPLINTER CELL\nIAmASplinterCell.rus=Я - SPLINTER CELL\nIAmASplinterCell.svk=SOM SPLINTER CELL\n' + text[m.end():]
+    text = text.replace("; 1 = first person camera, always on: the view is pinned to Sam's eyes in every action and\n;     follows his animations (doors, locks, ledges, ladders...); he walks faster while aiming\n;     and looks up / down as fast as left / right. SplinterCell3Settings.ini is changed in\n;     memory only (the file is not modified).\n", "; 1 = first person camera, always on: the view is pinned to Sam's eyes in every action and\n;     follows his animations (doors, locks, ledges, ladders...); he looks up / down as fast\n;     as left / right. SplinterCell3Settings.ini is changed in memory only (the file is not\n;     modified). I AM A SPLINTER CELL (EnableCustomDifficulties) is always first person.\n")
+    # [Debug] (EnableLog, FirstPersonAnimLook) is gone: the log is always written
+    while m := re.search(r"(?im)^\[Debug\][ \t]*(?:\n|$)", text):
+        nxt = re.search(r"(?m)^\[", text[m.end():])
+        end = m.end() + nxt.start() if nxt else len(text)
+        text = text[: m.start()] + text[end:]
+        text = text.rstrip("\n") + "\n"
     return text
 
 
