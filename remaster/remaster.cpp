@@ -14,6 +14,7 @@
 #include <windows.h>
 #include <d3d9.h>
 #include <d3dcompiler.h>
+#include <float.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -57,6 +58,14 @@ struct Config {
     int   opsatStatistics;           // 1 = MISSION STATISTICS in the OPSAT (live mission statistics page)
     int   opsatCentering;            // 1 = OPSAT main menu centered in its panel
     int   fixBathhouseVent;          // 1 = Bathhouse vent room sightings not counted as identified
+    int   reactiveShoulderLight;     // 1 = shoulder light: default / yellow visible / red identified
+    int   shoulderYellowHue;         // Unreal hue 0-255 for visible (orange)
+    int   shoulderRedHue;            // Unreal hue 0-255 for identified
+    int   shoulderSaturation;        // 0 = full colour .. 255 = white
+    int   shoulderVisibleLevel;      // 1-4: VisBarely / Partially / Mostly / FullyThreshold for yellow
+    int   customDifficulties;        // 1 = HARDCORE and REALISTIC new game difficulties
+    int   minimalHud;                // 1 = only the interaction box and the gadget selection
+    int   firstPersonMode;           // 1 = first person camera (SplinterCell3Settings.ini in memory)
     int   displayDialogs;   // 1 = overlay spoken P_* loc lines at the bottom of the screen
     char  textLangOverride[8];       // [Localization] OverrideTextLanguage; empty = Settings.ini
     char  audioLangOverride[8];      // [Localization] OverrideAudioLanguage; empty = Settings.ini
@@ -109,9 +118,81 @@ static int IniI(const char* sec, const char* key, int def, const char* ini) {
     return GetPrivateProfileIntA(sec, key, def, ini);
 }
 
+// Remaster.log next to the DLL lists the hooks that could not be installed on this game build,
+// and errors.
+static char g_logPath[MAX_PATH];
+
+static void RLog(const char* fmt, ...) {
+    if (!g_logPath[0]) return;
+    FILE* f = fopen(g_logPath, "ab");
+    if (!f) return;
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    fprintf(f, "%02d:%02d:%02d.%03d ", st.wHour, st.wMinute, st.wSecond, st.wMilliseconds);
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(f, fmt, ap);
+    va_end(ap);
+    fputs("\r\n", f);
+    fclose(f);
+}
+
+// A crash (access violation, illegal instruction, stack overflow...) is written
+// to the log: where (module + offset) and the return addresses into the game's modules and this
+// DLL found on the stack. First-chance, so before the game's own handler shows its dialog; the
+// same address only once, 10 at most.
+static LONG CALLBACK CrashLog(EXCEPTION_POINTERS* ep) {
+    const DWORD code = ep->ExceptionRecord->ExceptionCode;
+    if (code != EXCEPTION_ACCESS_VIOLATION && code != EXCEPTION_ILLEGAL_INSTRUCTION &&
+        code != EXCEPTION_STACK_OVERFLOW && code != EXCEPTION_INT_DIVIDE_BY_ZERO && code != EXCEPTION_PRIV_INSTRUCTION)
+        return EXCEPTION_CONTINUE_SEARCH;
+    static void* s_seen[10];
+    static int s_n;
+    void* at = ep->ExceptionRecord->ExceptionAddress;
+    for (int i = 0; i < s_n; i++) if (s_seen[i] == at) return EXCEPTION_CONTINUE_SEARCH;
+    if (s_n >= 10) return EXCEPTION_CONTINUE_SEARCH;
+    s_seen[s_n++] = at;
+    auto where = [](DWORD a, char* buf, int n) {
+        HMODULE m = 0;
+        char name[MAX_PATH] = "?";
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               (LPCSTR)a, &m) && m) {
+            GetModuleFileNameA(m, name, MAX_PATH);
+            const char* b = strrchr(name, '\\');
+            _snprintf(buf, n, "%s+%lX", b ? b + 1 : name, (unsigned long)(a - (DWORD)m));
+        } else _snprintf(buf, n, "%08lX", (unsigned long)a);
+        buf[n - 1] = 0;
+        return m != 0;
+    };
+    char w[128], st[1024] = "";
+    where((DWORD)at, w, sizeof(w));
+    const DWORD* sp = (const DWORD*)ep->ContextRecord->Esp;
+    int found = 0;
+    for (int i = 0; i < 512 && found < 12; i++) {
+        MEMORY_BASIC_INFORMATION mi;
+        if (!VirtualQuery(sp + i, &mi, sizeof(mi)) || mi.State != MEM_COMMIT) break;
+        const DWORD v = sp[i];
+        MEMORY_BASIC_INFORMATION mv;
+        if (v < 0x10000 || !VirtualQuery((void*)v, &mv, sizeof(mv)) || mv.State != MEM_COMMIT ||
+            !(mv.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY))) continue;
+        char r[96];
+        if (!where(v, r, sizeof(r))) continue;
+        const size_t l = strlen(st);
+        _snprintf(st + l, sizeof(st) - l, " %s", r);
+        st[sizeof(st) - 1] = 0;
+        found++;
+    }
+    RLog("CRASH? exception %08lX at %s (address %p, reading %p); stack:%s", (unsigned long)code, w, at,
+         ep->ExceptionRecord->NumberParameters > 1 ? (void*)ep->ExceptionRecord->ExceptionInformation[1] : 0, st);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
 static void LoadConfig(const char* dir) {
     char ini[MAX_PATH];
     snprintf(ini, sizeof ini, "%sRemaster.ini", dir);
+    snprintf(g_logPath, sizeof g_logPath, "%sRemaster.log", dir);
+    DeleteFileA(g_logPath);
+    RLog("Remaster %s log", "1.9.0");
     g_cfg.enabled        = IniI("Bloom", "Enabled", 1, ini);
     g_cfg.fixDownsample  = IniI("Bloom", "FixDownsample", 1, ini);
     g_cfg.smoothUpsample = IniI("Bloom", "SmoothUpsample", 1, ini);
@@ -157,6 +238,17 @@ static void LoadConfig(const char* dir) {
     g_cfg.opsatStatistics = IniI("Gameplay", "EnableOpsatStatistics", 1, ini);
     g_cfg.opsatCentering  = IniI("Gameplay", "EnableOpsatCentering", 1, ini);
     g_cfg.fixBathhouseVent = IniI("Gameplay", "FixBathhouseVentEnemySpotted", 1, ini);
+    g_cfg.reactiveShoulderLight = IniI("Gameplay", "EnableReactiveShoulderLight", 1, ini);
+    g_cfg.shoulderYellowHue  = IniI("Gameplay", "ShoulderLightVisibleHue", 30, ini) & 0xFF;
+    g_cfg.shoulderRedHue     = IniI("Gameplay", "ShoulderLightIdentifiedHue", 0, ini) & 0xFF;
+    g_cfg.shoulderSaturation = IniI("Gameplay", "ShoulderLightSaturation", 0, ini) & 0xFF;
+    g_cfg.shoulderVisibleLevel = IniI("Gameplay", "ShoulderLightVisibleLevel", 1, ini);
+    // EnableCustomDifficulties (older: EnableHardcoreDifficulty)
+    g_cfg.customDifficulties = IniI("Gameplay", "EnableCustomDifficulties",
+                                    IniI("Gameplay", "EnabledCustomDifficulties",
+                                         IniI("Gameplay", "EnableHardcoreDifficulty", 1, ini), ini), ini);
+    g_cfg.minimalHud = IniI("Gameplay", "MinimalHUD", 0, ini);
+    g_cfg.firstPersonMode = IniI("Gameplay", "EnableFirstPersonMode", 0, ini);
     g_cfg.customMaxRifleAmmo   = IniI("Gameplay", "CustomLoadoutMaxRifleAmmoAmount", 300, ini);
     g_cfg.customMaxPistolAmmo  = IniI("Gameplay", "CustomLoadoutMaxPistolAmmoAmount", 100, ini);
     g_cfg.customMaxShotgunAmmo = IniI("Gameplay", "CustomLoadoutMaxShotgunAmmoAmount", 35, ini);
@@ -222,17 +314,42 @@ static void Common_Release() {
 static void GlowFix_Release();
 static void Dialog_OnPresent(IDirect3DDevice9* d);
 static void Stats_OnPresent();   // stats.inc
+static void Hardcore_OnPresent();   // hardcore.inc
+static void Hardcore_OnLevelTick(void* level);   // hardcore.inc
+static void MinimalHud_Apply();     // minimal_hud.inc
+static void ApplyShoulderLight(void* level);   // shoulder_light.inc
+static void FirstPerson_BeforeActorTick(void* actor);         // first_person.inc
+static void FirstPerson_AfterActorTick(void* actor);          // first_person.inc
+static void FirstPerson_OnRenderTarget(IDirect3DDevice9* d, UINT w, UINT h);   // first_person.inc
+static void FirstPerson_OnPresent();                          // first_person.inc
+static void FirstPerson_InstallSaveHook();                    // first_person.inc
+static void FirstPerson_InstallCamHooks();                    // first_person.inc
+static void Shoulder_OnDraw(IDirect3DDevice9* d);   // shoulder_light.inc
+static int  g_hcActive;   // hardcore.inc: the game in progress was started on HARDCORE (or REALISTIC)
+static int  g_hcRealistic;   // hardcore.inc: ... on REALISTIC (HARDCORE + minimal HUD)
+static int  g_hcSplinter;    // hardcore.inc: ... on I AM A SPLINTER CELL (REALISTIC in first person)
 static void Dialog_OnRelease();
 static bool ApplyDialogHooks();
 
-static void Bloom_Release() { GlowFix_Release(); Chain_Release(); Common_Release(); }
+// keepShaders: the device is reset, not destroyed (device_reset.inc); shaders and the vertex
+// declaration survive IDirect3DDevice9::Reset, the state block and the render targets do not.
+static void Bloom_Release(bool keepShaders) {
+    GlowFix_Release(); Chain_Release();
+    if (keepShaders) REL(g_b.sb); else Common_Release();
+}
 
 // Shaders, vertex declaration and state block shared by all passes. Retried every 10 s on failure.
 static bool  g_commonFailed;
 static DWORD g_commonFailTime;
 
 static bool Common_Ensure(IDirect3DDevice9* dev) {
-    if (g_b.dev == dev && g_b.vs) return true;
+    if (g_b.dev == dev && g_b.vs) {
+        if (g_b.sb) return true;                     // after a reset only the state block is missing
+        if (g_commonFailed && GetTickCount() - g_commonFailTime < 10000) return false;
+        g_commonFailed = FAILED(dev->CreateStateBlock(D3DSBT_ALL, &g_b.sb));
+        if (g_commonFailed) { g_b.sb = 0; g_commonFailTime = GetTickCount(); }
+        return !g_commonFailed;
+    }
     if (g_commonFailed && g_b.dev == dev && GetTickCount() - g_commonFailTime < 10000) return false;
     Chain_Release(); Common_Release();
     g_b.dev = dev; g_commonFailed = true; g_commonFailTime = GetTickCount();
@@ -448,12 +565,17 @@ static DWORD Rel32Target(DWORD va);
 static void PatchRel32(DWORD va, BYTE op, void* target);
 static void PatchCall6(DWORD va, void* target);
 
+#include "device_reset.inc"
 #include "glow_fix.inc"
 #include "pyramid.inc"
 #include "gameplay.inc"
 #include "loadout.inc"
 #include "stats.inc"
 #include "bathhouse.inc"
+#include "shoulder_light.inc"
+#include "hardcore.inc"
+#include "first_person.inc"
+#include "minimal_hud.inc"
 #include "overlay_text.inc"
 #include "dialog.inc"
 #include "lang_fallback.inc"
@@ -525,7 +647,8 @@ extern "C" HRESULT __stdcall FinalDraw_C(IDirect3DDevice9* dev, D3DPRIMITIVETYPE
 
 extern "C" void __stdcall OnRelease_C(BYTE*) {
     Dialog_OnRelease();
-    Bloom_Release();
+    Bloom_Release(g_srInReset != 0);
+    Shoulder_OnDeviceRelease();
     g_builtThisFrame = false;
 }
 
@@ -571,6 +694,11 @@ static bool InstallGameHooks() {
     ApplyLoadoutHooks();
     ApplyStatsHooks();
     ApplyBathhouseHooks();
+    ApplyHardcoreHooks();
+    FirstPerson_InstallCamHooks();
+    FirstPerson_InstallSaveHook();
+    ApplyShoulderLightHooks();
+    ApplyMinimalHudHooks();
     ApplyMagmaKeyHook();
     ApplyDialogHooks();
     ApplyBink4K();
@@ -592,6 +720,7 @@ static bool InstallGameHooks() {
     PatchCall6(SITE_HDR_FINAL, (void*)FinalThunk);
     g_origRelease = VA(FUNC_RELEASE);
     PatchRel32(SITE_RELEASE, 0xE9, (void*)ReleaseThunk);
+    ApplyDeviceResetHooks();
     ApplyPyramidSize(g_cfg.pyramidSize);
     return true;
 }
@@ -600,7 +729,7 @@ static bool InstallGameHooks() {
 // Exports
 // ------------------------------------------------------------------------------------------------
 // Identifies the DLL (remaster_patch_exe checks for it before replacing / removing AVIFIL32.dll).
-extern "C" int Remaster_Version() { return 10800; }   // 1.8.0
+extern "C" int Remaster_Version() { return 10900; }   // 1.9.0
 
 // The Windows AVIFIL32.dll imports msvfw32.dll and msacm32.dll; mods such as Ultimate ASI Loader
 // (widescreen fix) are installed under those names next to the EXE. Import them too, so they are
@@ -623,7 +752,9 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID) {
         if (s) s[1] = 0; else dir[0] = 0;
         LoadConfig(dir);
         g_delta = (DWORD)GetModuleHandleA(NULL) - IMAGE_BASE;
+        AddVectoredExceptionHandler(1, CrashLog);
         InstallD3DHook();
+        ApplyFirstPersonMode();
         ApplySoundFallback();
         ApplyLocFonts();
     }

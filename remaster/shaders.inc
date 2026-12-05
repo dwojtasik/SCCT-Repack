@@ -104,18 +104,28 @@ static ID3DBlob* CompileHLSL(const char* body, const char* target) {
     return code;
 }
 
+// Bytecode is compiled once per process and kept: a new device (resolution change) creates the
+// shaders from it without compiling again.
+struct HlslBlob { const char* body; char ps; ID3DBlob* blob; };
+static HlslBlob g_hlslBlobs[16];
+static int      g_hlslBlobN;
+
+static const DWORD* HlslCode(const char* body, bool ps) {
+    for (int i = 0; i < g_hlslBlobN; i++)
+        if (g_hlslBlobs[i].body == body && g_hlslBlobs[i].ps == ps) return (const DWORD*)g_hlslBlobs[i].blob->GetBufferPointer();
+    if (g_hlslBlobN >= 16) return 0;
+    ID3DBlob* b = CompileHLSL(body, ps ? "ps_3_0" : "vs_3_0");
+    if (!b) return 0;
+    g_hlslBlobs[g_hlslBlobN++] = {body, (char)ps, b};
+    return (const DWORD*)b->GetBufferPointer();
+}
+
 static bool MakePS(IDirect3DDevice9* dev, const char* hlsl, IDirect3DPixelShader9** out) {
-    ID3DBlob* b = CompileHLSL(hlsl, "ps_3_0");
-    if (!b) return false;
-    HRESULT hr = dev->CreatePixelShader((const DWORD*)b->GetBufferPointer(), out);
-    b->Release();
-    return SUCCEEDED(hr);
+    const DWORD* code = HlslCode(hlsl, true);
+    return code && SUCCEEDED(dev->CreatePixelShader(code, out));
 }
 
 static bool MakeVS(IDirect3DDevice9* dev, const char* hlsl, IDirect3DVertexShader9** out) {
-    ID3DBlob* b = CompileHLSL(hlsl, "vs_3_0");
-    if (!b) return false;
-    HRESULT hr = dev->CreateVertexShader((const DWORD*)b->GetBufferPointer(), out);
-    b->Release();
-    return SUCCEEDED(hr);
+    const DWORD* code = HlslCode(hlsl, false);
+    return code && SUCCEEDED(dev->CreateVertexShader(code, out));
 }

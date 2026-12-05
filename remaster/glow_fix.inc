@@ -292,6 +292,7 @@ static HRESULT __stdcall H_DrawPrimitive(IDirect3DDevice9* d, D3DPRIMITIVETYPE t
 }
 
 static HRESULT __stdcall H_DrawIndexedPrimitive(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT b, UINT mi, UINT nv, UINT si, UINT pc) {
+    Shoulder_OnDraw(d);
     return GlowDraw(d, pc, [&] { return o_DrawIndexedPrimitive(d, t, b, mi, nv, si, pc); });
 }
 
@@ -304,6 +305,9 @@ static HRESULT __stdcall H_Present(IDirect3DDevice9* d, const RECT* a, const REC
     g_frameNo++;
     Dialog_OnPresent(d);
     Stats_OnPresent();
+    Hardcore_OnPresent();
+    MinimalHud_Apply();
+    FirstPerson_OnPresent();
     return o_Present(d, a, b, w, r);
 }
 
@@ -324,7 +328,9 @@ static HRESULT __stdcall H_CreateTexture(IDirect3DDevice9* d, UINT w, UINT h, UI
 }
 
 static HRESULT __stdcall H_StretchRect(IDirect3DDevice9* d, IDirect3DSurface9* s, const RECT* sr, IDirect3DSurface9* ds, const RECT* dr, D3DTEXTUREFILTERTYPE f) {
-    if (!g_internal) { RTInfo* r = RTBySurf(ds); if (r) r->version++; }
+    if (!g_internal) {
+        RTInfo* r = RTBySurf(ds); if (r) r->version++;
+    }
     return o_StretchRect(d, s, sr, ds, dr, f);
 }
 
@@ -332,6 +338,7 @@ static HRESULT __stdcall H_SetRenderTarget(IDirect3DDevice9* d, DWORD i, IDirect
     if (!g_internal && i == 0) {
         g_curRT = s; g_curRTw = g_curRTh = 0;
         if (s) { D3DSURFACE_DESC dd; s->GetDesc(&dd); g_curRTw = dd.Width; g_curRTh = dd.Height; }
+        if (s) FirstPerson_OnRenderTarget(d, g_curRTw, g_curRTh);
     }
     return o_SetRenderTarget(d, i, s);
 }
@@ -378,6 +385,7 @@ static HRESULT __stdcall H_CreateDevice(IDirect3D9* d3d, UINT a, D3DDEVTYPE t, H
         HookVtbl(vt, 107, (void*)H_SetPS, (void**)&o_SetPS);
         g_frameNo = 0;
         g_commonFailed = false;
+        DeviceReset_OnCreateDevice();
     }
     return hr;
 }

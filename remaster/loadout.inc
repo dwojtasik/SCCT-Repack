@@ -183,6 +183,7 @@ static void LoReset() {
 }
 
 static int LoEffective(int i) {
+    if (g_hcActive) return 0;   // HARDCORE: NO ITEMS
     int def = LoIsTotal(i) ? g_loDef[i] + 1 : g_loDef[i];   // Stealth: loaded + slot magazines
     int v = g_loVal[i] >= 0 ? g_loVal[i] : def;
     if (v < 0) v = 0;
@@ -362,7 +363,40 @@ static const wchar_t* LoKeyText(const char* name) {
     return 0;
 }
 
+// HARDCORE (hardcore.inc): CUSTOM is NO ITEMS, an empty kit that cannot be edited.
+static int LoNoItems() { return g_hcActive; }
+
+static const wchar_t* LoNoItemsName() {
+    static wchar_t name[64];
+    const wchar_t* ini = LoKeyText("NoItemsLoadout");
+    if (!ini) {
+        char lang[8] = {};
+        EffectiveTextLanguage(lang, sizeof lang);
+        static const struct { const char* lang; const wchar_t* text; } kNames[] = {
+            {"cze", L"BEZ VYBAVEN\u00CD"},
+            {"deu", L"KEINE AUSR\u00DCSTUNG"},
+            {"esp", L"SIN EQUIPO"},
+            {"fra", L"AUCUN \u00C9QUIPEMENT"},
+            {"hun", L"NINCS FELSZEREL\u00C9S"},
+            {"ita", L"NESSUN OGGETTO"},
+            {"pol", L"BEZ WYPOSA\u017BENIA"},
+            {"prt", L"SEM EQUIPAMENTO"},
+            {"rus", L"\u0411\u0415\u0417 \u0421\u041D\u0410\u0420\u042F\u0416\u0415\u041D\u0418\u042F"},
+            {"svk", L"BEZ V\u00DDBAVY"},
+        };
+        ini = L"NO ITEMS";
+        for (const auto& k : kNames)
+            if (!_stricmp(lang, k.lang)) ini = k.text;
+    }
+    wcsncpy(name, ini, 63);
+    name[63] = 0;
+    CharUpperBuffW(name, (DWORD)wcslen(name));
+    LoToMagmaCells(name, 64);
+    return name;
+}
+
 static const wchar_t* LoCustomName() {
+    if (LoNoItems()) return LoNoItemsName();
     static wchar_t name[64];   // read each time: the language can change in the options
     const wchar_t* ini = LoKeyText("CustomLoadout");
     if (ini) {
@@ -573,7 +607,7 @@ static void LoDirty() {
 }
 
 static int LoEditorActive() {
-    if (!g_cfg.enableCustomLoadouts || !LoPageOk(g_loPage)) return 0;
+    if (!g_cfg.enableCustomLoadouts || LoNoItems() || !LoPageOk(g_loPage)) return 0;
     BYTE* p = (BYTE*)g_loPage;
     if (*(int*)(p + 0x28) != LO_TYPE_CUSTOM) return 0;
     void* mgr = *(void**)(p + 0x10);
@@ -607,6 +641,7 @@ static void LoSetTypeLabel(void* page, const wchar_t* text) {
 }
 
 static void LoSetTitle(void* page) {
+    if (LoNoItems()) { LoSetTypeLabel(page, LoCustomName()); return; }   // nothing to edit
     wchar_t t[160];
     const wchar_t* ini = LoKeyText("CustomLoadoutHint");
     wchar_t hint[128];
@@ -632,7 +667,7 @@ static void LoDrawPanel() {
     void* panel = *(void**)((BYTE*)g_loPage + 0x40);   // B_f2000
     if (!panel || !ObjPtrOk(panel)) return;
     wchar_t text[200], part[64], num[16];
-    wcscpy(text, g_loSel[g_loTabNow] == LO_SEL_RIFLE ? L"> " : L"  ");   // indented like the rows
+    wcscpy(text, LoNoItems() ? L"" : g_loSel[g_loTabNow] == LO_SEL_RIFLE ? L"> " : L"  ");   // indented like the rows
     LoLocText(L"FN2000", L"Name", L"Localization\\Equipments", L"SC-20K", part, 64);
     wcscat(text, part);
     int first = 1;
@@ -659,7 +694,21 @@ static void LoDraw() {
         LoAddFn add = (LoAddFn)VA(LO_FUNC_LIST_ADD);
         for (int n = LoListCount(grid); n < LO_ROWS; n++) add(grid, L"", 0);
         int count = LoListCount(grid);
-        if (count >= LO_ROWS) {
+        if (count >= LO_ROWS && LoNoItems()) {   // HARDCORE: SC-20K (panel) and SC PISTOL, 0 ammo, no editor
+            *((BYTE*)grid + LIST_FLAGS) &= ~LIST_FLAG_HOVER;
+            LoCellFn cell = (LoCellFn)VA(LO_FUNC_SET_CELL);
+            for (int r = 0; r < count; r++) {
+                wchar_t name[100] = L"", val[16] = L"";
+                if (r == 0) {
+                    LoEntryName(kLoTab[0][0], name, 98);
+                    LoEntryValue(kLoTab[0][0], val, 16);
+                }
+                cell(grid, r, 0, name);
+                cell(grid, r, 1, val);
+            }
+            ((LoTopFn)VA(LO_FUNC_LIST_SETTOP))(grid, 0);
+            LoLightRow(grid, -1);
+        } else if (count >= LO_ROWS) {
             *((BYTE*)grid + LIST_FLAGS) |= LIST_FLAG_HOVER;
             LoCellFn cell = (LoCellFn)VA(LO_FUNC_SET_CELL);
             for (int r = 0; r < LO_ROWS; r++) {

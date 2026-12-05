@@ -6,9 +6,17 @@
 //
 // ULevel always ticks with the real frame time. HighFpsForcedTickrate paces hanging lamps and
 // swaying cables (ESoftBody / ESBRope / ERope) at N Hz with elapsed dt. 0 = original high-FPS
-// tick. NPCs, player and camera keep the real delta. DisableCargoShipSway clears
-// ALevelInfo::bCameraRocking (02_CargoShip). DisableFishEyeVision replaces Magma's
-// fisheye mesh DrawIndexedPrimitive with a fullscreen UV 0..1 blit (vision PS stays).
+// tick. NPCs, player and camera keep the real delta. A soft body step (ESoftBodyActor Tick,
+// one simulation step, 0x109A6580) reads the level delta (LevelInfo +75Ch) and clamps it to at
+// least 15 ms: a paced tick sets the level delta to the paced delta while it runs, so each step
+// covers the real time since the last one. Interaction actors (ESBRopeClimbInteraction...) are
+// never paced. While Sam is on a rope (rope state s_SBRopeClimb, s_Rappelling..., or a soft body
+// holding him: ESBRopeClimbActor.PawnAttached / ESoftBodyActor.Attach) every rope (Rope / Rapel
+// in the class name, or a class with PawnAttached) ticks every frame with the real delta, and the
+// soft body floor is lowered to SB_MIN_DT so its step is the real frame time: Sam is coupled to
+// the rope every frame, and a paced rope left his climb out of step with it.
+// DisableCargoShipSway clears ALevelInfo::bCameraRocking (02_CargoShip). DisableFishEyeVision
+// replaces Magma's fisheye mesh DrawIndexedPrimitive with a fullscreen UV 0..1 blit (vision PS stays).
 // Pistol/RifleReticleSettleMult scale EWeapon settle time (returnMod / mult).
 // 0 = always focused, 1 = original. Pistol/RifleMoveSpeedPenaltyMult scale the reticle spread
 // from moving (AccuracyMovementModifier * mult). Both are rebuilt from the class defaults.
@@ -24,6 +32,12 @@ static const DWORD SITE_ACTOR_TICK3  = 0x10A793DB;   // call [eax+0B0h]  newly a
 static const DWORD SITE_GETFULLNAME  = 0x10CD8F90;   // UObject::GetFullName (thiscall, wchar)
 static const DWORD SITE_GNAMES       = 0x1130DFC0;   // TArray<FNameEntry*> GNames
 static const DWORD SITE_FISHEYE_DIP   = 0x10C83E5D;   // Magma fisheye DrawIndexedPrimitive
+static const DWORD SITE_SB_DT_CMP     = 0x10A4EDF0;   // fcom dword ptr [0.015]  soft body delta floor
+static const DWORD SITE_SB_DT_LOAD    = 0x10A4EDFF;   // fld  dword ptr [0.015]
+static const DWORD SB_DT_FLOOR        = 0x110C1EC4;   // 0.015f (shared constant: not changed)
+static float SB_MIN_DT = 0.0005f;                     // floor for soft bodies: the real delta
+static const int   ACTOR_LEVEL        = 0x78;         // AActor::Level (ALevelInfo*)
+static const int   LEVEL_DELTA        = 0x75C;        // ALevelInfo: this tick's delta (ULevel::Tick 0x10A792B2)
 
 static int LampTickOn() {
     return g_cfg.highFpsTickrate > 0;
@@ -123,12 +137,15 @@ static int IsPlayerSide(const wchar_t* buf) {
 }
 
 // 0 = every frame, real dt (NPCs, player, camera, everything else).
-// 1 = hanging lamps / swaying cables.
+// 1 = hanging lamps / swaying cables / soft bodies (paced), 2 = ropes (paced, every frame while
+// Sam is on a rope).
+static int PropOffsetAny(void* obj, const wchar_t* name, const wchar_t* type);
+
 static int SimKind(void* actor) {
     if (!actor) return 0;
     void* cls = *(void**)((BYTE*)actor + 0x24);
-    static void* cacheCls[96];
-    static char  cacheVal[96];
+    static void* cacheCls[512];
+    static char  cacheVal[512];
     static int   cacheN;
     for (int i = 0; i < cacheN; i++) if (cacheCls[i] == cls) return cacheVal[i];
     int k = 0;
@@ -139,8 +156,11 @@ static int SimKind(void* actor) {
          NameStarts(buf, L"ESoftBodyActor") || NameStarts(buf, L"WindEmitter") ||
          NameStarts(buf, L"EGameplayObjectLight") ||
          wcsstr(buf, L"RopeActor") || wcsstr(buf, L"SoftBody")))
-        k = 1;
-    if (cacheN < 96) { cacheCls[cacheN] = cls; cacheVal[cacheN] = (char)k; cacheN++; }
+        k = wcsstr(buf, L"Interaction") ? 0 : 1;
+    if (k == 1 && (wcsstr(buf, L"Rope") || wcsstr(buf, L"Rapel") ||
+                   PropOffsetAny(actor, L"PawnAttached", L"ObjectProperty") > 0))
+        k = 2;
+    if (cacheN < 512) { cacheCls[cacheN] = cls; cacheVal[cacheN] = (char)k; cacheN++; }
     return k;
 }
 
@@ -363,32 +383,34 @@ static int IsLocalPlayerController(void* ctrl) {
     return 1;
 }
 
-static void ApplyWeaponReticle(void* level) {
-    if (!g_getFullName) return;
+static void* LocalPlayerController(void* level) {
+    if (!g_getFullName) return 0;
     void* info = LevelInfoOf(level);
-    if (!info) return;
-
+    if (!info) return 0;
     void* ctrl = ReadObjectProp(info, L"CurrentController", &g_offCurCtrl);
     if (!ctrl) ctrl = ReadObjectProp(info, L"ControllerList", &g_offCtrlList);
-
     for (int n = 0; ctrl && n < 64; n++) {
-        if (IsLocalPlayerController(ctrl)) {
-            void* gun = ReadObjectProp(ctrl, L"ActiveGun", &g_offActiveGun);
-            if (!gun) {
-                void* pawn = ReadObjectProp(ctrl, L"Pawn", &g_offPawn);
-                if (pawn) {
-                    gun = ReadObjectProp(pawn, L"CurrentWeapon", &g_offCurWeapon);
-                    if (!gun) gun = ReadObjectProp(pawn, L"HandItem", &g_offHandItem);
-                }
-            }
-            if (gun) ApplyWeaponStock(gun);
-            return;
-        }
+        if (IsLocalPlayerController(ctrl)) return ctrl;
         void* next = ReadObjectProp(ctrl, L"nextController", &g_offNextCtrl);
         if (!next || next == ctrl) break;
         ctrl = next;
     }
+    return 0;
 }
+
+static void ApplyWeaponReticle(void* ctrl) {
+    if (!ctrl) return;
+    void* gun = ReadObjectProp(ctrl, L"ActiveGun", &g_offActiveGun);
+    if (!gun) {
+        void* pawn = ReadObjectProp(ctrl, L"Pawn", &g_offPawn);
+        if (pawn) {
+            gun = ReadObjectProp(pawn, L"CurrentWeapon", &g_offCurWeapon);
+            if (!gun) gun = ReadObjectProp(pawn, L"HandItem", &g_offHandItem);
+        }
+    }
+    if (gun) ApplyWeaponStock(gun);
+}
+
 
 // After Magma Setup + vision PS, replace the warped-mesh DIP with an identity blit.
 extern "C" void __stdcall FishEyeBlit_C(void* magma) {
@@ -460,14 +482,124 @@ static void SimAccum(float dt, float step, float* acc, int* run, float* outDt) {
     }
 }
 
+// A UObject for sure: vtable in the game and Class->Class->Class == Class->Class (UClass).
+static int IsUObject(BYTE* p) {
+    if (!p || ((DWORD)p & 3) || !ObjPtrOk(p) || !ObjPtrOk(p + 0x24)) return 0;
+    DWORD vt = *(DWORD*)p;
+    if (vt < VA(0x10900000) || vt >= VA(0x11400000)) return 0;
+    BYTE* c1 = *(BYTE**)(p + 0x24);
+    if (!c1 || ((DWORD)c1 & 3) || !ObjPtrOk(c1 + 0x24)) return 0;
+    BYTE* c2 = *(BYTE**)(c1 + 0x24);
+    if (!c2 || ((DWORD)c2 & 3) || !ObjPtrOk(c2 + 0x24)) return 0;
+    return *(BYTE**)(c2 + 0x24) == c2;
+}
+
+static int IsRopeState(const wchar_t* s) {
+    if (!NameStarts(s, L"State") && !NameStarts(s, L"Function")) return 0;
+    return wcsstr(s, L".s_Rappelling") || wcsstr(s, L".s_DualRappelling") || wcsstr(s, L".s_SBRopeClimb") ||
+           wcsstr(s, L".s_CoopHackRope") || wcsstr(s, L".s_CoopRpl");
+}
+
+// The object's script state: UObject +Ch is its FStateFrame, which holds the state (and the
+// function running in it). Its words are taken only when they are UObjects; names are cached.
+static int InRopeState(void* obj) {
+    if (!obj) return 0;
+    BYTE* sf = *(BYTE**)((BYTE*)obj + 0xC);
+    if (!sf || ((DWORD)sf & 3) || !ObjPtrOk(sf) || !ObjPtrOk(sf + 0x3C)) return 0;
+    static BYTE* s_ptr[32];
+    static char  s_val[32];
+    static int   s_next;
+    for (int off = 4; off < 0x40; off += 4) {
+        BYTE* p = *(BYTE**)(sf + off);
+        if (!p || p == (BYTE*)obj) continue;
+        int k = 0;
+        while (k < 32 && s_ptr[k] != p) k++;
+        if (k < 32) { if (s_val[k]) return 1; continue; }
+        if (!IsUObject(p)) continue;
+        wchar_t buf[256];
+        char v = ObjName(p, buf, 256) && IsRopeState(buf);
+        s_ptr[s_next] = p;
+        s_val[s_next] = v;
+        s_next = (s_next + 1) & 31;
+        if (v) return 1;
+    }
+    return 0;
+}
+
+static int   g_onRope;      // the player is on a rope: ropes tick every frame
+static int   g_ropeHeld;    // a soft body held Sam during the last level tick
+
+// Offset of any property (struct, array...), -1 if none.
+static int PropOffsetAny(void* obj, const wchar_t* name, const wchar_t* type) {
+    if (!obj || !g_getFullName) return -1;
+    void* cls = *(void**)((BYTE*)obj + 0x24);
+    wchar_t buf[256];
+    for (unsigned depth = 0; cls && depth < 32; depth++, cls = *(void**)((BYTE*)cls + 40)) {
+        unsigned count = 0;
+        for (void* field = *(void**)((BYTE*)cls + 72); field && ++count <= 2048; ) {
+            if (ObjName(field, buf, 256) && NameStarts(buf, type) && wcscmp(NameLeaf(buf), name) == 0)
+                return *(unsigned short*)((BYTE*)field + 68);
+            void* next = *(void**)((BYTE*)field + 44);
+            if (next == field) break;
+            field = next;
+        }
+    }
+    return -1;
+}
+
+static void* g_playerPawn;   // the local player's pawn at this level tick
+
+// The soft body holds Sam: ESBRopeClimbActor.PawnAttached, or Sam in ESoftBodyActor.Attach
+// (SBAttachment {AttachedActor, Hook, TargetX, TargetZ}, 16 bytes).
+static int SbHoldsPlayer(BYTE* a) {
+    if (!g_playerPawn) return 0;
+    struct Offs { void* cls; int pawn, attach; };
+    static Offs cache[64];
+    static int n;
+    void* cls = *(void**)(a + 0x24);
+    Offs* o = 0;
+    for (int i = 0; i < n; i++) if (cache[i].cls == cls) { o = &cache[i]; break; }
+    if (!o) {
+        Offs v = {cls, PropOffsetAny(a, L"PawnAttached", L"ObjectProperty"),
+                  PropOffsetAny(a, L"Attach", L"ArrayProperty")};
+        if (n == 64) return 0;
+        cache[n] = v;
+        o = &cache[n++];
+    }
+    if (o->pawn > 0 && *(void**)(a + o->pawn) == g_playerPawn) return 1;
+    if (o->attach > 0) {
+        BYTE* data = *(BYTE**)(a + o->attach);
+        int num = *(int*)(a + o->attach + 4);
+        if (data && num > 0 && num < 64 && ObjPtrOk(data) && ObjPtrOk(data + num * 16 - 4))
+            for (int i = 0; i < num; i++)
+                if (*(void**)(data + i * 16) == g_playerPawn) return 1;
+    }
+    return 0;
+}
+
 extern "C" int __stdcall ActorTick_C(void* actor, float dt, int tickType) {
     if (!actor) return 0;
+    FirstPerson_BeforeActorTick(actor);
     ActorTickOrig orig = *(ActorTickOrig*)(*(DWORD*)actor + 0xB0);
     int kind = LampTickOn() ? SimKind(actor) : 0;
-    if (kind == 0)
-        return orig(actor, dt, tickType);
+    if (kind != 0 && !g_ropeHeld && SbHoldsPlayer((BYTE*)actor)) g_ropeHeld = 1;
+    if (kind == 0 || (kind == 2 && g_onRope)) {
+        const int r = orig(actor, dt, tickType);
+        FirstPerson_AfterActorTick(actor);
+        return r;
+    }
     if (!g_slowRun) return 0;
-    return orig(actor, g_slowDt, tickType);
+    // The soft body step reads the level delta (LevelInfo +75Ch, actor +78h = Level), not the
+    // tick's: give it the paced delta too, or it steps 15 ms (its floor) per paced tick and runs
+    // at half speed next to Sam.
+    BYTE* info = *(BYTE**)((BYTE*)actor + ACTOR_LEVEL);
+    if (!info || ((DWORD)info & 3)) return orig(actor, g_slowDt, tickType);
+    float* levelDt = (float*)(info + LEVEL_DELTA);
+    float saved = *levelDt;
+    *levelDt = g_slowDt;
+    int r = orig(actor, g_slowDt, tickType);
+    *levelDt = saved;
+    return r;
 }
 
 extern "C" void __stdcall LevelTick_C(void* level, float dt) {
@@ -479,10 +611,27 @@ extern "C" void __stdcall LevelTick_C(void* level, float dt) {
     else
         g_slowAcc = 0;
 
+    g_playerPawn = 0;
+    if (LampTickOn()) {
+        // Only the level with the player decides (the entry level ticks too, without him).
+        void* ctrl = LocalPlayerController(level);
+        if (ctrl) {
+            void* pawn = ReadObjectProp(ctrl, L"Pawn", &g_offPawn);
+            g_onRope = g_ropeHeld || InRopeState(ctrl) || InRopeState(pawn);
+            g_ropeHeld = 0;
+            g_playerPawn = pawn;
+        }
+    }
+
     LevelTickOrig orig = *(LevelTickOrig*)(*(DWORD*)level + 0x6C);
     orig(level, 2, dt);
+    g_playerPawn = 0;
+    g_playerPawn = 0;
     if (g_cfg.disableCargoSway) ClearCameraRocking(level);
-    ApplyWeaponReticle(level);   // always: also resets values saved by older builds
+    ApplyWeaponReticle(LocalPlayerController(level));   // always: also resets values saved by older builds
+    Hardcore_OnLevelTick(level);
+    ApplyShoulderLight(level);
+    MinimalHud_Apply();
 }
 
 asm(
@@ -519,12 +668,25 @@ static bool ApplyGameplayHooks() {
     PatchRel32(SITE_LEVEL_TICK1, 0xE8, (void*)LevelTickThunk);
     PatchRel32(SITE_LEVEL_TICK2, 0xE8, (void*)LevelTickThunk);
     PatchRel32(SITE_LEVEL_TICK3, 0xE8, (void*)LevelTickThunk);
-    if (LampTickOn() &&
-        Check(SITE_ACTOR_TICK1, atick, 6) && Check(SITE_ACTOR_TICK2, atick, 6) &&
+    // (first person, also off: a loaded camera given its values before its first tick)
+    if (Check(SITE_ACTOR_TICK1, atick, 6) && Check(SITE_ACTOR_TICK2, atick, 6) &&
         Check(SITE_ACTOR_TICK3, atick, 6)) {
         PatchCall6(SITE_ACTOR_TICK1, (void*)ActorTickThunk);
         PatchCall6(SITE_ACTOR_TICK2, (void*)ActorTickThunk);
         PatchCall6(SITE_ACTOR_TICK3, (void*)ActorTickThunk);
+    }
+    if (LampTickOn()) {
+        DWORD floorVa = VA(SB_DT_FLOOR);
+        BYTE cmp[6] = {0xD8, 0x15}, ld[6] = {0xD9, 0x05};
+        memcpy(cmp + 2, &floorVa, 4);
+        memcpy(ld + 2, &floorVa, 4);
+        if (Check(SITE_SB_DT_CMP, cmp, 6) && Check(SITE_SB_DT_LOAD, ld, 6)) {
+            DWORD mine = (DWORD)&SB_MIN_DT;
+            WriteMem(VA(SITE_SB_DT_CMP) + 2, &mine, 4);
+            WriteMem(VA(SITE_SB_DT_LOAD) + 2, &mine, 4);
+        } else {
+            RLog("physics: soft body delta floor not matching (ropes keep the 15 ms step)");
+        }
     }
     if (g_cfg.disableFishEye && !ApplyFishEyeDisable())
         return false;
