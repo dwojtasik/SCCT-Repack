@@ -109,6 +109,7 @@ https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
   - REALISTIC
     - based on HARDCORE
     - minimal HUD is enforced
+    - custom loadout is changed to "no items"
     - limited hack time to 40% of expert
     - limited OCP charges to 10
       - charge level is visible by light indicator on SC pistol as it goes darker with every shot
