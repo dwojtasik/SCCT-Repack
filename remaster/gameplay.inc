@@ -2,7 +2,7 @@
 // gameplay.inc - [Camera] DisableCargoShipSway / DisableFishEyeVision,
 // [Weapons] Pistol/RifleReticleSettleMult, Pistol/RifleMoveSpeedPenaltyMult,
 // Pistol/RifleAccuracyBase, and
-// [Physics] HighFpsForcedTickrate.
+// [Fixes] HighFpsForcedTickrate.
 //
 // ULevel always ticks with the real frame time. HighFpsForcedTickrate paces hanging lamps and
 // swaying cables (ESoftBody / ESBRope / ERope) at N Hz with elapsed dt. 0 = original high-FPS
@@ -88,6 +88,77 @@ static int CopyFName(void* obj, wchar_t* buf, int n) {
     return i > 0;
 }
 
+// UObject::GetFullName on an object freed under a pointer a hook kept (a map being unloaded) reads
+// garbage for its class / outers and faults. The call is made through GuardedFullName: an access
+// violation in it (on that thread) goes back to GuardedFullName, which returns 0 (the name stays
+// unknown). NameGuard_Init is called at start-up, after the crash log's handler, to run before it.
+extern "C" {
+    DWORD g_nameGuardEsp, g_nameGuardSeh;   // GuardedFullName's stack and SEH chain head
+    volatile DWORD g_nameGuardTid;          // the thread inside it, 0 = none
+    wchar_t* __cdecl GuardedFullName(void* fn, void* obj, wchar_t* buf);
+    void GuardedFullNameRecover();
+}
+asm(
+    ".text\n"
+    ".globl _GuardedFullName\n"
+    "_GuardedFullName:\n"
+    "    pushl %ebp\n"
+    "    movl %esp, %ebp\n"
+    "    pushl %ebx\n"
+    "    pushl %esi\n"
+    "    pushl %edi\n"
+    "    movl %fs:0, %eax\n"
+    "    movl %eax, _g_nameGuardSeh\n"
+    "    movl %esp, _g_nameGuardEsp\n"
+    "    movl 12(%ebp), %ecx\n"          // obj (this)
+    "    pushl 16(%ebp)\n"               // buf
+    "    call *8(%ebp)\n"                // thiscall, pops buf
+    "    jmp 1f\n"
+    ".globl _GuardedFullNameRecover\n"
+    "_GuardedFullNameRecover:\n"
+    "    movl _g_nameGuardEsp, %esp\n"
+    "    movl _g_nameGuardSeh, %eax\n"
+    "    movl %eax, %fs:0\n"
+    "    xorl %eax, %eax\n"
+    "1:  popl %edi\n"
+    "    popl %esi\n"
+    "    popl %ebx\n"
+    "    popl %ebp\n"
+    "    ret\n"
+);
+
+static LONG CALLBACK NameGuardVeh(EXCEPTION_POINTERS* e) {
+    if (e->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && g_nameGuardTid &&
+        g_nameGuardTid == GetCurrentThreadId()) {
+        e->ContextRecord->Esp = g_nameGuardEsp;
+        e->ContextRecord->Eip = (DWORD)GuardedFullNameRecover;
+        return EXCEPTION_CONTINUE_EXECUTION;
+    }
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+static CRITICAL_SECTION g_nameGuardLock;   // one guarded call at a time (game and audio threads)
+
+static void NameGuard_Init() {
+    InitializeCriticalSection(&g_nameGuardLock);
+    AddVectoredExceptionHandler(1, NameGuardVeh);
+}
+
+static wchar_t* SafeFullName(void* obj, wchar_t* buf) {
+    EnterCriticalSection(&g_nameGuardLock);
+    g_nameGuardTid = GetCurrentThreadId();
+    wchar_t* r = GuardedFullName((void*)g_getFullName, obj, buf);
+    g_nameGuardTid = 0;
+    if (!r) {
+        static int s_logged;
+        if (s_logged++ < 3)
+            RLog("names: object %08lX was freed under a kept pointer (map unloaded), skipped",
+                 (unsigned long)(DWORD)obj);
+    }
+    LeaveCriticalSection(&g_nameGuardLock);
+    return r;
+}
+
 static wchar_t* ObjName(void* obj, wchar_t* buf, int n) {
     if (!obj || n < 2) return 0;
     buf[0] = 0;
@@ -99,7 +170,7 @@ static wchar_t* ObjName(void* obj, wchar_t* buf, int n) {
     if (!g_getFullName) return buf[0] ? buf : 0;
     wchar_t tmp[1024];
     tmp[0] = 0;
-    wchar_t* r = g_getFullName(obj, tmp);
+    wchar_t* r = SafeFullName(obj, tmp);
     tmp[1023] = 0;
     const wchar_t* src = tmp[0] ? tmp : r;
     if (!src || !src[0]) return buf[0] ? buf : 0;
@@ -200,9 +271,11 @@ static void* LevelInfoOf(void* level) {
             void** data = *(void***)((BYTE*)level + off);
             int num = *(int*)((BYTE*)level + off + 4);
             int maxn = *(int*)((BYTE*)level + off + 8);
-            if (!data || ((DWORD)data & 3) || num < 1 || num > 100000 || maxn < num || maxn > 200000) continue;
+            if (!data || ((DWORD)data & 3) || num < 1 || num > 100000 || maxn < num || maxn > 200000 ||
+                !ObjPtrOk(data))
+                continue;
             void* first = data[0];
-            if (!first || ((DWORD)first & 3)) continue;
+            if (!first || ((DWORD)first & 3) || !ObjPtrOk(first)) continue;
             DWORD vt = *(DWORD*)first;
             if (vt < exe || vt > exe + 0x00A00000) continue;
             if (ObjName(first, buf, 256) && wcsstr(buf, L"LevelInfo")) { actorsOff = off; break; }

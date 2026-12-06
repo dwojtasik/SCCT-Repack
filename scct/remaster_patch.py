@@ -11,22 +11,26 @@ the real one in the system directory. The EXE itself is not modified, so the
 signed Ubisoft Connect EXE keeps working, as does the Steam EXE. Settings are
 read from ``Remaster.ini``:
 
+    [Mods]      With Enhanced SCCT installed (detected, fixes it also makes are left to it):
+                OverrideBloomAndPyramid (Remaster glow and bloom instead of Enhanced SCCT's),
+                VisionNoiseRateScale (vision grain rate, 1 = Enhanced SCCT's 30 per second,
+                0 = every frame)
     [Localization] OverrideTextLanguage / OverrideAudioLanguage (empty = Settings.ini)
-    [Pyramid]   Size of the coarse glow pyramid (bloom and vision modes)
+    [Pyramid]   Size of the coarse glow pyramid (bloom and vision modes), ReduceThermalBlooming
     [Bloom]     glow fixes for every post-process path, modern HDR bloom
     [Camera]    DisableCargoShipSway / DisableFishEyeVision
     [Weapons]   Pistol/RifleAccuracyBase, Pistol/RifleMoveSpeedPenaltyMult,
                 Pistol/RifleReticleSettleMult
+    [Fixes]     HighFpsForcedTickrate - hanging-lamp / cable / rope Tick Hz (0 = original),
+                FixBathhouseVentEnemySpotted (Bathhouse vent sighting not counted)
     [Gameplay]  EnableCustomLoadouts, CustomLoadoutMax*Amount (CUSTOM briefing loadout),
                 EnableOpsatStatistics (OPSAT MISSION STATISTICS page),
                 EnableOpsatCentering (OPSAT menu centered),
-                FixBathhouseVentEnemySpotted (Bathhouse vent sighting not counted),
                 EnableReactiveShoulderLight, ShoulderLight* (shoulder light colours),
                 EnableCustomDifficulties (HARDCORE: EXPERT without saving; REALISTIC: + minimal HUD;
                 I AM A SPLINTER CELL: + first person),
                 MinimalHUD (reticle, interaction box and gadget selection only),
                 EnableFirstPersonMode (first person camera, always on)
-    [Physics]   HighFpsForcedTickrate - hanging-lamp / cable / rope Tick Hz (0 = original)
     [UI]        DisplayDialogs overlay, DialogShowVideos Bink transcript, DialogShowBarks P_Barks cues
 
 4K Bink support is always on (no INI key).
@@ -59,7 +63,30 @@ PYRAMID_MIN_SIZE = 16  # same range as Remaster.dll accepts
 PYRAMID_MAX_SIZE = 8192
 DEFAULT_PYRAMID_SIZE = 512
 
-REMASTER_INI = """[Localization]
+_OVERRIDE_BLOOM_BLOCK = """; 1 = the Remaster glow and bloom (Bloom and Pyramid
+;     options) are rendered instead of Enhanced SCCT's (its glow rendering is turned off)
+; 0 = Enhanced SCCT renders the glow and bloom
+OverrideBloomAndPyramid=1
+; How fast the night vision, thermal and EMF grain changes.
+; Enhanced SCCT changes it 30 times a second at any frame rate; this multiplies that rate and it
+; still does not depend on the frame rate.
+; 1 = Enhanced SCCT's rate (30 per second), 2 = twice as fast (60 per second), etc.
+; 0 = new grain every frame, as in the original game (faster at a higher frame rate)
+VisionNoiseRateScale=3
+"""
+
+MODS_BLOCK = """
+[Mods]
+; Used only with Enhanced SCCT installed (System\\plugins\\EnhancedSCCT.asi, detected
+; automatically). Fixes that Enhanced SCCT also makes are then left to it and turned off here:
+; HighFpsForcedTickrate (soft bodies), all Bloom and Pyramid options (glow and bloom, only with
+; OverrideBloomAndPyramid=0), the 4K Bink video texture and the Direct3D device kept on alt-tab.
+; Enhanced SCCT's loading screen videos keep playing while the map loads.
+""" + _OVERRIDE_BLOOM_BLOCK
+
+REMASTER_INI = MODS_BLOCK.lstrip("\n") + """
+
+[Localization]
 ; Language codes: cze, deu, esp, fra, hun, int, ita, pol, prt, rus, svk
 ; Empty override = use [Localization] Language= from Settings.ini
 ; Text / HUD / menus: System\\Localization\\*.<lang> when present for that language
@@ -88,6 +115,9 @@ DialogShowVideos=1
 ; 1 = shows NPC bark / callout subtitles from P_Barks.<lang>
 ; Requires UTF-8 P_Barks.<lang> in System\\Localization\\Barks\\.
 DialogShowBarks=1
+; 1 = in-game subtitles also while the minimal HUD is on (MinimalHUD, REALISTIC, I AM A SPLINTER CELL)
+; 0 = no in-game subtitles with the minimal HUD (video subtitles are always shown)
+AllowInGameSubtitlesOnMinimalHud=0
 
 ; Gap from the bottom of the text to the bottom of the current screen resolution
 DialogBottomPaddingPercent=5
@@ -164,6 +194,18 @@ PistolReticleSettleMult=0.75
 RifleReticleSettleMult=0.75
 
 
+[Fixes]
+; EXPERIMENTAL OPTION !
+; Tick frequency for hanging lamps and swaying cables (ESoftBody / ESBRope / ERope); while Sam
+; is on a rope, ropes tick every frame so he stays in step with them. Default is ~35 Hz
+; 0 = original high-FPS tick behaviour.
+HighFpsForcedTickrate=35
+; 1 = Bathhouse: the night vision guard below the vent room seeing Sam in the vent does
+;     not count as TIMES IDENTIFIED AS INTRUDER (the guard still reacts)
+; 0 = original
+FixBathhouseVentEnemySpotted=1
+
+
 [Gameplay]
 ; 1 = add CUSTOM to the mission briefing loadouts (Redding's recommendation, Stealth,
 ;     Assault). With CUSTOM picked, the equipped-gear list edits the kit in two
@@ -195,10 +237,6 @@ EnableOpsatStatistics=1
 ; 1 = center the OPSAT main menu in its panel (with or without MISSION STATISTICS)
 ; 0 = original position (a bit low)
 EnableOpsatCentering=1
-; 1 = Bathhouse: the night vision guard below the vent room seeing Sam in the vent does
-;     not count as TIMES IDENTIFIED AS INTRUDER (the guard still reacts)
-; 0 = original
-FixBathhouseVentEnemySpotted=1
 ; 1 = reactive shoulder light (as in Double Agent v1): Sam's radio light on the shoulder
 ;     keeps its colour while he is hidden, turns orange while he is visible (lit enough
 ;     for the guards to see him) and red once he has been identified as an intruder, an
@@ -318,14 +356,18 @@ NoItemsLoadout.pol=BEZ WYPOSAŻENIA
 NoItemsLoadout.prt=SEM EQUIPAMENTO
 NoItemsLoadout.rus=БЕЗ СНАРЯЖЕНИЯ
 NoItemsLoadout.svk=BEZ VÝBAVY
-
-
-[Physics]
-; EXPERIMENTAL OPTION !
-; Tick frequency for hanging lamps and swaying cables (ESoftBody / ESBRope / ERope); while Sam
-; is on a rope, ropes tick every frame so he stays in step with them. Default is ~35 Hz
-; 0 = original high-FPS tick behaviour.
-HighFpsForcedTickrate=35
+; STATISTICS entry of the OPSAT menu (EnableOpsatStatistics)
+Statistics.cze=STATISTIKY
+Statistics.deu=STATISTIKEN
+Statistics.esp=ESTADÍSTICAS
+Statistics.fra=STATISTIQUES
+Statistics.hun=STATISZTIKA
+Statistics.int=STATISTICS
+Statistics.ita=STATISTICHE
+Statistics.pol=STATYSTYKI
+Statistics.prt=ESTATÍSTICAS
+Statistics.rus=СТАТИСТИКА
+Statistics.svk=ŠTATISTIKY
 
 
 [Pyramid]
@@ -333,6 +375,10 @@ HighFpsForcedTickrate=35
 ; Original game value: 256
 ; Qualities: [256, 512, 1024, 2048, 4096] or values in-between
 Size={size}
+; 1 = thermal vision: the heat glow around hot objects follows Size like the rest of the glow
+;     (less blooming above 256)
+; 0 = original wide heat glow
+ReduceThermalBlooming=1
 
 [Bloom]
 ; 0 = original glow, 1 = remastered glow
@@ -443,6 +489,18 @@ NoItemsLoadout.pol=BEZ WYPOSAŻENIA
 NoItemsLoadout.prt=SEM EQUIPAMENTO
 NoItemsLoadout.rus=БЕЗ СНАРЯЖЕНИЯ
 NoItemsLoadout.svk=BEZ VÝBAVY
+; STATISTICS entry of the OPSAT menu (EnableOpsatStatistics)
+Statistics.cze=STATISTIKY
+Statistics.deu=STATISTIKEN
+Statistics.esp=ESTADÍSTICAS
+Statistics.fra=STATISTIQUES
+Statistics.hun=STATISZTIKA
+Statistics.int=STATISTICS
+Statistics.ita=STATISTICHE
+Statistics.pol=STATYSTYKI
+Statistics.prt=ESTATÍSTICAS
+Statistics.rus=СТАТИСТИКА
+Statistics.svk=ŠTATISTIKY
 """
 
 CAMERA_PHYSICS_BLOCK = """
@@ -470,6 +528,17 @@ RifleMoveSpeedPenaltyMult=0.75
 ; 1 = original settle time
 PistolReticleSettleMult=0.75
 RifleReticleSettleMult=0.75
+
+[Fixes]
+; EXPERIMENTAL OPTION !
+; Tick frequency for hanging lamps and swaying cables (ESoftBody / ESBRope / ERope); while Sam
+; is on a rope, ropes tick every frame so he stays in step with them. Default is ~35 Hz
+; 0 = original high-FPS tick behaviour.
+HighFpsForcedTickrate=35
+; 1 = Bathhouse: the night vision guard below the vent room seeing Sam in the vent does
+;     not count as TIMES IDENTIFIED AS INTRUDER (the guard still reacts)
+; 0 = original
+FixBathhouseVentEnemySpotted=1
 
 [Gameplay]
 ; 1 = add CUSTOM to the mission briefing loadouts (Redding's recommendation, Stealth,
@@ -502,10 +571,6 @@ EnableOpsatStatistics=1
 ; 1 = center the OPSAT main menu in its panel (with or without MISSION STATISTICS)
 ; 0 = original position (a bit low)
 EnableOpsatCentering=1
-; 1 = Bathhouse: the night vision guard below the vent room seeing Sam in the vent does
-;     not count as TIMES IDENTIFIED AS INTRUDER (the guard still reacts)
-; 0 = original
-FixBathhouseVentEnemySpotted=1
 ; 1 = reactive shoulder light (as in Double Agent v1): Sam's radio light on the shoulder
 ;     keeps its colour while he is hidden, turns orange while he is visible (lit enough
 ;     for the guards to see him) and red once he has been identified as an intruder, an
@@ -546,13 +611,6 @@ MinimalHUD=0
 ;     modified). I AM A SPLINTER CELL (EnableCustomDifficulties) is always first person.
 ; 0 = original camera
 EnableFirstPersonMode=0
-
-[Physics]
-; EXPERIMENTAL OPTION !
-; Tick frequency for hanging lamps and swaying cables (ESoftBody / ESBRope / ERope); while Sam
-; is on a rope, ropes tick every frame so he stays in step with them. Default is ~35 Hz
-; 0 = original high-FPS tick behaviour.
-HighFpsForcedTickrate=35
 """
 
 LOCALIZATION_BLOCK = """
@@ -588,6 +646,9 @@ DialogShowVideos=1
 ; 1 = shows NPC bark / callout subtitles from P_Barks.<lang>
 ; Requires UTF-8 P_Barks.<lang> in System\\Localization\\Barks\\.
 DialogShowBarks=1
+; 1 = in-game subtitles also while the minimal HUD is on (MinimalHUD, REALISTIC, I AM A SPLINTER CELL)
+; 0 = no in-game subtitles with the minimal HUD (video subtitles are always shown)
+AllowInGameSubtitlesOnMinimalHud=0
 
 ; Gap from the bottom of the text to the bottom of the current screen resolution
 DialogBottomPaddingPercent=5
@@ -801,6 +862,18 @@ def _migrate_ini_keys(text: str) -> str:
                 text = text + "\n" + insert
             else:
                 text = text[: nl + 1] + insert + text[nl + 1 :]
+        elif "[UI]" in text or "[ui]" in text:
+            text = text.rstrip() + "\n" + insert
+    if "AllowInGameSubtitlesOnMinimalHud=" not in text:
+        insert = (
+            "; 1 = in-game subtitles also while the minimal HUD is on (MinimalHUD, REALISTIC, I AM A SPLINTER CELL)\n"
+            "; 0 = no in-game subtitles with the minimal HUD (video subtitles are always shown)\n"
+            "AllowInGameSubtitlesOnMinimalHud=0\n"
+        )
+        i = text.find("DialogShowBarks=")
+        if i >= 0:
+            nl = text.find("\n", i)
+            text = text + "\n" + insert if nl < 0 else text[: nl + 1] + insert + text[nl + 1 :]
         elif "[UI]" in text or "[ui]" in text:
             text = text.rstrip() + "\n" + insert
     if "OverrideTextLanguage=" not in text:
@@ -1140,6 +1213,18 @@ NoItemsLoadout.pol=BEZ WYPOSAŻENIA
 NoItemsLoadout.prt=SEM EQUIPAMENTO
 NoItemsLoadout.rus=БЕЗ СНАРЯЖЕНИЯ
 NoItemsLoadout.svk=BEZ VÝBAVY
+; STATISTICS entry of the OPSAT menu (EnableOpsatStatistics)
+Statistics.cze=STATISTIKY
+Statistics.deu=STATISTIKEN
+Statistics.esp=ESTADÍSTICAS
+Statistics.fra=STATISTIQUES
+Statistics.hun=STATISZTIKA
+Statistics.int=STATISTICS
+Statistics.ita=STATISTICHE
+Statistics.pol=STATYSTYKI
+Statistics.prt=ESTATÍSTICAS
+Statistics.rus=СТАТИСТИКА
+Statistics.svk=ŠTATISTIKY
 """ + text[m.end():]
     if "[localizationkeys]" in text.lower() and "NoItemsLoadout.int=" not in text:
         m = re.search(r"(?m)^Hardcore\.svk=.*\n", text)
@@ -1156,6 +1241,34 @@ NoItemsLoadout.pol=BEZ WYPOSAŻENIA
 NoItemsLoadout.prt=SEM EQUIPAMENTO
 NoItemsLoadout.rus=БЕЗ СНАРЯЖЕНИЯ
 NoItemsLoadout.svk=BEZ VÝBAVY
+; STATISTICS entry of the OPSAT menu (EnableOpsatStatistics)
+Statistics.cze=STATISTIKY
+Statistics.deu=STATISTIKEN
+Statistics.esp=ESTADÍSTICAS
+Statistics.fra=STATISTIQUES
+Statistics.hun=STATISZTIKA
+Statistics.int=STATISTICS
+Statistics.ita=STATISTICHE
+Statistics.pol=STATYSTYKI
+Statistics.prt=ESTATÍSTICAS
+Statistics.rus=СТАТИСТИКА
+Statistics.svk=ŠTATISTIKY
+""" + text[m.end():]
+    if "[localizationkeys]" in text.lower() and "Statistics.int=" not in text:
+        m = re.search(r"(?m)^NoItemsLoadout\.svk=.*\n", text)
+        if m is not None:
+            text = text[: m.end()] + """; STATISTICS entry of the OPSAT menu (EnableOpsatStatistics)
+Statistics.cze=STATISTIKY
+Statistics.deu=STATISTIKEN
+Statistics.esp=ESTADÍSTICAS
+Statistics.fra=STATISTIQUES
+Statistics.hun=STATISZTIKA
+Statistics.int=STATISTICS
+Statistics.ita=STATISTICHE
+Statistics.pol=STATYSTYKI
+Statistics.prt=ESTATÍSTICAS
+Statistics.rus=СТАТИСТИКА
+Statistics.svk=ŠTATISTIKY
 """ + text[m.end():]
     if "EnableReactiveShoulderLight=" in text and "ShoulderLightVisibleLevel=" not in text:
         m = re.search(r"(?m)^EnableReactiveShoulderLight=.*\n", text)
@@ -1395,20 +1508,90 @@ IAmASplinterCell.svk=SOM SPLINTER CELL
         if m is not None:
             text = text[: m.end()] + '; I AM A SPLINTER CELL new game difficulty (REALISTIC in first person; SPLINTER CELL stays\n; untranslated)\nIAmASplinterCell.cze=JSEM SPLINTER CELL\nIAmASplinterCell.deu=ICH BIN EIN SPLINTER CELL\nIAmASplinterCell.esp=SOY UN SPLINTER CELL\nIAmASplinterCell.fra=JE SUIS UN SPLINTER CELL\nIAmASplinterCell.hun=SPLINTER CELL VAGYOK\nIAmASplinterCell.int=I AM A SPLINTER CELL\nIAmASplinterCell.ita=SONO UNO SPLINTER CELL\nIAmASplinterCell.pol=JESTEM SPLINTER CELL\nIAmASplinterCell.prt=SOU UM SPLINTER CELL\nIAmASplinterCell.rus=Я - SPLINTER CELL\nIAmASplinterCell.svk=SOM SPLINTER CELL\n' + text[m.end():]
     text = text.replace("; 1 = first person camera, always on: the view is pinned to Sam's eyes in every action and\n;     follows his animations (doors, locks, ledges, ladders...); he walks faster while aiming\n;     and looks up / down as fast as left / right. SplinterCell3Settings.ini is changed in\n;     memory only (the file is not modified).\n", "; 1 = first person camera, always on: the view is pinned to Sam's eyes in every action and\n;     follows his animations (doors, locks, ledges, ladders...); he looks up / down as fast\n;     as left / right. SplinterCell3Settings.ini is changed in memory only (the file is not\n;     modified). I AM A SPLINTER CELL (EnableCustomDifficulties) is always first person.\n")
+    if "ReduceThermalBlooming=" not in text:
+        m = re.search(r"(?im)^\[Pyramid\][ \t]*\n(?:(?!\[).*\n)*?Size=.*(?:\n|$)", text)
+        if m is not None:
+            insert = (
+                "; 1 = thermal vision: the heat glow around hot objects follows Size like the rest of the glow\n"
+                ";     (less blooming above 256)\n"
+                "; 0 = original wide heat glow\n"
+                "ReduceThermalBlooming=1\n"
+            )
+            end = m.end()
+            text = text[:end] + ("" if text[:end].endswith("\n") else "\n") + insert + text[end:]
+    text = _move_to_fixes_section(text)
     # [Debug] (EnableLog, FirstPersonAnimLook) is gone: the log is always written
     while m := re.search(r"(?im)^\[Debug\][ \t]*(?:\n|$)", text):
         nxt = re.search(r"(?m)^\[", text[m.end():])
         end = m.end() + nxt.start() if nxt else len(text)
         text = text[: m.start()] + text[end:]
         text = text.rstrip("\n") + "\n"
-    return text
+    return _mods_section_first(text)
+
+
+def _mods_section_first(text: str) -> str:
+    """[Mods] (Enhanced SCCT options) at the very top of the INI: added when missing, moved there
+    when it is elsewhere."""
+    m = re.search(r"(?im)^\[Mods\][ \t]*(?:\n|$)", text)
+    if m is None:
+        return MODS_BLOCK.strip("\n") + "\n\n\n" + text.lstrip()
+    if not text[: m.start()].strip():
+        return text
+    nxt = re.search(r"(?m)^\[", text[m.end():])
+    end = m.end() + nxt.start() if nxt else len(text)
+    block = text[m.start() : end].strip("\n")
+    rest = (text[: m.start()].rstrip("\n") + "\n\n\n" + text[end:].lstrip("\n")).strip("\n")
+    return block + "\n\n\n" + rest + "\n"
+
+
+_FIXES_DEFAULTS = {
+    "HighFpsForcedTickrate": (
+        "; EXPERIMENTAL OPTION !\n"
+        "; Tick frequency for hanging lamps and swaying cables (ESoftBody / ESBRope / ERope); while Sam\n"
+        "; is on a rope, ropes tick every frame so he stays in step with them. Default is ~35 Hz\n"
+        "; 0 = original high-FPS tick behaviour.\n"
+        "HighFpsForcedTickrate=35\n"
+    ),
+    "FixBathhouseVentEnemySpotted": (
+        "; 1 = Bathhouse: the night vision guard below the vent room seeing Sam in the vent does\n"
+        ";     not count as TIMES IDENTIFIED AS INTRUDER (the guard still reacts)\n"
+        "; 0 = original\n"
+        "FixBathhouseVentEnemySpotted=1\n"
+    ),
+}
+
+
+def _move_to_fixes_section(text: str) -> str:
+    """Move HighFpsForcedTickrate ([Physics]) and FixBathhouseVentEnemySpotted ([Gameplay]),
+    each with its comment lines and value, into a [Fixes] section above [Gameplay]; [Physics]
+    is removed."""
+    if re.search(r"(?im)^\[Fixes\][ \t]*$", text) or "[gameplay]" not in text.lower():
+        return text
+    parts = []
+    for key, default in _FIXES_DEFAULTS.items():
+        m = re.search(rf"(?m)(?:^;.*\n)*^{key}=.*(?:\n|$)", text)
+        if m is None:
+            parts.append(default)
+            continue
+        piece = m.group(0)
+        parts.append(piece if piece.endswith("\n") else piece + "\n")
+        text = text[: m.start()] + text[m.end():]
+    m = re.search(r"(?im)^\[Physics\][ \t]*(?:\n|$)", text)
+    if m is not None:
+        nxt = re.search(r"(?m)^\[", text[m.end():])
+        end = m.end() + nxt.start() if nxt else len(text)
+        text = text[: m.start()] + text[end:]
+        text = text.rstrip("\n") + "\n"
+    block = "[Fixes]\n" + "".join(parts)
+    m = re.search(r"(?im)^\[Gameplay\]", text)
+    return text[: m.start()] + block + "\n\n" + text[m.start():]
 
 
 def _append_missing_ini_sections(text: str) -> str | None:
-    """Add missing [Localization] (top) / [Camera] / [Physics] / [UI] / [LocalizationKeys]. None if present."""
+    """Add missing [Localization] (top, below [Mods]) / [Camera] / [Fixes] / [UI] / [LocalizationKeys]. None if present."""
     lower = text.lower()
     extra = ""
-    if "[camera]" not in lower or "[physics]" not in lower:
+    if "[camera]" not in lower or "[fixes]" not in lower:
         extra += CAMERA_PHYSICS_BLOCK
     if "[ui]" not in lower and "displaydialogs=" not in lower:
         extra += UI_BLOCK
@@ -1418,7 +1601,15 @@ def _append_missing_ini_sections(text: str) -> str | None:
     changed = False
     if "[localization]" not in lower:
         block = LOCALIZATION_BLOCK.strip("\n")
-        out = block + "\n\n" + out.lstrip()
+        m = re.search(r"(?im)^\[Mods\][ \t]*(?:\n|$)", out)
+        nxt = re.search(r"(?m)^\[", out[m.end():]) if m else None
+        if m and nxt:   # below [Mods], which stays at the very top
+            i = m.end() + nxt.start()
+            out = out[:i] + block + "\n\n\n" + out[i:]
+        elif m:
+            out = out.rstrip() + "\n\n\n" + block + "\n"
+        else:
+            out = block + "\n\n" + out.lstrip()
         changed = True
     if extra:
         out = out.rstrip() + "\n" + extra
@@ -1433,7 +1624,7 @@ def _append_missing_ini_sections(text: str) -> str | None:
 def write_remaster_ini(ini_path: Path, size: int = DEFAULT_PYRAMID_SIZE) -> bool:
     """Write Remaster.ini unless a current one (with ``[Pyramid]``) already exists.
 
-    An existing INI that predates [Camera] / [Physics] / [UI] gets those sections appended.
+    An existing INI that predates [Camera] / [Fixes] / [UI] gets those sections appended.
 
     Args:
         ini_path (Path): Path to Remaster.ini.

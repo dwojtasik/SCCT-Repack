@@ -5,6 +5,8 @@
 //   Localization\Barks\           UTF-8 P_Barks.<lang>
 //   Localization\Transcripts\     Bink JSON
 // CreateFile remap uses the loose tree when it exists; otherwise Magma keeps Data\ (UMD).
+// With Enhanced SCCT installed, a language file in its System\Enhanced\Data\System\Localization
+// folder comes first (its updated and added text); then System\Localization\, then the UMD.
 // ------------------------------------------------------------------------------------------------
 
 static char g_systemDir[MAX_PATH];
@@ -58,6 +60,20 @@ static int RemapWithSuffix(char* dst, int n, const char* mid, const char* marker
     if (!sys[0]) return 0;
     snprintf(dst, n, "%s%s%s", sys, mid, mark + (int)strlen(marker));
     SlashNormalizeA(dst);
+    return 1;
+}
+
+// Enhanced SCCT's copy of a language file "<pkg>.<lang>": System\Enhanced\Data\System\Localization\<leaf>
+// when Enhanced SCCT is installed and has it.
+static int EnhancedLocFileA(const char* leaf, char* out, int n) {
+    if (!g_cfg.enhanced || !leaf || !leaf[0] || strpbrk(leaf, "\\/*?")) return 0;
+    char sys[MAX_PATH];
+    SystemDir(sys, MAX_PATH);
+    if (!sys[0]) return 0;
+    char cand[MAX_PATH];
+    snprintf(cand, sizeof cand, "%sEnhanced\\Data\\System\\Localization\\%s", sys, leaf);
+    if (!PathIsFileA(cand)) return 0;
+    snprintf(out, n, "%s", cand);
     return 1;
 }
 

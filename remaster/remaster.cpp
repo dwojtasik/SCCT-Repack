@@ -25,6 +25,10 @@
 // Config
 // ------------------------------------------------------------------------------------------------
 struct Config {
+    int   enhanced;        // Enhanced SCCT installed (System\plugins\EnhancedSCCT.asi): its fixes are left to it
+    int   overrideBloom;   // [Mods] OverrideBloomAndPyramid: our bloom / pyramid, not Enhanced SCCT's glow
+    float noiseRateScale;  // [Mods] VisionNoiseRateScale: vision grain rate = Enhanced SCCT's 30 Hz x this
+                           // (0 = every frame, as the original game)
     int   enabled;
     int   fixDownsample;   // anti-aliased reduction of the scene before the game builds its glow
     int   smoothUpsample;  // cubic B-spline upsampling of composited glow levels
@@ -38,6 +42,7 @@ struct Config {
     int   fixLuminance;    // feed the game's 256x256 chain (eye adaptation) from the filtered result
     int   fp16;
     int   pyramidSize;
+    int   reduceThermalBloom;   // [Pyramid] ReduceThermalBlooming: thermal coarse glow levels follow Size
     int   disableCargoSway; // 1 = clear ALevelInfo::bCameraRocking (cargo ship)
     int   disableFishEye;   // 1 = no fisheye warp on NV / thermal / optic / cam goggles
     float pistolReticleSettleMult;  // 0 = always focused, 1 = original
@@ -77,6 +82,7 @@ struct Config {
     int   dialogShowInterrogations;  // 1 = overlay P_*_Int / Interro lines
     int   dialogShowVideos;          // 1 = overlay JSON transcript during Bink videos
     int   dialogShowBarks;           // 1 = overlay P_Barks Play_* NPC / leftover cues
+    int   dialogOnMinimalHud;        // AllowInGameSubtitlesOnMinimalHud: 1 = in-game subtitles also with the minimal HUD
     int   dialogBgAlpha;             // 0 = none, 1-255 = background alpha
     DWORD dialogBgColor;
     float dialogPadPct;
@@ -187,12 +193,24 @@ static LONG CALLBACK CrashLog(EXCEPTION_POINTERS* ep) {
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
+// Enhanced SCCT is installed: System\plugins\EnhancedSCCT.asi next to the EXE.
+static bool EnhancedInstalled() {
+    char path[MAX_PATH];
+    DWORD n = GetModuleFileNameA(NULL, path, MAX_PATH);
+    if (!n || n >= MAX_PATH) return false;
+    char* slash = strrchr(path, '\\');
+    if (!slash || (size_t)(slash + 1 - path) + sizeof "plugins\\EnhancedSCCT.asi" > MAX_PATH) return false;
+    strcpy(slash + 1, "plugins\\EnhancedSCCT.asi");
+    const DWORD a = GetFileAttributesA(path);
+    return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
+}
+
 static void LoadConfig(const char* dir) {
     char ini[MAX_PATH];
     snprintf(ini, sizeof ini, "%sRemaster.ini", dir);
     snprintf(g_logPath, sizeof g_logPath, "%sRemaster.log", dir);
     DeleteFileA(g_logPath);
-    RLog("Remaster %s log", "1.9.0");
+    RLog("Remaster %s log", "2.0.0");
     g_cfg.enabled        = IniI("Bloom", "Enabled", 1, ini);
     g_cfg.fixDownsample  = IniI("Bloom", "FixDownsample", 1, ini);
     g_cfg.smoothUpsample = IniI("Bloom", "SmoothUpsample", 1, ini);
@@ -209,6 +227,7 @@ static void LoadConfig(const char* dir) {
     g_cfg.fixLuminance   = IniI("Bloom", "FixLuminanceSource", 1, ini);
     g_cfg.fp16           = IniI("Bloom", "UseFP16", 1, ini);
     g_cfg.pyramidSize       = IniI("Pyramid", "Size", 512, ini);
+    g_cfg.reduceThermalBloom = IniI("Pyramid", "ReduceThermalBlooming", 1, ini) ? 1 : 0;
     g_cfg.disableCargoSway  = IniI("Camera", "DisableCargoShipSway", 0, ini);
     g_cfg.disableFishEye    = IniI("Camera", "DisableFishEyeVision", 0, ini);
     g_cfg.pistolReticleSettleMult = IniF("Weapons", "PistolReticleSettleMult", 0.75f, ini);
@@ -223,7 +242,10 @@ static void LoadConfig(const char* dir) {
     g_cfg.rifleAccuracyBase  = IniF("Weapons", "RifleAccuracyBase", 0.35f, ini);
     if (g_cfg.pistolAccuracyBase < 0.f) g_cfg.pistolAccuracyBase = 0.f;
     if (g_cfg.rifleAccuracyBase < 0.f) g_cfg.rifleAccuracyBase = 0.f;
-    int hz = GetPrivateProfileIntA("Physics", "HighFpsForcedTickrate", -1, ini);
+    // [Fixes] (older Remaster.ini: [Physics] / [Gameplay])
+    int hz = GetPrivateProfileIntA("Fixes", "HighFpsForcedTickrate", -1, ini);
+    if (hz < 0)
+        hz = GetPrivateProfileIntA("Physics", "HighFpsForcedTickrate", -1, ini);
     if (hz < 0)
         hz = GetPrivateProfileIntA("Physics", "FixHighFPSForcedTickrate", -1, ini);
     if (hz < 0) {
@@ -237,7 +259,8 @@ static void LoadConfig(const char* dir) {
     LoLoadLocKeys(ini);
     g_cfg.opsatStatistics = IniI("Gameplay", "EnableOpsatStatistics", 1, ini);
     g_cfg.opsatCentering  = IniI("Gameplay", "EnableOpsatCentering", 1, ini);
-    g_cfg.fixBathhouseVent = IniI("Gameplay", "FixBathhouseVentEnemySpotted", 1, ini);
+    g_cfg.fixBathhouseVent = IniI("Fixes", "FixBathhouseVentEnemySpotted",
+                                  IniI("Gameplay", "FixBathhouseVentEnemySpotted", 1, ini), ini);
     g_cfg.reactiveShoulderLight = IniI("Gameplay", "EnableReactiveShoulderLight", 1, ini);
     g_cfg.shoulderYellowHue  = IniI("Gameplay", "ShoulderLightVisibleHue", 30, ini) & 0xFF;
     g_cfg.shoulderRedHue     = IniI("Gameplay", "ShoulderLightIdentifiedHue", 0, ini) & 0xFF;
@@ -265,6 +288,28 @@ static void LoadConfig(const char* dir) {
     }
     LoadDialogConfig(ini);
     if (g_cfg.outputDivisor != 4) g_cfg.outputDivisor = 2;
+    // Remaster on top of Enhanced SCCT: detected by System\plugins\EnhancedSCCT.asi next to the EXE
+    // (no setting; the ASI is loaded later, at the game's PreInit). What Enhanced SCCT fixes too is
+    // left to it: soft body tick (its SoftBodyTick), the glow chains,
+    // bloom and glow pyramid (GlowResolution), the Bink video texture size (BinkResolution) and
+    // the device kept on alt-tab (DeviceReset).
+    // OverrideBloomAndPyramid: the glow stays ours ([Bloom], [Pyramid]) and Enhanced SCCT's glow
+    // rendering (GlowResolution) is taken out (EnhancedSitesOff). VisionNoiseRateScale: the vision
+    // grain Enhanced SCCT holds for 1/30 s changes this many times faster (NoiseRateApply).
+    g_cfg.enhanced = EnhancedInstalled() ? 1 : 0;
+    g_cfg.overrideBloom = g_cfg.enhanced && IniI("Mods", "OverrideBloomAndPyramid", 1, ini) ? 1 : 0;
+    g_cfg.noiseRateScale = IniF("Mods", "VisionNoiseRateScale", 3.0f, ini);
+    if (!(g_cfg.noiseRateScale >= 0.0f)) g_cfg.noiseRateScale = 1.0f;
+    if (g_cfg.noiseRateScale > 100.0f) g_cfg.noiseRateScale = 100.0f;
+    if (g_cfg.enhanced) {
+        g_cfg.highFpsTickrate = 0;
+        if (!g_cfg.overrideBloom) {
+            g_cfg.enabled = 0;
+            g_cfg.pyramidSize = 256;
+        }
+        RLog("Enhanced SCCT installed: soft body tick, %sBink 4K texture and device reset are left to it",
+             g_cfg.overrideBloom ? "" : "bloom, glow pyramid, ");
+    }
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -294,6 +339,8 @@ static void SafeRel(IUnknown** p) { if (*p) { (*p)->Release(); *p = 0; } }
 #define REL(x) SafeRel((IUnknown**)&(x))
 
 static bool g_internal;   // true while the DLL issues its own draw calls (D3D hooks pass through)
+static int  g_lpPumping;  // an extra loading screen present (loading_pump.inc): only the present itself
+static void LoadingPump_Tick();
 
 #include "loc_paths.inc"
 #include "shaders.inc"
@@ -377,8 +424,10 @@ static bool Common_Ensure(IDirect3DDevice9* dev) {
 
 struct Vtx { float x, y, z, w, u, v; };
 
+// du / dv: shift of the source coordinates (glow_fix.inc: thermal levels aligned to the game's offsets).
 static void Pass(IDirect3DSurface9* rt, UINT w, UINT h, IDirect3DPixelShader9* ps,
-                 IDirect3DTexture9* t0, IDirect3DTexture9* t1, const float* c, UINT nc) {
+                 IDirect3DTexture9* t0, IDirect3DTexture9* t1, const float* c, UINT nc,
+                 float du = 0.0f, float dv = 0.0f) {
     IDirect3DDevice9* d = g_b.dev;
     d->SetRenderTarget(0, rt);
     D3DVIEWPORT9 vp = {0, 0, w, h, 0.0f, 1.0f};
@@ -389,10 +438,10 @@ static void Pass(IDirect3DSurface9* rt, UINT w, UINT h, IDirect3DPixelShader9* p
     d->SetPixelShaderConstantF(0, c, nc);
     const float hx = 1.0f / w, hy = 1.0f / h;   // D3D9 half-pixel offset in clip units
     Vtx v[4] = {
-        {-1 - hx,  1 + hy, 0, 1, 0, 0},
-        { 1 - hx,  1 + hy, 0, 1, 1, 0},
-        {-1 - hx, -1 + hy, 0, 1, 0, 1},
-        { 1 - hx, -1 + hy, 0, 1, 1, 1}};
+        {-1 - hx,  1 + hy, 0, 1, du,     dv},
+        { 1 - hx,  1 + hy, 0, 1, 1 + du, dv},
+        {-1 - hx, -1 + hy, 0, 1, du,     1 + dv},
+        { 1 - hx, -1 + hy, 0, 1, 1 + du, 1 + dv}};
     d->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(Vtx));
 }
 
@@ -581,6 +630,7 @@ static void PatchCall6(DWORD va, void* target);
 #include "lang_fallback.inc"
 #include "fonts.inc"
 #include "bink.inc"
+#include "loading_pump.inc"
 #include "video_transcript.inc"
 #include "proxy.inc"
 
@@ -649,6 +699,7 @@ extern "C" void __stdcall OnRelease_C(BYTE*) {
     Dialog_OnRelease();
     Bloom_Release(g_srInReset != 0);
     Shoulder_OnDeviceRelease();
+    LoadingPump_Release();
     g_builtThisFrame = false;
 }
 
@@ -688,6 +739,150 @@ static void PatchRel32(DWORD va, BYTE op, void* target) {
     WriteMem(VA(va), b, 5);
 }
 
+// OverrideBloomAndPyramid: Enhanced SCCT's GlowResolution redirects the glow passes (calls to its
+// own chains, hooks jumping to its code). Its sites get the game's own bytes back, read from the
+// EXE on disk, so the stock glow (and with it ours) runs. Only a site that now branches out of the
+// EXE is restored.
+struct GlowSite { DWORD va; int len; const char* name; };
+static const GlowSite kEnhancedGlowSites[] = {
+    {0x10C9C31E, 5, "glow pass chain sum"},   {0x10C89874, 6, "glow target release"},
+    {0x10C9C150, 5, "scene glow chain"},      {0x10C9B460, 5, "scene glow sum"},
+    {0x10CA2439, 5, "night vision chain"},    {0x10CA2A16, 5, "night vision combine"},
+    {0x10C9E993, 5, "HDR bloom chain"},       {0x10C9F761, 6, "HDR bloom final"},
+};
+
+// VisionNoiseRateScale (Enhanced SCCT only): its VisionNoiseRate makes the night vision, thermal
+// and EMF grain overlays (each a random angle, then two random offsets per draw: appFrand calls)
+// roll new values at 30 Hz instead of every frame. Its calls are taken over by the same hold at
+// 30 Hz x the scale: the grain rate is set by time, so it is the same at any frame rate. Scale 0:
+// the game's own calls are put back (new grain every frame, as the original game).
+static const DWORD NOISE_FUNC_FRAND = 0x10CCAC70;   // appFrand, cdecl float()
+static const DWORD kNoiseSites[3][3] = {          // per overlay: angle, x offset, y offset
+    {0x10CA25BB, 0x10CA25E6, 0x10CA25F3},          // night vision
+    {0x10C9AD49, 0x10C9AD86, 0x10C9ADAB},          // thermal
+    {0x10C9A2B8, 0x10C9A32D, 0x10C9A33A},          // EMF
+};
+
+struct NoiseHold { float values[3]; double last; };
+static NoiseHold g_noise[3] = {{{0, 0, 0}, -1.0}, {{0, 0, 0}, -1.0}, {{0, 0, 0}, -1.0}};
+static double g_noiseStep = 1.0 / 30.0;
+
+static double NoiseNow() {
+    static double freq = 0;
+    LARGE_INTEGER t;
+    if (!freq) { QueryPerformanceFrequency(&t); freq = (double)t.QuadPart; }
+    QueryPerformanceCounter(&t);
+    return (double)t.QuadPart / freq;
+}
+
+// The angle call of an overlay decides whether its three values are rolled again (as Enhanced SCCT).
+static void NoiseRefresh(NoiseHold& h) {
+    const double now = NoiseNow();
+    if (h.last >= 0.0) {
+        const double elapsed = now - h.last;
+        if (elapsed >= 0.0 && elapsed < g_noiseStep) return;
+        h.last = elapsed < 1.0 ? h.last + floor(elapsed / g_noiseStep) * g_noiseStep : now;
+    } else {
+        h.last = now;
+    }
+    typedef float (__cdecl *FrandFn)();
+    for (float& v : h.values) v = ((FrandFn)VA(NOISE_FUNC_FRAND))();
+}
+
+template <int O, int I>
+static float __cdecl NoiseHeld() {
+    if (I == 0) NoiseRefresh(g_noise[O]);
+    return g_noise[O].values[I];
+}
+
+static void* const kNoiseHeld[3][3] = {
+    {(void*)NoiseHeld<0, 0>, (void*)NoiseHeld<0, 1>, (void*)NoiseHeld<0, 2>},
+    {(void*)NoiseHeld<1, 0>, (void*)NoiseHeld<1, 1>, (void*)NoiseHeld<1, 2>},
+    {(void*)NoiseHeld<2, 0>, (void*)NoiseHeld<2, 1>, (void*)NoiseHeld<2, 2>},
+};
+
+static void EnhancedSitesOff(const GlowSite* sites, int n, const char* what);
+
+// Only where Enhanced SCCT holds the grain (all nine calls lead out of the EXE); 1 = its own rate.
+static void NoiseRateApply() {
+    if (g_cfg.noiseRateScale == 1.0f) return;
+    if (g_cfg.noiseRateScale == 0.0f) {
+        static const char* const kOverlay[3] = {"night vision grain", "thermal grain", "EMF grain"};
+        GlowSite sites[9];
+        for (int o = 0; o < 3; o++)
+            for (int i = 0; i < 3; i++) sites[o * 3 + i] = {kNoiseSites[o][i], 5, kOverlay[o]};
+        EnhancedSitesOff(sites, 9, "VisionNoiseRateScale 0 (grain every frame)");
+        return;
+    }
+    BYTE* base = (BYTE*)GetModuleHandleA(NULL);
+    const IMAGE_NT_HEADERS* nt = (const IMAGE_NT_HEADERS*)(base + ((IMAGE_DOS_HEADER*)base)->e_lfanew);
+    const DWORD lo = (DWORD)base, hi = lo + nt->OptionalHeader.SizeOfImage;
+    for (int o = 0; o < 3; o++)
+        for (int i = 0; i < 3; i++) {
+            const DWORD to = *(BYTE*)VA(kNoiseSites[o][i]) == 0xE8 ? Rel32Target(kNoiseSites[o][i]) : 0;
+            if (!to || (to >= lo && to < hi)) {
+                RLog("VisionNoiseRateScale: grain call %08lX not held by Enhanced SCCT, scale not used",
+                     (unsigned long)VA(kNoiseSites[o][i]));
+                return;
+            }
+        }
+    g_noiseStep = 1.0 / (30.0 * g_cfg.noiseRateScale);
+    for (int o = 0; o < 3; o++)
+        for (int i = 0; i < 3; i++) PatchRel32(kNoiseSites[o][i], 0xE8, kNoiseHeld[o][i]);
+    RLog("VisionNoiseRateScale: vision grain rolls at %.1f Hz (%.2f x Enhanced SCCT)", 30.0 * g_cfg.noiseRateScale,
+         g_cfg.noiseRateScale);
+}
+
+// Bytes of the EXE file at a VA of the loaded image (sections mapped from the PE headers).
+static bool ExeFileBytes(DWORD va, BYTE* out, int n) {
+    char path[MAX_PATH];
+    if (!GetModuleFileNameA(NULL, path, MAX_PATH)) return false;
+    FILE* f = fopen(path, "rb");
+    if (!f) return false;
+    bool ok = false;
+    IMAGE_DOS_HEADER dos;
+    IMAGE_NT_HEADERS32 nt;
+    if (fread(&dos, sizeof dos, 1, f) == 1 && dos.e_magic == IMAGE_DOS_SIGNATURE &&
+        !fseek(f, dos.e_lfanew, SEEK_SET) && fread(&nt, sizeof nt, 1, f) == 1 && nt.Signature == IMAGE_NT_SIGNATURE) {
+        const DWORD rva = va - IMAGE_BASE;
+        fseek(f, dos.e_lfanew + offsetof(IMAGE_NT_HEADERS32, OptionalHeader) + nt.FileHeader.SizeOfOptionalHeader, SEEK_SET);
+        for (int i = 0; i < nt.FileHeader.NumberOfSections; i++) {
+            IMAGE_SECTION_HEADER s;
+            if (fread(&s, sizeof s, 1, f) != 1) break;
+            if (rva >= s.VirtualAddress && rva + n <= s.VirtualAddress + s.SizeOfRawData) {
+                ok = !fseek(f, s.PointerToRawData + (rva - s.VirtualAddress), SEEK_SET) &&
+                     fread(out, 1, n, f) == (size_t)n;
+                break;
+            }
+        }
+    }
+    fclose(f);
+    return ok;
+}
+
+static void EnhancedSitesOff(const GlowSite* sites, int n, const char* what) {
+    BYTE* base = (BYTE*)GetModuleHandleA(NULL);
+    const IMAGE_NT_HEADERS* nt = (const IMAGE_NT_HEADERS*)(base + ((IMAGE_DOS_HEADER*)base)->e_lfanew);
+    const DWORD lo = (DWORD)base, hi = lo + nt->OptionalHeader.SizeOfImage;
+    int restored = 0;
+    for (int i = 0; i < n; i++) {
+        const GlowSite& s = sites[i];
+        BYTE stock[8];
+        const BYTE op = *(BYTE*)VA(s.va);
+        if (!ExeFileBytes(s.va, stock, s.len)) { RLog("%s: %s: EXE not readable", what, s.name); continue; }
+        if (!memcmp((void*)VA(s.va), stock, s.len)) continue;   // not hooked
+        const DWORD to = (op == 0xE8 || op == 0xE9) ? Rel32Target(s.va) : 0;
+        if (!to || (to >= lo && to < hi)) {
+            RLog("%s: %s at %08lX changed by another patch, left as is", what, s.name,
+                 (unsigned long)VA(s.va));
+            continue;
+        }
+        WriteMem(VA(s.va), stock, s.len);
+        restored++;
+    }
+    RLog("%s: %d of %d Enhanced SCCT sites set back to the game's own code", what, restored, n);
+}
+
 // Verifies and patches the game code. Called on the first Direct3DCreate9 call.
 static bool InstallGameHooks() {
     ApplyGameplayHooks();
@@ -702,6 +897,13 @@ static bool InstallGameHooks() {
     ApplyMagmaKeyHook();
     ApplyDialogHooks();
     ApplyBink4K();
+    if (g_cfg.enhanced && !GetModuleHandleA("EnhancedSCCT.asi"))
+        RLog("Enhanced SCCT: EnhancedSCCT.asi not loaded (its fixes are not in place)");
+    if (g_cfg.overrideBloom)
+        EnhancedSitesOff(kEnhancedGlowSites, (int)(sizeof kEnhancedGlowSites / sizeof kEnhancedGlowSites[0]),
+                         "OverrideBloomAndPyramid");
+    if (g_cfg.enhanced) NoiseRateApply();
+    ApplyLoadingPump();
 
     // verify every site before touching anything (SCCT PC v1.05.157 only)
     const BYTE DIP_CALL[6] = {0xFF, 0x91, 0x48, 0x01, 0x00, 0x00};   // call [ecx+148h]
@@ -709,8 +911,13 @@ static bool InstallGameHooks() {
     const BYTE PUSH_50[2] = {0x6A, 0x50};
     if (!Check(SITE_HDR_VPASS, DIP_CALL, 6) || !Check(SITE_HDR_FINAL, DIP_CALL, 6) ||
         !Check(SITE_RELEASE, JMP_REL, 1) || Rel32Target(SITE_RELEASE) != VA(FUNC_RELEASE) ||
-        !Check(SITE_CREATE_FLAGS, PUSH_50, 2))
+        !Check(SITE_CREATE_FLAGS, PUSH_50, 2)) {
+        RLog("glow: render sites not matching (HDR passes %d %d, release %d, create flags %d) - glow hooks off",
+             Check(SITE_HDR_VPASS, DIP_CALL, 6), Check(SITE_HDR_FINAL, DIP_CALL, 6),
+             Check(SITE_RELEASE, JMP_REL, 1) && Rel32Target(SITE_RELEASE) == VA(FUNC_RELEASE),
+             Check(SITE_CREATE_FLAGS, PUSH_50, 2));
         return false;
+    }
 
     // The game creates a PURE device (no Get* / state-block capture). Drop D3DCREATE_PUREDEVICE so
     // the passes above can save and restore device state exactly.
@@ -720,8 +927,9 @@ static bool InstallGameHooks() {
     PatchCall6(SITE_HDR_FINAL, (void*)FinalThunk);
     g_origRelease = VA(FUNC_RELEASE);
     PatchRel32(SITE_RELEASE, 0xE9, (void*)ReleaseThunk);
-    ApplyDeviceResetHooks();
+    if (!g_cfg.enhanced) ApplyDeviceResetHooks();
     ApplyPyramidSize(g_cfg.pyramidSize);
+    ApplyThermalSumHook();
     return true;
 }
 
@@ -729,7 +937,7 @@ static bool InstallGameHooks() {
 // Exports
 // ------------------------------------------------------------------------------------------------
 // Identifies the DLL (remaster_patch_exe checks for it before replacing / removing AVIFIL32.dll).
-extern "C" int Remaster_Version() { return 10900; }   // 1.9.0
+extern "C" int Remaster_Version() { return 20000; }   // 2.0.0
 
 // The Windows AVIFIL32.dll imports msvfw32.dll and msacm32.dll; mods such as Ultimate ASI Loader
 // (widescreen fix) are installed under those names next to the EXE. Import them too, so they are
@@ -753,6 +961,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID) {
         LoadConfig(dir);
         g_delta = (DWORD)GetModuleHandleA(NULL) - IMAGE_BASE;
         AddVectoredExceptionHandler(1, CrashLog);
+        NameGuard_Init();   // (ahead of CrashLog)
         InstallD3DHook();
         ApplyFirstPersonMode();
         ApplySoundFallback();

@@ -160,6 +160,10 @@ static void ApplyBinkLanguage() {
 }
 
 static void ApplyBink4K() {
+    if (g_cfg.enhanced) {   // Enhanced SCCT sizes the Bink texture (BinkResolution)
+        ApplyBinkLanguage();
+        return;
+    }
     const BYTE stockWH[10] = {0x68, 0xE0, 0x01, 0x00, 0x00, 0x68, 0x80, 0x02, 0x00, 0x00};
     const BYTE hiWH[10]    = {0x68, 0x70, 0x08, 0x00, 0x00, 0x68, 0x00, 0x0F, 0x00, 0x00};
     static const DWORD texSites[] = {SITE_BINK_TEX1, SITE_BINK_TEX2, SITE_BINK_TEX3};

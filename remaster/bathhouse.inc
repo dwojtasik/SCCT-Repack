@@ -1,4 +1,4 @@
-// Bathhouse vent ([Gameplay] FixBathhouseVentEnemySpotted).
+// Bathhouse vent ([Fixes] FixBathhouseVentEnemySpotted).
 // The AI counts "times identified as intruder" (mission stat 7) when it identifies the player
 // (EAIController perception, 0x10BB3EF0 -> EMissionManager AddStats(7, npc pawn)). In 10_BathHouse
 // the night vision elite below the vent room identifies Sam while he crawls in the vent; that one

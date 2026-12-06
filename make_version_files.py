@@ -25,6 +25,7 @@ TOOLS = {
     "pack": "SCCT-Repack packer for Splinter Cell: Chaos Theory archives",
     "patch_exe": "SCCT-Repack large UMD support patch for splintercell3.exe",
     "remaster_patch_exe": "SCCT-Repack remaster installer for Splinter Cell: Chaos Theory",
+    "remaster_installer": "Splinter Cell: Chaos Theory Remastered downloader and installer",
 }
 
 TEMPLATE = """VSVersionInfo(

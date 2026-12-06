@@ -32,24 +32,29 @@ For compiling remaster DLL MinGW-w64 i686 g++ and windres are needed.
 
 With use of SCCT-Repack I was able to prepare some quality improvements for Splinter Cell Chaos Theory:
 
+- With [Enhanced SCCT](https://github.com/Joshhhuaaa/EnhancedSCCT) installed (`System\plugins\EnhancedSCCT.asi`, detected automatically), the fixes Enhanced SCCT also makes are left to it and turned off in the remaster (`HighFpsForcedTickrate` soft body fix, the 4K Bink video texture and the Direct3D device kept on alt-tab).
+  - Additonaly in `Remaster.ini` there is new `[Mods]` section to override some of Enhanced SCCT features:
+    - `OverrideBloomAndPyramid=1` forces to use remastered glow and bloom (`[Bloom]` and `[Pyramid]`).
+    - `VisionNoiseRateScale=3` makes the night vision, thermal and EMF grain change three times as often as Enhanced SCCT's 30 times per second. This lowers perceived amount of noise during vision modes.
 - Support for UMD archives >8GB instead of roughly 2GB.
 - AI 4x upscaled albedo textures with various models (Remacri, HDCube, UltraSharp, AoMR).
 - New high resolution (4x) normal (PBRnxt) and specular (FrankenMap MMG) maps mixed with original ones for a look faithful to the original.
 - New static meshes in all levels that are using either CC0/CC4 free models or game ones but decimated, smoothed and with baked normals for best quality. Includes also meshes built-in into level geometry like arched windows, cables or ropes. Overall updated 3621 meshes (~38% of all).
 - Remastered bloom (progressive mip-chain bloom) without blocky artifacts or shimmering when the camera moves, at any resolution.
 - New high resolution pyramid mips for high quality vision modes.
+  - Thermal vision heat glow follows the pyramid size, so hot objects get less blooming at higher sizes (`ReduceThermalBlooming=1` in `[Pyramid]`, default; `0` keeps the original wide heat glow).
 - High FPS physics fix (`HighFpsForcedTickrate=35` in `Remaster.ini`).
   - Fixes ropes / hanging objects that are swaying too fast due to too high tickrate.
   - Possibly also solves issues with NPC pathfinding on high FPS.
 - Alt-tab / resolution change resets the Direct3D device instead of recreating it, so the Shader Model 3 shaders are not cached again ("Caching shaders").
 - Bink videos support up to 4K (stock is 640×480).
-  - Links to remastered 4K videos with all audio tracks are in [installation details](#installation-of-remastered-version-and-best-settings).
+  - 4K upscaled Bink videos are available in installer and described in [installation details](#installation-of-remastered-version).
 - Localization support (includes all retail and fan translations).
   - You can pick separate languages for in-game text, audio and subtitles (`[Localization]` options in `Remaster.ini`).
   - Custom fonts are supported.
   - If given text / audio / lipsync is NOT localized it will fallback to english (int) language.
   - If given speaker name is NOT localized it will fallback to english (int) language version.
-  - Requires additional files download described in [installation details](#installation-of-remastered-version-and-best-settings).
+  - Requires additional files download described in [installation details](#installation-of-remastered-version).
 
   | Language   | Code | Type     | Text / Subtitles | Audio  | Lipsync | Video transcript | Barks transcript | Font     |
   | :--------: | :--: | :------: | :--------------: | :----: | :-----: | :--------------: | :--------------: | :------: |
@@ -75,9 +80,10 @@ With use of SCCT-Repack I was able to prepare some quality improvements for Spli
   - Echelon comms are disabled by default `DialogShowEchelonComms=0` as they are displayed in comms box anyway.
   - BINK videos transcript subtitles: `DialogShowVideos=1` in `Remaster.ini`.
     - Video subtitles have **separate font settings** with prefix `DialogVideo` in `Remaster.ini`.
-    - Requires additional files download described in [installation details](#installation-of-remastered-version-and-best-settings).
+    - Requires additional files download described in [installation details](#installation-of-remastered-version).
   - NPC barks / callouts subtitles: `DialogShowBarks=1` in `Remaster.ini`.
-    - Requires additional files download described in [installation details](#installation-of-remastered-version-and-best-settings).
+    - Requires additional files download described in [installation details](#installation-of-remastered-version).
+  - In-game subtitles are hidden while the minimal HUD is on (`MinimalHUD`, REALISTIC, I AM A SPLINTER CELL); set `AllowInGameSubtitlesOnMinimalHud=1` in `Remaster.ini` to show them. Video subtitles are not affected.
 
 https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
 - Option to disable cargo ship camera sway (to do that set `DisableCargoShipSway=1` in `Remaster.ini`).
@@ -86,7 +92,7 @@ https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
   - by setting focused reticle spread (weapon base accuracy) (`PistolAccuracyBase` / `RifleAccuracyBase` in `Remaster.ini`),
   - by adjusting reticle movement penalty multipliers (`PistolMoveSpeedPenaltyMult` / `RifleMoveSpeedPenaltyMult` in `Remaster.ini`),
   - by adjusting reticle settle time multipliers (`PistolReticleSettleMult` / `RifleReticleSettleMult` in `Remaster.ini`).
-- Custom loadouts in the mission briefing (`EnableCustomLoadouts` in `Remaster.ini`). With it picked, the equipped-gear list edits the kit in two tabs (the last row switches): WEAPONS (SC pistol ammo, launcher, foregrip, sniper and shotgun attachments with their ammo, wall mines) and GADGETS (sticky camera and shocker, airfoil rounds, gas, frag, flash and smoke grenades). Left click an item adds one, right click removes one.
+- Custom loadouts in the mission briefing (`EnableCustomLoadouts` in `Remaster.ini`). With it picked, the equipped-gear list edits the kit in two tabs (the last row switches): WEAPONS (SC pistol ammo, launcher, foregrip, sniper and shotgun attachments with their ammo, wall mines) and GADGETS (sticky camera and shocker, airfoil rounds, gas, frag, flash and smoke grenades). Left click an item adds one, right click removes one. CUSTOM is always the last entry, after the loadouts another mod lists (Enhanced SCCT), and it is not offered on Enhanced SCCT's ELITE difficulty.
   <p align="center">
     <img src="https://github.com/dwojtasik/SliderCompareHtml/blob/main/assets/SCCT-Repack/loadout.gif?raw=true" width="80%">
     <br>
@@ -102,7 +108,7 @@ https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
   - Movement was adjusted in FPP (sidestepping, aiming, move on pipes, corner peek).
   - FPP view can be enabled for any difficulty in Remaster.ini with EnableFirstPersonMode=1.
   - Saves are mostly compatible between TPP and FPP ones. There could be initial camera cut to new perspective though.
-- Added new difficulties (`EnableCustomDifficulties` in `Remaster.ini`):
+- Added new difficulties (`EnableCustomDifficulties` in `Remaster.ini`), listed after the difficulties another mod adds (Enhanced SCCT's ELITE):
   - HARDCORE
     - based on EXPERT
     - saving is disabled
@@ -116,27 +122,40 @@ https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
       - when light turns orange it means that SC pistol has no more charges
     - alarms/bodies found/cameras spotting are counted as intruder detected
     - guards fighting with Sam are also counted as intruder detected
+    - mission statistics in OPSAT can be opened only 3 times per level (uses left are shown in the menu, the entry is removed after the last one)
   - I AM A SPLINTER CELL
     - based on REALISTIC
     - FPP camera is enforced
     - limited hack time to 25% of expert
     - limited OCP charges to 5
+    - mission statistics in OPSAT are disabled
 
 Modification was tested on Steam and Ubisoft Connect version but should work with any DRM version.
 
-### Installation of remastered version and best settings
+### Installation of remastered version
 
-- [Optional] Steps for overall **best quality**.
-  - Download [Widescreen Fix](https://github.com/ThirteenAG/WidescreenFixesPack/releases/tag/scct).
-    - Modify settings in `System\scripts\SplinterCellChaosTheory.WidescreenFix.ini`:
-      ```ini
-      ForceWindowedMode = 1         // Enable to fix flickering or missing videos on high FPS
-                                    // as well as shader issues (broken vision / light trails etc.)
-      ShadowMapResolution = 8192    // Keep at 8K, as 16K breaks some shadows
-      EnableShadowFiltering = 1     // Enable for better, more smooth shadows
-      FPSLimit = 240                // Set to your screen refresh rate
-      ```
-  - Download 4K BINK Videos [-> HERE <-](https://drive.google.com/drive/folders/1Z_31Bc5gHr9XmB0dShSrhNoI4dM8S354):
+- Just download and run `remaster_installer.exe` from [Releases](https://github.com/dwojtasik/SCCT-Repack/releases/latest).
+
+  <p align="center">
+    <img src="https://raw.githubusercontent.com/dwojtasik/SliderCompareHtml/refs/heads/main/assets/SCCT-Repack/installer.jpg" width="60%">
+    <br>
+    <b>Installer screen</b>
+  </p>
+
+  - In case of Windows Security virus detection in [Enhanced SCCT](https://github.com/Joshhhuaaa/EnhancedSCCT) *.7z archive, installer will prompt to add temporary exception:
+
+    <p align="center">
+      <img src="https://raw.githubusercontent.com/dwojtasik/SliderCompareHtml/refs/heads/main/assets/SCCT-Repack/installer_virus.jpg" width="40%">
+      <br>
+      <b>Virus exception prompt</b>
+    </p>
+- Files that can be installed with installer:
+  - [Enhanced SCCT](https://github.com/Joshhhuaaa/EnhancedSCCT) - A major patch for Splinter Cell: Chaos Theory, fixing bugs and adding gameplay improvements.
+  - Remastered and large UMD files support patches from this repository.
+  - `UMD_Remastered.zip` with updated static meshes, textures and synced vertex streams in *.SCL levels.
+  - `Localization.zip` with all translations, custom fonts and transcripts for the game.
+  - Audio files for your selected languages.
+  - 4K AI upscaled BINK Videos:
     - 4K 60FPS story videos with all language tracks, upscaled with [FlashVSR+](https://github.com/OpenImagingLab/FlashVSR_Plus) and interpolated with [Practical-RIFE](https://github.com/hzwer/practical-rife).
     <p align="center">
       <a href="https://dwojtasik.github.io/SliderCompareHtml/?l_img=https://raw.githubusercontent.com/dwojtasik/SliderCompareHtml/refs/heads/main/assets/SCCT-Repack/bink_lq.jpg&l_label=Original&r_img=https://raw.githubusercontent.com/dwojtasik/SliderCompareHtml/refs/heads/main/assets/SCCT-Repack/bink_hq.jpg&r_label=4K Upscaled">
@@ -155,24 +174,6 @@ Modification was tested on Steam and Ubisoft Connect version but should work wit
     </p>
 
     - 4K 30FPS menu videos (logos, intro, credits) with widescreen support.
-  - Modify game **Display** settings -> **Advanced**:
-    - Set **Shader Model Type** to **Shader Model 3.0**.
-    - In **Shader Options** enable:
-      - **Parallax Mapping** to get better relief from new textures.
-      - **High Quality Soft Shadows** to get better soft shadows that benefits from new bloom implementation.
-    - Enable **High Quality Textures**.
-    - Enable **Hardware Shadow Mapping** to get rid of triangular non-aliased shadows of thin objects near walls like ladders or staircase handrails.
-- Patch your `splintercell3.exe` with `patch_exe.exe` to allow read of >8GB UMD archives.
-  - To install patch simply copy it into game system directory and run next to `splintercell3.exe`.
-- Run `remaster_patch_exe.exe` next to `splintercell3.exe` for full Remaster features. Edit `Remaster.ini` as needed.
-  - It writes `AVIFIL32.dll` (the remaster DLL) and `Remaster.ini` next to `splintercell3.exe`.
-  - The game loads `AVIFIL32.dll` from its own directory first, so no EXE change is needed and the signed Ubisoft Connect EXE keeps working. All calls to the Windows `AVIFIL32.dll` are forwarded to the original one, and it does not conflict with ReShade, dgVoodoo, DXVK or ASI loaders (including the widescreen fix installed as `msvfw32.dll` / `msacm32.dll`, which the remaster loads just like the Windows `AVIFIL32.dll` does).
-- Download `UMD_Remastered.zip` from [-> HERE <-](https://drive.google.com/drive/folders/1tRK5hTebmlgY8VI8wcMHmy6QMYRr1DjU) and unpack into game directory (not **System**).
-  - It contains updated static meshes, textures and synced vertex streams in *.SCL levels.
-  - You can also pick older **4K textures only** version from the same link above: `UMD_4KTexturesOnly.zip`.
-- Download `Localization.zip` from [-> HERE <-](https://drive.google.com/drive/folders/1tRK5hTebmlgY8VI8wcMHmy6QMYRr1DjU) and unpack into game directory (not **System**).
-  - It contains all translations, custom fonts and transcripts for the game.
-- Download selected audio files for your langage from [-> HERE <-](https://drive.google.com/drive/u/1/folders/1cPM9wIslEdE4hQWNg3tPgC79-e5IHY7L) and unpack into game directory (not **System**).
 
 ### Remastered visuals **(click in table to open slider view)**
 
@@ -415,7 +416,9 @@ setup_venv.bat
 build.bat
 ```
 
-Produces `dist\unpack.exe`, `dist\pack.exe`, `dist\patch_exe.exe`, and `dist\remaster_patch_exe.exe` (PyInstaller onefile, console).
+Produces `dist\unpack.exe`, `dist\pack.exe`, `dist\patch_exe.exe`, and `dist\remaster_patch_exe.exe` (PyInstaller onefile, console), plus `dist\remaster_installer.exe` (onefile, windowed).
+
+`remaster_installer.exe` bundles `7zr.exe`, the standalone 7-Zip `.7z` extractor (LGPL, [7-zip.org](https://www.7-zip.org/)), because Enhanced SCCT releases are `.7z` archives with the BCJ2 filter that no Python library can unpack. `build.bat` downloads it into `vendor\` on the first build. Zips are unpacked by Python, so they must use Store or Deflate compression (not Deflate64; with a full 7-Zip installed on the PC, the installer uses it for those). The installer starts with a built-in list of items and fills in sizes and versions from `files.json` on the download server (`DOWNLOAD_BASE_URL` in `scct/installer/__init__.py`, a Cloudflare Worker serving an R2 bucket), and the EXEs and Enhanced SCCT from the latest GitHub releases. Every file in `files.json` is downloaded from the same server at its `path` (e.g. `Audio/deu.zip`, `4K BINK Videos/StoryVideos_4K60FPS.zip`). After uploading a new file, update its entry in `files.json` (`path`, `size`, `unpacked_size`, `version` = upload date); entries that are not in the built-in list are added to their group. The disk sizes of Enhanced SCCT and the remaster (DLL + INI) are in its `github` section (`"enhanced"` / `"remaster"`: `unpacked_size`); update them with new releases.
 
 Each EXE gets a Windows version resource (`make_version_files.py`) and is built without UPX.
 
@@ -434,6 +437,8 @@ unpack.py              CLI
 pack.py                CLI
 patch_exe.py           CLI (UMD LAA / SC8G)
 remaster_patch_exe.py  CLI (Remaster.dll as AVIFIL32.dll + Remaster.ini)
+remaster_installer.py  GUI installer (downloads Enhanced SCCT + remaster files into the game)
+scct/installer/        installer internals (game lookup, GitHub / download hub, unpacking, install record)
 scct/                  UMD + Unreal package + DARE audio + EXE patch internals
 scct/level.py          level sync for rebuilt StaticMeshes (pack --sync-level)
 scct/data/             prebuilt Remaster.dll
