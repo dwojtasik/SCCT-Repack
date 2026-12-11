@@ -12,6 +12,8 @@ set "DIST=dist"
 set "WORK=build"
 rem --noupx: UPX-packed EXEs are flagged by many antivirus engines
 set "OPTS=--noconfirm --clean --onefile --console --noupx --distpath %DIST% --workpath %WORK% --specpath %WORK%"
+set "GUI_OPTS=--noconfirm --clean --onefile --windowed --noupx --distpath %DIST% --workpath %WORK% --specpath %WORK%"
+set "SEVENZR=vendor\7zr.exe"
 
 echo Writing version resources ...
 ".venv\Scripts\python.exe" make_version_files.py "%WORK%"
@@ -27,10 +29,22 @@ if errorlevel 1 exit /b 1
 "%PYI%" %OPTS% --name remaster_patch_exe --version-file "%~dp0%WORK%\version_remaster_patch_exe.txt" --add-data "%~dp0scct\data\Remaster.dll;scct\data" remaster_patch_exe.py
 if errorlevel 1 exit /b 1
 
+rem The installer bundles 7zr.exe (7-Zip .7z extractor, LGPL): Enhanced SCCT releases are
+rem .7z archives with the BCJ2 filter, which no Python library can unpack.
+if not exist "%SEVENZR%" (
+    echo Downloading 7zr.exe from 7-zip.org ...
+    if not exist vendor mkdir vendor
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol = 'Tls12'; Invoke-WebRequest -UseBasicParsing -Uri 'https://www.7-zip.org/a/7zr.exe' -OutFile '%SEVENZR%'"
+    if errorlevel 1 exit /b 1
+)
+"%PYI%" %GUI_OPTS% --name remaster_installer --version-file "%~dp0%WORK%\version_remaster_installer.txt" --add-binary "%~dp0%SEVENZR%;." remaster_installer.py
+if errorlevel 1 exit /b 1
+
 echo.
 echo Built:
 echo   %DIST%\unpack.exe
 echo   %DIST%\pack.exe
 echo   %DIST%\patch_exe.exe
 echo   %DIST%\remaster_patch_exe.exe
+echo   %DIST%\remaster_installer.exe
 exit /b 0

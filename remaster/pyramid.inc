@@ -5,11 +5,44 @@
 // ------------------------------------------------------------------------------------------------
 #include "pyramid_sites.h"
 
+// [Pyramid] ReduceThermalBlooming=1: the thermal vision sum (0x10C96C60, called at 0x10C9C31E from 0x10C9C1C0) is marked so its two
+// stock coarse levels can be rebuilt at the pyramid size (GetThermalLevel, glow_fix.inc). Left alone
+// when another mod (Enhanced SCCT without OverrideBloomAndPyramid) owns the call.
+static const DWORD SITE_THERMAL_SUM = 0x10C9C31E, FUNC_THERMAL_SUM = 0x10C96C60;
+typedef void (__thiscall* ThermalSum_t)(void*);
+
+static void __fastcall H_ThermalSum(void* ri, void*) {
+    g_thermalSum = true;
+    ((ThermalSum_t)VA(FUNC_THERMAL_SUM))(ri);
+    g_thermalSum = false;
+}
+
+static void ApplyThermalSumHook() {
+    const BYTE call[1] = {0xE8};
+    if (!g_cfg.reduceThermalBloom || !g_cfg.enabled || !g_cfg.smoothUpsample || g_cfg.pyramidSize <= 256) return;
+    if (!Check(SITE_THERMAL_SUM, call, 1) || Rel32Target(SITE_THERMAL_SUM) != VA(FUNC_THERMAL_SUM)) {
+        RLog("pyramid: thermal vision sum call changed by another mod, its glow levels left stock");
+        return;
+    }
+    PatchRel32(SITE_THERMAL_SUM, 0xE8, (void*)H_ThermalSum);
+    RLog("pyramid: thermal vision coarse glow levels at %d / %d", g_cfg.pyramidSize / 4, g_cfg.pyramidSize / 8);
+}
+
 static void ApplyPyramidSize(int size) {
     if (size == 256 || size < 16 || size > 8192) return;
     const float k = size / 256.0f;
+    int done = 0, left = 0;
+    char leftAt[160] = "";
     for (const PyrSite& s : g_pyrSites) {
-        if (*(DWORD*)VA(s.va) != s.stock) continue;   // changed by another mod (e.g. widescreen fix): leave it
+        if (*(DWORD*)VA(s.va) != s.stock) {   // changed by another mod (e.g. widescreen fix): leave it
+            if (left++ < 8) {
+                size_t l = strlen(leftAt);
+                _snprintf(leftAt + l, sizeof leftAt - l, " %08lX", (unsigned long)s.va);
+                leftAt[sizeof leftAt - 1] = 0;
+            }
+            continue;
+        }
+        done++;
         DWORD v = s.stock;
         float f;
         memcpy(&f, &v, 4);
@@ -22,4 +55,5 @@ static void ApplyPyramidSize(int size) {
         }
         WriteMem(VA(s.va), &v, 4);
     }
+    RLog("pyramid: size %d, %d sites set, %d changed by another mod and left%s", size, done, left, leftAt);
 }

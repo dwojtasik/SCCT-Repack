@@ -1,7 +1,9 @@
 // HARDCORE and REALISTIC difficulties ([Gameplay] EnableCustomDifficulties).
 // REALISTIC is HARDCORE with the minimal HUD (minimal_hud.inc) whatever [Gameplay] MinimalHUD says.
-// A fourth entry in the new game difficulty list (P_Difficulty, Lst_Difficulty: NORMAL, HARD,
-// EXPERT from PreGameMenus OPTIONSVALUE Difficulty[1..3]). It starts the game on EXPERT and,
+// Entries at the end of the new game difficulty list (P_Difficulty, Lst_Difficulty: NORMAL, HARD,
+// EXPERT from PreGameMenus OPTIONSVALUE Difficulty[1..3], and what another mod adds after them,
+// e.g. Enhanced SCCT's ELITE): the list is filled by the page (vtable slot), and ours go in once
+// that call returns, so after every entry filled before them. It starts the game on EXPERT and,
 // until a new game is started on another difficulty, turns saving off:
 //   - QUICKSAVE, QUICKLOAD and every SAVEGAME (menu saves and the checkpoint autosave
 //     SAVEGAME FILENAME=AUTO) are dropped in UGameEngine::Exec
@@ -16,10 +18,14 @@
 // I AM A SPLINTER CELL is REALISTIC in first person (first_person.inc, whatever
 // [Gameplay] EnableFirstPersonMode says), with 25% of the EXPERT time for hacking and 5 OCP shots.
 
-static const DWORD HC_SITE_ADD_EXPERT = 0x10B54FFA;   // Lst_Difficulty AddItem(Difficulty[3], 0)
 static const DWORD HC_FUNC_ADD_ITEM   = 0x10D2FC80;   // thiscall list AddItem(text, data), ret 8
-static const DWORD HC_SITE_START      = 0x10B55246;   // call StartNewGame(difficulty 1..3)
-static const DWORD HC_FUNC_START      = 0x10B55050;   // thiscall page, ret 4
+// P_Difficulty page: +40h Lst_Difficulty, +4Ch accepting input
+static const DWORD HC_VT_DIFF_FILL    = 0x110E3A08;   // fill Lst_Difficulty, thiscall()
+static const DWORD HC_FUNC_DIFF_FILL  = 0x10B54E50;
+static const DWORD HC_VT_DIFF_EVENT   = 0x110E39CC;   // list event, thiscall char(event), ret 4: a click
+static const DWORD HC_FUNC_DIFF_EVENT = 0x10B551D0;   // or Enter starts the game (row 0..2 = difficulty 1..3)
+static const DWORD HC_GLOBAL_EV_PICK[2] = {0x1122DFC8, 0x1122DFCC};   // events that start the game
+static const DWORD HC_GLOBAL_EV_BACK  = 0x1122E4B0;   // handled first by the page base (0x10B65920)
 static const DWORD HC_VT_GAME_EXEC    = 0x110D6198;   // UGameEngine FExec vtable: Exec(cmd, ar)
 static const DWORD HC_FUNC_GAME_EXEC  = 0x10A3F4D0;
 static const DWORD HC_FUNC_RETRY      = 0x10B23870;   // thiscall(0 = load checkpoint, else restart)
@@ -34,12 +40,15 @@ static const DWORD HC_GLOBAL_LST_MENU = 0x1122D704;   // hash of Lst_menu
 static const DWORD HC_FUNC_ROW_STYLE  = 0x10D2A260;   // list: row style, thiscall(short row, int style), ret 8
 static const int   HC_PAUSE_SAVE_ROW  = 0;
 static const int   HC_DIFF_EXPERT     = 3;
-static const int   HC_LIST_INDEX      = 3;            // HARDCORE, after NORMAL, HARD, EXPERT
-static const int   HC_LIST_REALISTIC  = 4;            // REALISTIC: HARDCORE + minimal HUD
-static const int   HC_LIST_SPLINTER   = 5;            // I AM A SPLINTER CELL: REALISTIC + first person
+// Our rows from g_hcRowFirst of g_hcDiffList: HARDCORE, REALISTIC (HARDCORE + minimal HUD),
+// I AM A SPLINTER CELL (REALISTIC + first person)
+enum { HC_ROW_HARDCORE, HC_ROW_REALISTIC, HC_ROW_SPLINTER, HC_ROWS };
+static void* g_hcDiffList;
+static int   g_hcRowFirst = -1;
 
 typedef void (__attribute__((thiscall)) *HcAddFn)(void*, const wchar_t*, int);
-typedef void (__attribute__((thiscall)) *HcStartFn)(void*, int);
+typedef void (__attribute__((thiscall)) *HcFillFn)(void*);
+typedef char (__attribute__((thiscall)) *HcEventFn)(void*, void*);
 typedef int  (__attribute__((thiscall)) *HcExecFn)(void*, const wchar_t*, void*);
 typedef void (__attribute__((thiscall)) *HcRetryFn)(void*, int);
 typedef char (__attribute__((thiscall)) *HcPauseFindFn)(void*);
@@ -129,31 +138,38 @@ static const wchar_t* HcName() {
     return name;
 }
 
-// The difficulty page (Save_Load_PC.mgb, P_Difficulty) frames the list for its three rows of 21:
-// a dark box behind it ("black", y 183..246) and a line under it (y 246..247, the separator under
-// EXPERT). Both are images whose shown keyframe is {colour, x0, x1, y0, y1} (Magma units, alpha
-// 46h / 80h; the page fades them in from y 230). Both rects are unique among the game's Magma
-// files, so their copies in memory (the page's keyframes, the live widgets) are found by value and
-// moved to the grown list's bottom: first near the list, and only when nothing there needed moving
-// (the keyframes can sit anywhere in the heap) in the rest of the private memory.
-enum { HC_FRAME_X0 = 52, HC_FRAME_X1 = 587, HC_FRAME_TOP = 183, HC_FRAME_BOTTOM = 246 };
+// The difficulty page (Save_Load_PC, P_Difficulty) frames the list for the rows it shows (its
+// max rows, 3 of 21): a dark box behind it ("black", y 183..246) and a line under it (y 246..247,
+// the separator under EXPERT). Both are images whose shown keyframe is {colour, x0, x1, y0, y1}
+// (Magma units, alpha 46h / 80h; the page fades them in from y 230). Another mod's page can frame
+// more rows (Enhanced SCCT: 4 for ELITE, box 183..267, no line), so the frame is looked for at the
+// list's own top and bottom before our rows (HcFrame). Both rects are unique among the game's
+// Magma files, so their copies in memory (the page's keyframes, the live widgets) are found by
+// value and moved to the grown list's bottom: first near the list, and only when nothing there
+// needed moving (the keyframes can sit anywhere in the heap) in the rest of the private memory.
+enum { HC_FRAME_X0 = 52, HC_FRAME_X1 = 587, HC_FRAME_LIST_Y = 183 };
+struct HcFrame { short top, from, to; };   // list top, bottom before our rows, bottom with them
 
-static int HcFrameAt(const BYTE* q, short bottom, int* moved) {
-    const DWORD c = *(const DWORD*)q;
+// moved[0]: copies of the box, moved[1]: of the line (each searched until found).
+// k: {colour, x0 | x1 << 16, y0 | y1 << 16}; k[2] is changed to the moved rect.
+static int HcFrameAt(DWORD* k, const HcFrame& f, int* moved) {
+    const DWORD c = k[0];
     if ((c & 0x00FFFFFF) != 0x00FFFFFF || !(c >> 24)) return 0;
-    short* r = (short*)(q + 4);
-    if (r[0] != HC_FRAME_X0 || r[1] != HC_FRAME_X1) return 0;
-    if (r[2] == HC_FRAME_BOTTOM && r[3] == HC_FRAME_BOTTOM + 1) {           // the line
-        r[2] = bottom; r[3] = (short)(bottom + 1); (*moved)++; return 1;
+    if ((short)(k[1] & 0xFFFF) != HC_FRAME_X0 || (short)(k[1] >> 16) != HC_FRAME_X1) return 0;
+    const short y0 = (short)(k[2] & 0xFFFF), y1 = (short)(k[2] >> 16);
+    auto ys = [](short a, short b) { return (DWORD)(WORD)a | (DWORD)(WORD)b << 16; };
+    if (y0 == f.from && y1 == f.from + 1) {                                 // the line
+        k[2] = ys(f.to, (short)(f.to + 1)); moved[1]++; return 1;
     }
-    if (r[2] == HC_FRAME_TOP && r[3] == HC_FRAME_BOTTOM) {                  // the box
-        r[3] = bottom; (*moved)++; return 1;
+    if (y0 == f.top && y1 == f.from) {                                      // the box
+        k[2] = ys(y0, f.to); moved[0]++; return 1;
     }
-    if ((r[2] == bottom && r[3] == bottom + 1) || (r[2] == HC_FRAME_TOP && r[3] == bottom)) return 1;
+    if (y0 == f.to && y1 == f.to + 1) { moved[1]++; return 1; }              // moved already
+    if (y0 == f.top && y1 == f.to) { moved[0]++; return 1; }
     return 0;
 }
 
-static int HcScanFrame(BYTE* lo, BYTE* hi, short bottom, int privateOnly, int* moved) {
+static int HcScanFrame(BYTE* lo, BYTE* hi, const HcFrame& bottom, int privateOnly, int* moved) {   // moved[2]
     int found = 0;
     for (BYTE* a = lo; a < hi;) {
         MEMORY_BASIC_INFORMATION mi;
@@ -162,63 +178,83 @@ static int HcScanFrame(BYTE* lo, BYTE* hi, short bottom, int privateOnly, int* m
         BYTE* re = rb + mi.RegionSize;
         if (re <= a) break;
         if (StWritable(mi) && (!privateOnly || mi.Type == MEM_PRIVATE)) {
-            BYTE* s = rb < lo ? lo : rb;
+            // read through copies (StCopy, stats.inc): other threads free heap blocks meanwhile
+            enum { CHUNK = 0x10000 };
+            static DWORD buf[CHUNK / 4];
+            BYTE* s = (BYTE*)(((UINT_PTR)(rb < lo ? lo : rb) + 3) & ~(UINT_PTR)3);
             BYTE* e = re > hi ? hi : re;
-            for (BYTE* q = (BYTE*)(((UINT_PTR)s + 3) & ~(UINT_PTR)3); q + 12 <= e; q += 4)
-                if (*(DWORD*)(q + 4) == ((DWORD)HC_FRAME_X1 << 16 | HC_FRAME_X0)) found += HcFrameAt(q, bottom, moved);
+            for (BYTE* c = s; c + 12 <= e;) {   // chunks overlap by 8 bytes (a rect is 12)
+                size_t len = (size_t)(e - c) < (size_t)CHUNK ? (size_t)(e - c) & ~(size_t)3 : (size_t)CHUNK;
+                if (len < 12) break;
+                if (StCopy(c, buf, len))
+                    for (size_t i = 0; i + 3 <= len / 4; i++)
+                        if (buf[i + 1] == ((DWORD)HC_FRAME_X1 << 16 | HC_FRAME_X0)) {
+                            DWORD rect[3] = {buf[i], buf[i + 1], buf[i + 2]};
+                            if (!HcFrameAt(rect, bottom, moved)) continue;
+                            found++;
+                            if (rect[2] != buf[i + 2])
+                                WriteProcessMemory(GetCurrentProcess(), c + i * 4 + 8, &rect[2], 4, 0);
+                        }
+                if (c + len >= e) break;
+                c += len - 8;
+            }
         }
         a = re;
     }
     return found;
 }
 
-static void HcGrowFrame(BYTE* list, short delta) {
-    if (delta <= 0) return;
-    short bottom = (short)(HC_FRAME_BOTTOM + delta);
-    int moved = 0;
+static void HcGrowFrame(BYTE* list, const HcFrame& bottom) {
+    if (bottom.to <= bottom.from || bottom.from <= bottom.top) return;
+    int moved[2] = {0, 0};
     BYTE* near0 = list > (BYTE*)0x4010000 ? list - 0x4000000 : (BYTE*)0x10000;
     BYTE* near1 = list < (BYTE*)0xFBFF0000 ? list + 0x4000000 : (BYTE*)0xFFFF0000;
-    HcScanFrame(near0, near1, bottom, 0, &moved);
-    if (!moved) {
+    HcScanFrame(near0, near1, bottom, 0, moved);
+    if (!moved[0] || !moved[1]) {   // a page without a line (or box) scans everything once per fill
         SYSTEM_INFO si;
         GetSystemInfo(&si);
-        HcScanFrame((BYTE*)si.lpMinimumApplicationAddress, near0, bottom, 1, &moved);
+        HcScanFrame((BYTE*)si.lpMinimumApplicationAddress, near0, bottom, 1, moved);
         if (near1 < (BYTE*)si.lpMaximumApplicationAddress)
-            HcScanFrame(near1, (BYTE*)si.lpMaximumApplicationAddress, bottom, 1, &moved);
+            HcScanFrame(near1, (BYTE*)si.lpMaximumApplicationAddress, bottom, 1, moved);
     }
+    if (!moved[0] || !moved[1])
+        RLog("hardcore: difficulty list frame (y %d..%d): box %d, line %d copies, grown to %d", bottom.top,
+             bottom.from, moved[0], moved[1], bottom.to);
 }
 
-// The list is laid out for its three rows: grow it to show ours too (as the loadout list).
-// page = the difficulty page object (esi at the call): +38h its Magma page.
-extern "C" void __cdecl OnHcAddExpert(BYTE* page, void* list, const wchar_t* text, int data) {
-    ((HcAddFn)VA(HC_FUNC_ADD_ITEM))(list, text, data);
+// The page fills the list (NORMAL, HARD, EXPERT and anything another mod adds), then ours go
+// after them. The list is laid out for its three rows: grow it to show ours too (as the loadout
+// list). page = the difficulty page object: +38h its Magma page, +40h Lst_Difficulty.
+static void __attribute__((thiscall)) H_HcDiffFill(BYTE* page) {
+    ((HcFillFn)VA(HC_FUNC_DIFF_FILL))(page);
+    void* list = page ? *(void**)(page + 0x40) : 0;
+    if (!list || !ObjPtrOk(list)) return;
+    g_hcDiffList = list;
+    g_hcRowFirst = LoListCount(list);
     ((HcAddFn)VA(HC_FUNC_ADD_ITEM))(list, HcName(), 0);
     ((HcAddFn)VA(HC_FUNC_ADD_ITEM))(list, HcRealisticName(), 0);
     ((HcAddFn)VA(HC_FUNC_ADD_ITEM))(list, HcSplinterName(), 0);
     int n = LoListCount(list);
     BYTE* maxRows = (BYTE*)list + LIST_MAX_ROWS;
     if (n > 0 && *maxRows < n) {
-        short oldBottom = *(short*)((BYTE*)list + 0x96);
+        // the page framed its max rows (or the rows before ours, if fewer)
+        const int framed = *maxRows < g_hcRowFirst ? *maxRows : g_hcRowFirst;
         *maxRows = (BYTE)n;
         ((LoVoidFn)VA(LO_FUNC_LIST_LAYOUT))(list);
-        short delta = (short)(*(short*)((BYTE*)list + 0x96) - oldBottom);
-        HcGrowFrame((BYTE*)list, delta);
+        // rows laid out from +94h to +96h (list space, 0 at its top); the page's frame is in page
+        // units: the list's position is in its state (+0Ch: {vtable, colour, x, y})
+        const int top = *(short*)((BYTE*)list + 0x94), bottomNow = *(short*)((BYTE*)list + 0x96);
+        const int gap = (signed char)((BYTE*)list)[0xA4];      // between rows (layout: n rows + n-1 gaps)
+        const int rowH = (bottomNow - top - (n - 1) * gap) / n;
+        short y = *(short*)((BYTE*)list + 0xC + 0xA);
+        if (y <= 0 || y >= 480) y = HC_FRAME_LIST_Y;
+        HcFrame f;
+        f.top = y;
+        f.from = (short)(y + framed * rowH + (framed - 1) * gap);
+        f.to = (short)(y + bottomNow - top);
+        HcGrowFrame((BYTE*)list, f);
     }
 }
-
-extern "C" void HcAddExpert_Hook();
-asm(
-    ".text\n"
-    ".globl _HcAddExpert_Hook\n"
-    "_HcAddExpert_Hook:\n"              // ecx = Lst_Difficulty, esi = difficulty page, [esp+4] text, [esp+8] data
-    "    pushl 8(%esp)\n"
-    "    pushl 8(%esp)\n"
-    "    pushl %ecx\n"
-    "    pushl %esi\n"
-    "    call _OnHcAddExpert\n"
-    "    addl $16, %esp\n"
-    "    ret $8\n"
-);
 
 // RESTART MISSION (the retry 0x10B23870 with restart) reloads Engine.SavegameName when it is set
 // (LOADGAME COOPFRIENDLY=1 FILENAME="<name>"), else it restarts the mission (video, briefing,
@@ -244,19 +280,32 @@ static void HcClearRestartSave() {
     *num = 0;                                  // as on a fresh start: no name at all
 }
 
-// page +40h = Lst_Difficulty, list +A8h = selected index. The game maps 0..2 to 1..3 and
-// anything else to 0 (StartNewGame then uses HARD).
-static void __attribute__((thiscall)) H_HcStart(BYTE* page, int difficulty) {
-    BYTE* list = page ? *(BYTE**)(page + 0x40) : 0;
-    int sel = list && ObjPtrOk(list + 0xA8) ? *(short*)(list + 0xA8) : -1;
-    g_hcActive = sel == HC_LIST_INDEX || sel == HC_LIST_REALISTIC || sel == HC_LIST_SPLINTER;
-    g_hcRealistic = sel == HC_LIST_REALISTIC || sel == HC_LIST_SPLINTER;
-    g_hcSplinter = sel == HC_LIST_SPLINTER;
-    if (g_hcActive) {
-        difficulty = HC_DIFF_EXPERT;
-        HcClearRestartSave();
-    }
-    ((HcStartFn)VA(HC_FUNC_START))(page, difficulty);
+// A click / Enter on Lst_Difficulty (page accepting input, a pick event that the page base does
+// not take) starts the game: StartNewGame(difficulty) from the selected row (list +A8h), rows 0..2
+// = 1..3 and any other row 0 (StartNewGame then uses HARD) unless another mod maps its own row
+// (Enhanced SCCT: ELITE). Ours start EXPERT: the selection is put on EXPERT (row 2) for the call.
+static char __attribute__((thiscall)) H_HcDiffEvent(BYTE* page, BYTE* ev) {
+    HcEventFn orig = (HcEventFn)VA(HC_FUNC_DIFF_EVENT);
+    if (!page || !ev || !ObjPtrOk(page + 0x4C) || !page[0x4C] || !ObjPtrOk(ev + 4)) return orig(page, ev);
+    const DWORD id = *(DWORD*)(ev + 4);
+    if (id == *(DWORD*)VA(HC_GLOBAL_EV_BACK) ||
+        (id != *(DWORD*)VA(HC_GLOBAL_EV_PICK[0]) && id != *(DWORD*)VA(HC_GLOBAL_EV_PICK[1])))
+        return orig(page, ev);
+    BYTE* list = *(BYTE**)(page + 0x40);
+    if (!list || !ObjPtrOk(list + LIST_SELECTED)) return orig(page, ev);
+    short* selected = (short*)(list + LIST_SELECTED);
+    const short sel = *selected;
+    const int row = list == g_hcDiffList && g_hcRowFirst >= 0 && sel >= g_hcRowFirst &&
+                    sel < g_hcRowFirst + HC_ROWS ? sel - g_hcRowFirst : -1;
+    g_hcActive = row >= 0;
+    g_hcRealistic = row == HC_ROW_REALISTIC || row == HC_ROW_SPLINTER;
+    g_hcSplinter = row == HC_ROW_SPLINTER;
+    if (!g_hcActive) return orig(page, ev);
+    HcClearRestartSave();
+    *selected = HC_DIFF_EXPERT - 1;
+    char r = orig(page, ev);
+    *selected = sel;                           // the page is still up after the call (it reads it too)
+    return r;
 }
 
 // ParseCommand: the word (any case) followed by the end or a blank.
@@ -332,6 +381,21 @@ static char __attribute__((thiscall)) H_HcPauseEvent(BYTE* page, BYTE* ev) {
 static BYTE* g_hcOcpGun;         // REALISTIC OCP shots (below): the pistol they are counted for
 static int   g_hcGlowN = -1;     // its OCP light materials: -1 = not looked up on this level
 
+// One greyed-out row of a list, kept greyed as above; *last: the list's state when last styled.
+static void HcGreyRow(BYTE* list, int greyRow, DWORD* last) {
+    int n = list ? LoListCount(list) : 0;
+    if (greyRow < 0 || n <= greyRow || n > 32) return;
+    BYTE* row = *(BYTE**)(list + LIST_ITEMS_BEGIN) + greyRow * LIST_ITEM_SIZE;
+    DWORD state = (DWORD)(BYTE)*(short*)(list + LIST_SELECTED) | (DWORD)(BYTE)*(short*)(list + 0xAA) << 8 |
+                  (DWORD)(BYTE)*(short*)(list + LIST_HOVER) << 16 | (DWORD)(BYTE)greyRow << 24;
+    if (row[0x35] && state == *last) return;
+    *last = state;
+    row[0x35] = 1;
+    for (short r = 0; r < n; r++)
+        if (r != greyRow) ((LoTopFn)VA(LO_FUNC_LIST_ROWSTYLE))(list, r);
+    ((HcRowStyleFn)VA(HC_FUNC_ROW_STYLE))(list, (short)greyRow, 2);
+}
+
 static void Hardcore_OnPresent() {
     if (GameIsLoading()) {                    // a new level or a restart: a new set of OCP shots
         g_hcOcpGun = 0;
@@ -339,18 +403,7 @@ static void Hardcore_OnPresent() {
     }
     static DWORD s_state = 0xFFFFFFFF;
     if (!g_hcActive || GameIsLoading()) { s_state = 0xFFFFFFFF; return; }
-    BYTE* list = HcPauseList();
-    int n = list ? LoListCount(list) : 0;
-    if (n <= HC_PAUSE_SAVE_ROW || n > 32) return;
-    BYTE* row = *(BYTE**)(list + LIST_ITEMS_BEGIN) + HC_PAUSE_SAVE_ROW * LIST_ITEM_SIZE;
-    DWORD state = (DWORD)(BYTE)*(short*)(list + LIST_SELECTED) | (DWORD)(BYTE)*(short*)(list + 0xAA) << 8 |
-                  (DWORD)(BYTE)*(short*)(list + LIST_HOVER) << 16;
-    if (row[0x35] && state == s_state) return;
-    s_state = state;
-    row[0x35] = 1;
-    for (short r = 0; r < n; r++)
-        if (r != HC_PAUSE_SAVE_ROW) ((LoTopFn)VA(LO_FUNC_LIST_ROWSTYLE))(list, r);
-    ((HcRowStyleFn)VA(HC_FUNC_ROW_STYLE))(list, HC_PAUSE_SAVE_ROW, 2);
+    HcGreyRow(HcPauseList(), HC_PAUSE_SAVE_ROW, &s_state);
 }
 
 // UGameEngine::Exec: HARDCORE save blocking, loads for the shoulder light, saves for first person.
@@ -743,19 +796,17 @@ static void ApplyHardcoreHooks() {
     } else {
         RLog("hardcore: SC pistol slots not matching (OCP not limited)");
     }
-    const BYTE call[1] = {0xE8};
-    if (!Check(HC_SITE_ADD_EXPERT, call, 1) || Rel32Target(HC_SITE_ADD_EXPERT) != VA(HC_FUNC_ADD_ITEM) ||
-        !Check(HC_SITE_START, call, 1) || Rel32Target(HC_SITE_START) != VA(HC_FUNC_START) ||
+    if (*(DWORD*)VA(HC_VT_DIFF_FILL) != VA(HC_FUNC_DIFF_FILL) ||
+        *(DWORD*)VA(HC_VT_DIFF_EVENT) != VA(HC_FUNC_DIFF_EVENT) ||
         (*(DWORD*)VA(HC_VT_GAME_EXEC) != VA(HC_FUNC_GAME_EXEC) &&
          *(DWORD*)VA(HC_VT_GAME_EXEC) != (DWORD)H_HcGameExec)) {
-        RLog("hardcore: add %d start %d exec %08X - sites not matching, hooks off",
-             Check(HC_SITE_ADD_EXPERT, call, 1) && Rel32Target(HC_SITE_ADD_EXPERT) == VA(HC_FUNC_ADD_ITEM),
-             Check(HC_SITE_START, call, 1) && Rel32Target(HC_SITE_START) == VA(HC_FUNC_START),
-             *(DWORD*)VA(HC_VT_GAME_EXEC));
+        RLog("hardcore: fill %08X event %08X exec %08X - slots not matching, hooks off",
+             *(DWORD*)VA(HC_VT_DIFF_FILL), *(DWORD*)VA(HC_VT_DIFF_EVENT), *(DWORD*)VA(HC_VT_GAME_EXEC));
         return;
     }
-    PatchRel32(HC_SITE_ADD_EXPERT, 0xE8, (void*)HcAddExpert_Hook);
-    PatchRel32(HC_SITE_START, 0xE8, (void*)H_HcStart);
+    DWORD fill = (DWORD)H_HcDiffFill, event = (DWORD)H_HcDiffEvent;
+    WriteMem(VA(HC_VT_DIFF_FILL), &fill, 4);
+    WriteMem(VA(HC_VT_DIFF_EVENT), &event, 4);
     for (int k = 0; k < 4; k++) {
         BYTE op = *(BYTE*)VA(HC_SITE_RETRY[k]);   // call, or a tail jump (load checkpoint)
         if ((op == 0xE8 || op == 0xE9) && Rel32Target(HC_SITE_RETRY[k]) == VA(HC_FUNC_RETRY))

@@ -1,5 +1,8 @@
 // Custom loadout ([Gameplay] EnableCustomLoadouts, CustomLoadoutMax*Amount).
-// Adds CUSTOM to the mission briefing loadout list (loadout_single_PC). With it picked, the
+// Adds CUSTOM to the mission briefing loadout list (loadout_single_PC), as its last entry: after
+// the stock ones and anything another mod lists (Enhanced SCCT refills the list each time the
+// page is shown, from the map's ini, or with only its ELITE loadout on ELITE, where CUSTOM is not
+// added: its kit would replace the ELITE one). With it picked, the
 // equipped-gear list on the same page edits the kit in two tabs; the last row switches tabs:
 //   WEAPONS: SC pistol ammo, launcher, foregrip, sniper (attachment + ammo), shotgun
 //            (attachment + ammo), wall mine; SC-20K ammo is the rifle panel above the list (B_f2000), which
@@ -50,6 +53,13 @@ static const DWORD LO_FUNC_SET_CELL     = 0x10D2DCA0;   // list SetCellText(row,
 static const DWORD LO_FUNC_PAGE_SHOWN   = 0x10AD58D0;   // Magma: page visible(name)
 static const DWORD LO_FUNC_LOCALIZE     = 0x10CCC4B0;   // Localize(sec, key, pkg, lang, opt, path)
 static const DWORD LO_GLOBAL_SELEVENT   = 0x1122D5B8;   // list selection event class
+static const DWORD LO_FUNC_SHOW         = 0x10B2BD30;   // page show(show, map*, a, b), thiscall ret 10h
+static const DWORD LO_SITE_SHOW[2]      = {0x10B78B14, 0x10B79056};
+static const DWORD LO_FUNC_ROW_FREE     = 0x10D2C900;   // list row (3Ch): frees its text and cells, thiscall
+// The mission's difficulty: GEngine -> GLevel (+17Ch) -> Actors[0] (+28h, the LevelInfo) ->
+// m_eMissionDifficulty (+454h); 4 = Enhanced SCCT's ELITE
+static const DWORD LO_GLOBAL_ENGINE     = 0x11232828;
+static const int   LO_DIFF_ELITE        = 4;
 
 // Magma list fields
 static const int LIST_ITEMS_BEGIN = 0x6C, LIST_ITEMS_END = 0x70, LIST_ITEM_SIZE = 0x3C;
@@ -237,13 +247,10 @@ static void LoToMagmaCells(wchar_t* s, int cap) {
     char bytes[512];
     int n = WideCharToMultiByte(cp, 0, s, -1, bytes, sizeof bytes, 0, 0);
     if (n <= 0) return;
+    // byte-cast, as the game reads its own .pol / .svk / .hun / .rus files: CP1250 0x8C (Ś) is the
+    // font's cell U+008C, not U+0152 (Œ, which CP1252 makes of that byte and the font has no glyph for)
     int k = 0;
-    for (int i = 0; bytes[i] && k < cap - 1; i++) {
-        unsigned char b = (unsigned char)bytes[i];
-        wchar_t c = b;
-        if (b >= 0x80 && b <= 0x9F && cp == 1250) MultiByteToWideChar(1252, 0, bytes + i, 1, &c, 1);
-        s[k++] = c;
-    }
+    for (int i = 0; bytes[i] && k < cap - 1; i++) s[k++] = (wchar_t)(unsigned char)bytes[i];
     s[k] = 0;
 }
 
@@ -395,8 +402,7 @@ static const wchar_t* LoNoItemsName() {
     return name;
 }
 
-static const wchar_t* LoCustomName() {
-    if (LoNoItems()) return LoNoItemsName();
+static const wchar_t* LoPlainCustomName() {
     static wchar_t name[64];   // read each time: the language can change in the options
     const wchar_t* ini = LoKeyText("CustomLoadout");
     if (ini) {
@@ -408,6 +414,10 @@ static const wchar_t* LoCustomName() {
         LoLocText(L"LOADOUT", L"LoadOutType[5]", L"Localization\\PreGameMenus", L"CUSTOM", name, 64);
     }
     return name;
+}
+
+static const wchar_t* LoCustomName() {
+    return LoNoItems() ? LoNoItemsName() : LoPlainCustomName();
 }
 
 // Tab names: WEAPONS = "<SC-20K> / <SC PISTOL>", GADGETS = the gadget category, both localized.
@@ -832,6 +842,78 @@ asm(
     "    ret $8\n"
 );
 
+// Row text: a list row (3Ch bytes) starts with a std::wstring (+4 inline buffer or heap pointer
+// when +18h capacity >= 8, +14h length).
+static int LoRowIs(void* list, int idx, const wchar_t* text) {
+    if (!list || idx < 0 || idx >= LoListCount(list) || !text) return 0;
+    BYTE* row = *(BYTE**)((BYTE*)list + LIST_ITEMS_BEGIN) + idx * LIST_ITEM_SIZE;
+    const DWORD cap = *(DWORD*)(row + 0x18), len = *(DWORD*)(row + 0x14);
+    const wchar_t* s = cap >= 8 ? *(const wchar_t**)(row + 4) : (const wchar_t*)(row + 4);
+    if (!s || len > cap || len != wcslen(text) || IsBadReadPtr(s, (len + 1) * sizeof(wchar_t))) return 0;
+    return wcsncmp(s, text, len) == 0;
+}
+
+// The entry as CUSTOM or as NO ITEMS (HARDCORE): its text is set when it is added.
+static int LoLastIsCustom(void* list) {
+    if (!list) return 0;
+    const int last = LoListCount(list) - 1;
+    return LoRowIs(list, last, LoPlainCustomName()) || LoRowIs(list, last, LoNoItemsName());
+}
+
+static int LoMissionDifficulty() {
+    BYTE* engine = *(BYTE**)VA(LO_GLOBAL_ENGINE);
+    if (!engine || IsBadReadPtr(engine + 0x17C, 4)) return -1;
+    BYTE* level = *(BYTE**)(engine + 0x17C);
+    if (!level || IsBadReadPtr(level + 0x28, 4)) return -1;
+    BYTE** actors = *(BYTE***)(level + 0x28);
+    if (!actors || IsBadReadPtr(actors, 4) || !actors[0] || IsBadReadPtr(actors[0] + 0x454, 1)) return -1;
+    return actors[0][0x454];
+}
+
+// Another mod refills the list when the page is shown (its show is hooked at the entry): CUSTOM
+// is taken out for the call (so the mod sees its own rows and keeps the pick), then put back as the
+// last entry, solo (page +10h -> +18h mode 1) and not on ELITE. The row is freed directly (the
+// list's remove selects another row, which would pick that loadout).
+static void LoTakeCustom(void* list) {
+    const int idx = LoListCount(list) - 1;
+    BYTE* row = *(BYTE**)((BYTE*)list + LIST_ITEMS_BEGIN) + idx * LIST_ITEM_SIZE;
+    ((LoVoidFn)VA(LO_FUNC_ROW_FREE))(row);
+    *(BYTE**)((BYTE*)list + LIST_ITEMS_END) = row;
+    short* sel = (short*)((BYTE*)list + LIST_SELECTED);
+    if (*sel >= idx) *sel = (short)(idx - 1);
+    short* hover = (short*)((BYTE*)list + LIST_HOVER);
+    if (*hover >= idx) *hover = -1;
+    short* press = (short*)((BYTE*)list + 0xAA);
+    if (*press >= idx) *press = -1;
+}
+
+static int g_loShowWrapped;   // H_LoShow is in: the last entry may be another mod's (ELITE)
+
+static void __attribute__((thiscall)) H_LoShow(void* page, DWORD show, void* map, DWORD a, DWORD b) {
+    typedef void (__attribute__((thiscall)) *ShowFn)(void*, DWORD, void*, DWORD, DWORD);
+    BYTE* p = (BYTE*)page;
+    void* list = p && ObjPtrOk(p + 0x3C) ? *(void**)(p + 0x38) : 0;
+    const int custom = g_cfg.enableCustomLoadouts && list && ObjPtrOk(list) && list == g_loList;
+    const int picked = custom && *(int*)(p + 0x28) == LO_TYPE_CUSTOM;
+    if (custom && LoListCount(list) > 1 && LoLastIsCustom(list)) LoTakeCustom(list);
+    // the entry is added again with the name for this game (CUSTOM / NO ITEMS)
+    ((ShowFn)VA(LO_FUNC_SHOW))(page, show, map, a, b);
+    if (!custom || !(show & 0xFF) || !ObjPtrOk(list)) return;
+    BYTE* menus = *(BYTE**)(p + 0x10);
+    if (!menus || !ObjPtrOk(menus + 0x18) || *(int*)(menus + 0x18) != 1) return;
+    if (LoMissionDifficulty() == LO_DIFF_ELITE || LoLastIsCustom(list)) return;
+    ((LoAddFn)VA(LO_FUNC_LIST_ADD))(list, LoCustomName(), 0);
+    int n = LoListCount(list);
+    BYTE* maxRows = (BYTE*)list + LIST_MAX_ROWS;
+    if (n > 0 && *maxRows < n) *maxRows = (BYTE)n;
+    if (picked && *(int*)(p + 0x28) == LO_TYPE_CUSTOM) {   // still picked: the list shows it
+        *(short*)((BYTE*)list + LIST_SELECTED) = (short)(n - 1);
+        LoSetTitle(page);
+    }
+    ((LoVoidFn)VA(LO_FUNC_LIST_LAYOUT))(list);
+    for (short r = 0; r < n; r++) ((LoTopFn)VA(LO_FUNC_LIST_ROWSTYLE))(list, r);
+}
+
 // CUSTOM is the last entry of Lst_Menu.
 static char __attribute__((thiscall)) H_LoSelChanged(void* page, void* ev) {
     LoSelFn orig = (LoSelFn)VA(LO_FUNC_SELCHANGED);
@@ -842,7 +924,7 @@ static char __attribute__((thiscall)) H_LoSelChanged(void* page, void* ev) {
         return orig(page, ev);
     int n = LoListCount(list);
     short idx = *(short*)((BYTE*)list + LIST_SELECTED);
-    if (n <= 0 || idx != n - 1) return orig(page, ev);
+    if (n <= 0 || idx != n - 1 || (g_loShowWrapped && !LoLastIsCustom(list))) return orig(page, ev);
     g_loPage = page;
     g_loPageVt = *(DWORD*)page;
     if (*(int*)(p + 0x28) != LO_TYPE_CUSTOM) {
@@ -990,4 +1072,16 @@ static void ApplyLoadoutHooks() {
     // it has 4, so it still drops Assault, and only once.
     const BYTE n[1] = {4};
     WriteMem(VA(LO_SITE_DISPLACE + 2), n, 1);
+    // Another mod's hook on the page show (Enhanced SCCT LoadoutPage): CUSTOM stays the last entry.
+    const BYTE showEntry[4] = {0x56, 0x57, 0x8B, 0x7C};
+    if (!Check(LO_FUNC_SHOW, showEntry, 4)) {
+        int ok = 0;
+        for (int k = 0; k < 2; k++)
+            if (Check(LO_SITE_SHOW[k], call, 1) && Rel32Target(LO_SITE_SHOW[k]) == VA(LO_FUNC_SHOW)) {
+                PatchRel32(LO_SITE_SHOW[k], 0xE8, (void*)H_LoShow);
+                ok++;
+                g_loShowWrapped = 1;
+            }
+        RLog("loadout: page show hooked by another mod: CUSTOM kept last (%d of 2 calls)", ok);
+    }
 }

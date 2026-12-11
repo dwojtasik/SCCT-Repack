@@ -416,6 +416,27 @@ def _is_sc8g(data: bytes) -> bool:
     return bytes(data[_rva(SC8G_CAVE_VA) : _rva(SC8G_CAVE_VA) + 4]) == SC8G_SIG
 
 
+def is_patched(path: Path) -> bool:
+    """True when `splintercell3.exe` already has both patches (v2 + SC8G).
+
+    Reads the EXE only (no changes); False for unknown or unreadable files.
+
+    Args:
+        path (Path): Path to `splintercell3.exe`.
+
+    Returns:
+        bool: The EXE can read UMD3 archives past 4 GiB.
+    """
+    try:
+        data = path.read_bytes()
+        pe = _pe_fields(data)
+    except (OSError, struct.error):
+        return False
+    if pe["magic"] != 0x10B or pe["imgbase"] != IMGBASE or len(data) < _rva(SC8G_CAVE_VA) + 4:
+        return False
+    return bool(_is_v2(data) and pe["chars"] & IMAGE_FILE_LARGE_ADDRESS_AWARE and _is_sc8g(data))
+
+
 def patch_exe(path: Path) -> list[str]:
     """Patch a PE32 `splintercell3.exe` in place.
 

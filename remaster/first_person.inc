@@ -129,6 +129,7 @@ static const float FP_HEAD_TO_EYES = 8.0f;  // head bone (top of the neck) up to
 // played (g_hcSplinter): g_fpActive, updated at every view (FpUpdateActive).
 static int g_fpInstalled;   // the hooks are installed
 static int g_fpActive;      // first person is on
+static int g_fpLevelLive;   // a view of the level drawn since the last map or save load began (FpLevelGone)
 
 struct FpString { wchar_t* data; int num; int max; };   // FString (TArray<TCHAR>, num with the 0)
 
@@ -335,6 +336,19 @@ static struct {
 
 struct FpCoords { float o[3], x[3], y[3], z[3]; };   // Coords: Origin, XAxis, YAxis, ZAxis
 
+// An object worth a ProcessEvent call: readable, its vtable's ProcessEvent in a loaded module's
+// code. A pawn kept from the level before (a map loading, render targets still set) is freed: once
+// its memory is used again, that is garbage (the call then crashed).
+static int FpLive(void* obj) {
+    if (!obj || ((DWORD)obj & 3) || !ObjPtrOk(obj)) return 0;
+    const DWORD vt = *(DWORD*)obj;
+    if (!vt || (vt & 3) || !ObjPtrOk((void*)(vt + 16))) return 0;
+    const DWORD fn = ((DWORD*)vt)[4];
+    MEMORY_BASIC_INFORMATION mbi = {};
+    return fn && VirtualQuery((void*)fn, &mbi, sizeof mbi) && mbi.State == MEM_COMMIT && mbi.Type == MEM_IMAGE &&
+           (mbi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY));
+}
+
 static int FpBoneInit(void* pawn) {
     if (g_fpBone.failed) return 0;
     if (g_fpBone.coords) return 1;
@@ -373,6 +387,7 @@ static int FpBoneInit(void* pawn) {
 // A pawn bone in the world, from the skeleton as it is posed now (ForceRefresh: not the pose
 // cached by the last frame drawn, which lags one frame behind Sam's movement).
 static int FpBone(void* pawn, int boneName, FpCoords& c, int force = 1) {
+    if (!FpLive(pawn)) return 0;
     alignas(16) BYTE parms[256] = {};
     *(int*)(parms + g_fpBone.cName) = boneName;
     if (g_fpBone.cForce >= 0) *(DWORD*)(parms + g_fpBone.cForce) = force ? 1 : 0;
@@ -383,6 +398,7 @@ static int FpBone(void* pawn, int boneName, FpCoords& c, int force = 1) {
 }
 
 static void FpScaleBone(void* pawn, int boneName, float scale, int slot = FP_BONE_SLOT) {
+    if (!FpLive(pawn)) return;
     alignas(16) BYTE parms[256] = {};
     *(int*)(parms + g_fpBone.sSlot) = slot;
     *(float*)(parms + g_fpBone.sScale) = scale;
@@ -586,6 +602,50 @@ static struct {
     int     have;          // both versions taken this frame
     int     shrunkNow;     // the shrunk version is written in the skeleton
 } g_fpSub = {0, 0, -1};
+static DWORD g_fpSubFailAt;    // when the head bones were last not found (looked for again a little later)
+
+// What was found, per mesh: a loaded save's Sam (a new pawn) gets it at once. Found again on his
+// first frames, it was sometimes not found there (his head shrunk in all passes meanwhile): his
+// shadow was drawn without his head and kept so until he moved.
+struct FpSubKnown { wchar_t mesh[128]; int nb, n, idx[FP_MAX_HEAD], narr, off[FP_MAX_ARR], stride[FP_MAX_ARR]; };
+static FpSubKnown g_fpSubKnown[8];
+static int g_fpSubKnownN;
+static wchar_t g_fpSubMesh[128];   // the mesh of g_fpSub.pawn
+
+static void FpSubRecall(int nb) {
+    for (int k = 0; g_fpSubMesh[0] && k < g_fpSubKnownN; k++) {
+        const FpSubKnown& K = g_fpSubKnown[k];
+        if (K.nb != nb || wcscmp(K.mesh, g_fpSubMesh)) continue;
+        int ok = 1;
+        for (int a = 0; a < K.narr && ok; a++) {
+            ok = 0;
+            for (int c = 0; c < g_fpSub.ncand; c++) if (g_fpSub.cand[c] == K.off[a]) ok = 1;
+        }
+        if (!ok) continue;
+        g_fpSub.n = K.n;
+        memcpy(g_fpSub.idx, K.idx, sizeof K.idx);
+        g_fpSub.narr = K.narr;
+        for (int a = 0; a < K.narr; a++) { g_fpSub.arr[a].off = K.off[a]; g_fpSub.arr[a].stride = K.stride[a]; }
+        return;
+    }
+}
+
+static void FpSubRemember() {
+    if (!g_fpSubMesh[0] || g_fpSub.n <= 0) return;
+    int k = 0;
+    while (k < g_fpSubKnownN && (g_fpSubKnown[k].nb != g_fpSub.nb || wcscmp(g_fpSubKnown[k].mesh, g_fpSubMesh))) k++;
+    if (k == g_fpSubKnownN) {
+        if (g_fpSubKnownN == 8) return;
+        g_fpSubKnownN++;
+    }
+    FpSubKnown& K = g_fpSubKnown[k];
+    wcscpy(K.mesh, g_fpSubMesh);
+    K.nb = g_fpSub.nb;
+    K.n = g_fpSub.n;
+    memcpy(K.idx, g_fpSub.idx, sizeof K.idx);
+    K.narr = g_fpSub.narr;
+    for (int a = 0; a < g_fpSub.narr; a++) { K.off[a] = g_fpSub.arr[a].off; K.stride[a] = g_fpSub.arr[a].stride; }
+}
 
 static FpBoneC* FpSkeleton(void* pawn, int* count) {
     BYTE* inst = *(BYTE**)((BYTE*)pawn + FP_INSTANCE);
@@ -655,7 +715,9 @@ static void FpHeadFrame(void* pawn) {
     int nb = 0, nb2 = 0;
     FpScaleBone(pawn, head, 0.0f);
     if (!FpBuildSkeleton(pawn, &nb)) { FpHeadShrunkOnly(pawn, head); return; }
-    if (g_fpSub.pawn != pawn || g_fpSub.nb != nb) {      // the per-bone arrays of this instance
+    // the per-bone arrays of this instance (the head bones looked for again while not found: his
+    // first skeletons after a load may not tell them apart yet)
+    if (g_fpSub.pawn != pawn || g_fpSub.nb != nb || (g_fpSub.n < 0 && GetTickCount() - g_fpSubFailAt > 250)) {
         g_fpSub.pawn = pawn;
         g_fpSub.nb = nb;
         g_fpSub.n = 0;
@@ -663,6 +725,9 @@ static void FpHeadFrame(void* pawn) {
         g_fpSub.ncand = 0;
         for (int off = 0x40; off < FP_INST_SCAN && g_fpSub.ncand < 64; off += 4)
             if (FpArrData(inst, off, nb, nb * 16)) g_fpSub.cand[g_fpSub.ncand++] = off;
+        void* mesh = FpMeshOf(pawn);
+        if (!mesh || !ObjName(mesh, g_fpSubMesh, 128)) g_fpSubMesh[0] = 0;
+        FpSubRecall(nb);
     }
     const int learning = g_fpSub.n == 0;
     BYTE* cdata[64] = {};
@@ -688,6 +753,7 @@ static void FpHeadFrame(void* pawn) {
                 }
         }
         if (g_fpSub.n == 0) g_fpSub.n = -1;
+        if (g_fpSub.n < 0) g_fpSubFailAt = GetTickCount();
         // per array, the slot size whose head bones' slots hold the changes (two builds also
         // differ by rounding noise elsewhere: a few changes outside are tolerated, and only the
         // head bones' slots are ever written)
@@ -726,7 +792,8 @@ static void FpHeadFrame(void* pawn) {
             g_fpSub.arr[g_fpSub.narr].stride = best;
             g_fpSub.narr++;
         }
-        if (g_fpSub.narr == 0) g_fpSub.n = -1;
+        if (g_fpSub.narr == 0) { g_fpSub.n = -1; g_fpSubFailAt = GetTickCount(); }
+        FpSubRemember();
     }
     if (g_fpSub.n <= 0) { FpHeadShrunkOnly(pawn, head); return; }
     for (int a = 0; a < g_fpSub.narr; a++) {
@@ -780,7 +847,7 @@ static void FpHeadWrite(void* pawn, int shrunk) {
 // The head is hidden for the view while the view is at the eyes (the bones are written at every
 // render target switch, FirstPerson_OnRenderTarget); shown again, the full bones are put back.
 static void FpHideHead(void* pawn, int hide) {
-    if (!g_fpBone.scale || !pawn || pawn != g_fpHead.pawn || !ObjPtrOk(pawn)) return;
+    if (!g_fpBone.scale || !pawn || pawn != g_fpHead.pawn || !FpLive(pawn)) return;
     if (hide && g_fpHead.learned) {
         g_fpHead.hidden = 1;
     } else if (!hide && g_fpHead.hidden) {
@@ -858,6 +925,10 @@ static int   g_fpConvOn, g_fpConvRot[3];
 static float g_fpConvLoc[3];
 static const float FP_AIM_MIN = 20.0f;      // ... the shots' target no nearer his eyes than this
 static float g_fpGameLoc[3];    // the game's own view location this frame
+// Where the player hears from: the drawn view (UGameEngine::Draw), first or third person. Read by
+// the subtitles (dialog.inc) to leave out lines spoken too far away to be heard.
+static float g_viewLoc[3];
+static DWORD g_viewLocAt;       // GetTickCount of the last frame that set it (0: never)
 static int g_fpRestoreLeft;     // a weapon changed in the left hand, to go back to it (FpHandedness)
 static float g_fpStrafe;    // the strafe keys, taken from the controller before its tick
 static unsigned g_fpTick;   // drawn frames
@@ -875,8 +946,8 @@ static BYTE* g_fpCam;
 static int g_fpHeadSimple;
 static void* g_fpHeadSimpleOn;  // the pawn in that mode now (FpHeadSimpleMode)
 static void FpHeadSimpleMode(void* pawn) {
-    static void* s_on;      // the pawn in that mode
-    const int want = g_fpHeadSimple && g_fpHead.hidden && pawn && ObjPtrOk(pawn) && g_fpBone.scale;
+    void*& s_on = g_fpHeadSimpleOn;
+    const int want = g_fpHeadSimple && g_fpHead.hidden && pawn && FpLive(pawn) && g_fpBone.scale;
     if (want && s_on != pawn) {
         FpHeadWrite(pawn, 0);
         FpLockSkeleton(pawn, 0);
@@ -885,13 +956,12 @@ static void FpHeadSimpleMode(void* pawn) {
         if (head) FpScaleBone(pawn, head, 0.0f);
         s_on = pawn;
     } else if (!want && s_on) {
-        if (s_on == g_fpPawn && ObjPtrOk(s_on)) {     // (another pawn: maybe gone)
+        if (s_on == g_fpPawn && FpLive(s_on)) {     // (another pawn: maybe gone)
             const int head = FpBoneName(s_on, g_fpBone.headOff);
             if (head) FpScaleBone(s_on, head, 1.0f);
         }
         s_on = 0;
     }
-    g_fpHeadSimpleOn = s_on;
 }
 
 static int g_fpInView;      // the current render target is the view's
@@ -913,7 +983,7 @@ static void FpChildScene(int enter) {
     if (g_fpChildDepth < 0) g_fpChildDepth = 0;
     if (!g_fpActive || !g_fpHead.hidden || !g_fpSub.have || g_fpHeadSimple) return;
     void* pawn = g_fpHead.pawn;
-    if (!pawn || pawn != g_fpPawn || !ObjPtrOk(pawn)) return;
+    if (!pawn || pawn != g_fpPawn || !FpLive(pawn)) return;
     if (enter && g_fpChildDepth == 1) FpHeadWrite(pawn, 0);
     else if (!enter && g_fpChildDepth == 0 && g_fpInView) FpHeadWrite(pawn, 1);
 }
@@ -938,9 +1008,10 @@ static void FpInstallChildScenes() {
 }
 
 static void FirstPerson_OnRenderTarget(IDirect3DDevice9* d, UINT w, UINT h) {
+    if (!g_fpLevelLive) return;         // a loading screen: the level's objects are gone or not loaded yet
     if (!g_fpActive || !g_fpHead.hidden || !g_fpBone.scale) { FpHeadSimpleMode(g_fpHead.pawn); return; }
     void* pawn = g_fpHead.pawn;
-    if (!pawn || pawn != g_fpPawn || !ObjPtrOk(pawn)) return;
+    if (!pawn || pawn != g_fpPawn || !FpLive(pawn)) return;
     FpHeadSimpleMode(pawn);
     if (g_fpHeadSimple) return;
     if (!g_fpBackW) {
@@ -1471,6 +1542,7 @@ static int FpTrace(const float from[3], const float to[3], float hit[3], int typ
     ext[0] = ext[1] = ext[2] = extent;
     if (s_nopawn >= 0) *(DWORD*)(parms + s_nopawn) = noPawn ? 1 : 0;
     if (s_type >= 0) parms[s_type] = (BYTE)type;
+    if (!FpLive(g_fpPawn)) return 0;
     ((FpProcessEventFn)(*(void***)g_fpPawn)[4])(g_fpPawn, s_f, parms, 0);
     if (!*(void**)(parms + s_ret)) return 0;
     memcpy(hit, parms + s_hit, 12);
@@ -2426,7 +2498,7 @@ static void FpHandedness(void* ctrl) {
                     else if (!aiming) {}            // the grip swap not over yet
                     else {
                         alignas(16) BYTE parms[64] = {};
-                        ((FpProcessEventFn)(*(void***)ctrl)[4])(ctrl, s_switch, parms, 0);
+                        if (FpLive(ctrl)) ((FpProcessEventFn)(*(void***)ctrl)[4])(ctrl, s_switch, parms, 0);
                     }
                 }
             }
@@ -3469,11 +3541,9 @@ static void FpUpdateActive() {
     }
 }
 
-static void __attribute__((thiscall)) H_FpCalcView(void* ctrl, void** viewActor, float* loc, int* rot) {
-    const DWORD ret = (DWORD)__builtin_return_address(0) - 5;
-    int site = 0;
-    while (site < 5 && VA(FP_CALCVIEW_SITES[site]) != ret) site++;
+static void FpCalcView(int site, void* ctrl, void** viewActor, float* loc, int* rot) {
     if (site == 0) {
+        g_fpLevelLive = 1;
         FpUpdateActive();
         static int s_offCamP = -2;
         if (ctrl && ObjPtrOk(ctrl)) FpPitchSpeed((BYTE*)ReadObjectProp(ctrl, L"m_camera", &s_offCamP));
@@ -3677,6 +3747,17 @@ static void __attribute__((thiscall)) H_FpCalcView(void* ctrl, void** viewActor,
 
 }
 
+static void __attribute__((thiscall)) H_FpCalcView(void* ctrl, void** viewActor, float* loc, int* rot) {
+    const DWORD ret = (DWORD)__builtin_return_address(0) - 5;
+    int site = 0;
+    while (site < 5 && VA(FP_CALCVIEW_SITES[site]) != ret) site++;
+    FpCalcView(site, ctrl, viewActor, loc, rot);
+    if (site == 0 && loc) {
+        memcpy(g_viewLoc, loc, sizeof(g_viewLoc));
+        g_viewLocAt = GetTickCount() | 1;
+    }
+}
+
 typedef void* (__attribute__((thiscall)) *FpSceneNodeFn)(void*, void*, void*, float, float, float, int, int, int, float);
 
 // FCameraSceneNode(Viewport, ViewActor, Location, Rotation, FOV): every scene drawn from the
@@ -3718,6 +3799,65 @@ static void* __attribute__((thiscall)) H_FpSceneNode(void* node, void* viewport,
     return ((FpSceneNodeFn)VA(FP_FUNC_SCENENODE))(node, viewport, actor, x, y, z, pitch, yaw, roll, fov);
 }
 
+// A map or a save being loaded (UGameEngine::LoadMap / LoadGame): the level's objects are freed
+// and their memory used again by the loaded ones. What was kept of them is forgotten first and
+// never written to again (a pawn's bones written at the loading screen's render targets went into
+// an object being loaded: the load crashed); nothing is done at render targets until a view of
+// the new level is drawn (FpCalcView).
+static const DWORD FP_VT_LOADMAP    = 0x110D6284;   // UGameEngine vtable: LoadMap(const FURL&, FString& error)
+static const DWORD FP_FUNC_LOADMAP  = 0x10A40EE0;
+static const DWORD FP_VT_LOADGAME   = 0x110D628C;   // ... LoadGame(name)
+static const DWORD FP_FUNC_LOADGAME = 0x10A3FAC0;
+typedef DWORD (__attribute__((thiscall)) *FpLoadMapFn)(void*, void*, void*);
+typedef DWORD (__attribute__((thiscall)) *FpLoadGameFn)(void*, void*);
+static FpLoadMapFn  o_FpLoadMap;
+static FpLoadGameFn o_FpLoadGame;
+
+static void FpLevelGone() {
+    g_fpLevelLive = 0;
+    g_fpPawn = 0;
+    g_fpCtrl = 0;
+    g_fpCam = 0;
+    g_fpWalkCam = 0;
+    g_fpCamInited = 0;
+    g_fpHid[0].actor = 0;
+    g_fpHid[1].actor = 0;
+    g_fpNAtt = 0;
+    g_fpGogPawn = 0;
+    g_fpArmPawn = 0;
+    g_fpDoor = 0;
+    g_fpHackActor = 0;
+    g_fpHeadSimpleOn = 0;
+    g_fpHead.pawn = 0;
+    g_fpHead.mesh = 0;
+    g_fpHead.hidden = 0;
+    g_fpSub.pawn = 0;
+    g_fpSub.have = 0;
+    g_fpSub.shrunkNow = 0;
+}
+
+static DWORD __attribute__((thiscall)) H_FpLoadMap(void* engine, void* url, void* error) {
+    FpLevelGone();
+    return o_FpLoadMap(engine, url, error);
+}
+
+static DWORD __attribute__((thiscall)) H_FpLoadGame(void* engine, void* name) {
+    FpLevelGone();
+    return o_FpLoadGame(engine, name);
+}
+
+static void FpLoadHooks() {
+    if (*(DWORD*)VA(FP_VT_LOADMAP) != VA(FP_FUNC_LOADMAP) || *(DWORD*)VA(FP_VT_LOADGAME) != VA(FP_FUNC_LOADGAME)) {
+        RLog("first person: map load slots not matching (Sam's bones may be written during a load)");
+        return;
+    }
+    o_FpLoadMap = (FpLoadMapFn)VA(FP_FUNC_LOADMAP);
+    o_FpLoadGame = (FpLoadGameFn)VA(FP_FUNC_LOADGAME);
+    DWORD map = (DWORD)H_FpLoadMap, game = (DWORD)H_FpLoadGame;
+    WriteMem(VA(FP_VT_LOADMAP), &map, 4);
+    WriteMem(VA(FP_VT_LOADGAME), &game, 4);
+}
+
 // DllMain: before the game reads any config file.
 static void ApplyFirstPersonMode() {
     const BYTE call[1] = {0xE8};
@@ -3748,6 +3888,7 @@ static void ApplyFirstPersonMode() {
     for (int k = 0; k < 7; k++) PatchRel32(FP_SITES[k], 0xE8, (void*)H_FpLoadFileToString);
     for (int k = 0; k < 8; k++) PatchRel32(FP_SCENENODE_SITES[k], 0xE8, (void*)H_FpSceneNode);
     for (int k = 0; k < 5; k++) PatchRel32(FP_CALCVIEW_SITES[k], 0xE8, (void*)H_FpCalcView);
+    FpLoadHooks();
     g_fpInstalled = 1;
     g_fpActive = g_cfg.firstPersonMode;
 }

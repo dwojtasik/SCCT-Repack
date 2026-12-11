@@ -737,7 +737,25 @@ static int PathNeedsFallbackA(const char* path) {
     return 0;
 }
 
+// A language file "...\Localization\<pkg>.<lang>" that Enhanced SCCT has: its copy, before ours
+// and the UMD's.
+static int PreferEnhancedLocPathA(char* path, int n) {
+    if (!g_cfg.enhanced || !path) return 0;
+    const char* mark = 0;
+    for (const char* p = path; (p = FindPathMarkerCA(p, "Localization")) != 0; p += 12) mark = p;
+    if (!mark || (mark[12] != '\\' && mark[12] != '/')) return 0;
+    const char* rest = mark + 13;
+    if (!rest[0] || LocRestIsSpecial(rest)) return 0;
+    const char* dot = strrchr(rest, '.');
+    if (!dot || !LooksLikeLang3(dot + 1)) return 0;
+    char enh[MAX_PATH];
+    if (!EnhancedLocFileA(rest, enh, MAX_PATH) || !_stricmp(enh, path)) return 0;
+    snprintf(path, n, "%s", enh);
+    return 1;
+}
+
 static int RemapLocPathA(char* path, int n) {
+    if (PreferEnhancedLocPathA(path, n)) return 1;
     char loc[MAX_PATH];
     const char* prefer = path;
     if (PreferLooseLocPathA(&prefer, loc, MAX_PATH) && prefer == loc) {
@@ -758,7 +776,9 @@ static int CopyFallbackA(const char* src, char* dst, int n) {
     memcpy(dst, src, len + 1);
     int remapped = RemapLocPathA(dst, n);
     int forced = ApplyEffectiveAudioA(dst);
-    return FallbackMissingA(dst) || forced || remapped;
+    int missing = FallbackMissingA(dst);
+    if (missing) PreferEnhancedLocPathA(dst, n);   // the INT file it fell back to: Enhanced SCCT's first
+    return missing || forced || remapped;
 }
 
 static int CopyFallbackW(const wchar_t* src, wchar_t* dst, int n) {
@@ -769,7 +789,9 @@ static int CopyFallbackW(const wchar_t* src, wchar_t* dst, int n) {
     memcpy(b, a, strlen(a) + 1);
     int remapped = RemapLocPathA(b, (int)sizeof b);
     int forced = ApplyEffectiveAudioA(b);
-    if (!FallbackMissingA(b) && !forced && !remapped) return 0;
+    int missing = FallbackMissingA(b);
+    if (missing) PreferEnhancedLocPathA(b, (int)sizeof b);   // the INT file it fell back to
+    if (!missing && !forced && !remapped) return 0;
     return MultiByteToWideChar(CP_ACP, 0, b, -1, dst, n) > 0;
 }
 

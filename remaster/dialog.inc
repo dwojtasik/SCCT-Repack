@@ -31,7 +31,10 @@ static const DWORD MAGMA_LOADING_HUD    = 0x120;        // Magma+0x120 -> loadin
 static const DWORD LOADING_DONE         = 0x5D;         // HUD+0x5D: 0=LoadingMsg, 1=LoadingDone
 static const DWORD SITE_PAUSE_CTRL_VT   = 0x110E0DC0;   // pause menu controller vtable
 static const DWORD SITE_DARE_PLAY_T1    = 0x1104F520;   // SND_fn_vPlaySnd type-1 case: arg0 = leaf resource,
+                                                        // arg1 = play parameters (see LeafHearing),
                                                         // returns the voice instance or -1 (not started)
+static const DWORD SITE_DARE_PLAYSOUND  = 0x10D18170;   // UDareAudioSubsystem::PlaySound: audio vtable +7Ch,
+                                                        // thiscall (actor, sound, 5 more), ret 1Ch
 static const DWORD SITE_DARE_INST_FREE  = 0x11059BC0;   // releases a voice instance (arg0 = &instance):
                                                         // natural end, stop, steal, failed start
 static const DWORD MAGMA_PAUSE_CTRL     = 0xC50;        // Magma+0xC50 -> pause controller
@@ -101,6 +104,8 @@ static char     g_colorExtra[12][12];
 static int      g_colorExtraN;
 static DWORD    g_dlgHideAt;
 static DWORD    g_dlgShownAt;   // when the line on screen was put up
+static void*    g_dlgSoundObj;  // the sound the line on screen was shown for (0: from Localize / a leaf)
+static int      g_dlgNativeUnheard;   // the Talk / Speech native running played its line out of hearing
 static char     g_patternSection[96];
 static char     g_localizeSec[96];
 static int      g_dlgFromLocalize;
@@ -142,7 +147,9 @@ extern "C" void EnqueuePlayedSoundEx(void* actor, void* obj);
 extern "C" void ActorPlaySound_Hook();
 extern "C" void AudioPlay_Hook();
 extern "C" void DareLeaf_Hook();
-extern "C" void OnDareLeafPlay(void* res, void* inst);
+extern "C" void OnDareLeafPlay(void* res, void* inst, void* params);
+extern "C" void OnAudioPlayBegin(void* actor, void* obj);
+extern "C" void OnAudioPlayEnd(void* actor, void* obj);
 extern "C" void DareFree_Hook();
 extern "C" void OnDareInstFree(void** pinst);
 extern "C" const wchar_t* __cdecl Localize_Trampoline(const wchar_t*, const wchar_t*,
@@ -171,16 +178,34 @@ asm(
     "    movl 0x38(%eax), %edx\n"
     "    movl _g_actorPlayCont, %eax\n"
     "    jmpl *%eax\n"
+    // UDareAudioSubsystem::PlaySound (thiscall, 7 args): run it between OnAudioPlayBegin / End
+    // so the leaves Dare starts for this sound are known when its subtitle is decided.
     ".globl _AudioPlay_Hook\n"
     "_AudioPlay_Hook:\n"
     "    pushal\n"
-    "    movl 40(%esp), %eax\n"
-    "    pushl %eax\n"
-    "    call _EnqueuePlayedSound\n"
-    "    addl $4, %esp\n"
+    "    pushl 40(%esp)\n"
+    "    pushl 40(%esp)\n"
+    "    call _OnAudioPlayBegin\n"
+    "    addl $8, %esp\n"
     "    popal\n"
+    "    pushl 28(%esp)\n"
+    "    pushl 28(%esp)\n"
+    "    pushl 28(%esp)\n"
+    "    pushl 28(%esp)\n"
+    "    pushl 28(%esp)\n"
+    "    pushl 28(%esp)\n"
+    "    pushl 28(%esp)\n"
     "    movl _o_AudioPlay, %eax\n"
-    "    jmpl *%eax\n"
+    "    call *%eax\n"
+    "    pushl %eax\n"
+    "    pushal\n"
+    "    pushl 44(%esp)\n"
+    "    pushl 44(%esp)\n"
+    "    call _OnAudioPlayEnd\n"
+    "    addl $8, %esp\n"
+    "    popal\n"
+    "    popl %eax\n"
+    "    ret $0x1C\n"
     // Type-1 play: run the original (cdecl, 4 args) and only subtitle the leaf if a voice
     // instance was actually created (-1 = not started: no voice, not audible, not loaded).
     "_DareLeaf_Orig:\n"
@@ -197,10 +222,11 @@ asm(
     "    addl $16, %esp\n"
     "    pushl %eax\n"
     "    pushal\n"
-    "    pushl 32(%esp)\n"
     "    pushl 44(%esp)\n"
+    "    pushl 36(%esp)\n"
+    "    pushl 48(%esp)\n"
     "    call _OnDareLeafPlay\n"
-    "    addl $8, %esp\n"
+    "    addl $12, %esp\n"
     "    popal\n"
     "    popl %eax\n"
     "    ret\n"
@@ -397,6 +423,7 @@ static void LoadDialogConfig(const char* ini) {
     g_cfg.dialogShowInterrogations = IniILoc("DialogShowInterrogations", 1, ini) ? 1 : 0;
     g_cfg.dialogShowVideos = IniILoc("DialogShowVideos", 1, ini) ? 1 : 0;
     g_cfg.dialogShowBarks = IniILoc("DialogShowBarks", 1, ini) ? 1 : 0;
+    g_cfg.dialogOnMinimalHud = IniILoc("AllowInGameSubtitlesOnMinimalHud", 0, ini) ? 1 : 0;
     g_cfg.dialogPadPct     = IniFLoc("DialogBottomPaddingPercent", 5.0f, ini);
     g_cfg.dialogMaxWidthPct = IniILoc("DialogMaxWidthSizePercent", 50, ini);
     g_cfg.dialogFontSize   = IniILoc("DialogFontSize", 38, ini);
@@ -651,21 +678,56 @@ static int SkipJunkValue(const char* v) {
     return 0;
 }
 
-static void LoadLocBuffer(const char* data, size_t sz) {
+// A loc / bark file read whole. UTF-16 files (BOM FF FE or FE FF; some of the game's own, such as
+// P_05_NuclearPlant.int) are turned into UTF-8 here; returns 1 when the text is UTF-8 that way.
+static int LocTextUtf16ToUtf8(std::string& raw) {
+    if (raw.size() < 2) return 0;
+    const unsigned char b0 = (unsigned char)raw[0], b1 = (unsigned char)raw[1];
+    const bool le = b0 == 0xFF && b1 == 0xFE, be = b0 == 0xFE && b1 == 0xFF;
+    if (!le && !be) return 0;
+    const size_t wn = (raw.size() - 2) / 2;
+    std::wstring w(wn, L'\0');
+    for (size_t i = 0; i < wn; i++) {
+        const unsigned char lo = (unsigned char)raw[2 + i * 2 + (be ? 1 : 0)];
+        const unsigned char hi = (unsigned char)raw[2 + i * 2 + (be ? 0 : 1)];
+        w[i] = (wchar_t)(lo | (hi << 8));
+    }
+    std::string out;
+    if (wn) {
+        const int cb = WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)wn, 0, 0, 0, 0);
+        if (cb > 0) {
+            out.resize((size_t)cb);
+            WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)wn, &out[0], cb, 0, 0);
+        }
+    }
+    raw.swap(out);
+    return 1;
+}
+
+// One line of a text buffer: [p, *lineEnd) up to a line break or NUL; returns where the next line
+// starts (past the breaks and NULs, so a stray NUL never stalls the scan).
+static const char* NextTextLine(const char* p, const char* end, const char** lineEnd) {
+    const char* e = p;
+    while (e < end && *e && *e != '\n' && *e != '\r') e++;
+    *lineEnd = e;
+    while (e < end && (!*e || *e == '\n' || *e == '\r')) e++;
+    return e;
+}
+
+static void LoadLocBuffer(const char* data, size_t sz, int utf8 = 0) {
     if (!data || !sz) return;
     const char* p = data;
     const char* end = data + sz;
     if (sz >= 3 && (unsigned char)p[0] == 0xEF && (unsigned char)p[1] == 0xBB && (unsigned char)p[2] == 0xBF) p += 3;
     char section[96] = {};
     while (p < end) {
-        const char* e = p;
-        while (e < end && *e && *e != '\n' && *e != '\r') e++;
+        const char* e;
+        const char* next = NextTextLine(p, end, &e);
         char line[1024];
         int n = (int)(e - p);
         if (n > (int)sizeof(line) - 1) n = (int)sizeof(line) - 1;
         memcpy(line, p, n); line[n] = 0;
-        while (e < end && (*e == '\n' || *e == '\r')) e++;
-        p = e;
+        p = next;
         StripTrailing(line);
         if (line[0] == ';' || line[0] == '#' || !line[0]) continue;
         if (line[0] == '[') {
@@ -689,7 +751,14 @@ static void LoadLocBuffer(const char* data, size_t sz) {
         LocLine L = {};
         snprintf(L.section, sizeof L.section, "%s", section);
         L.id = id;
-        ToWide(val, L.text, 768);
+        if (utf8) {
+            ToWideUtf8(val, L.text, 768);
+            char lang[16];
+            EffectiveTextLanguage(lang, 16);
+            OverlayFixWide(L.text, 768, lang);   // as ToWide does
+        } else {
+            ToWide(val, L.text, 768);
+        }
         if (!L.text[0]) continue;
         g_loc.push_back(L);
     }
@@ -707,7 +776,8 @@ static void LoadLocFile(const char* path) {
     }
     fclose(f);
     if (raw.empty()) return;
-    LoadLocBuffer(raw.c_str(), raw.size());
+    const int utf8 = LocTextUtf16ToUtf8(raw);
+    LoadLocBuffer(raw.c_str(), raw.size(), utf8);
 }
 
 static void ExeDir(char* out, int n);
@@ -726,14 +796,13 @@ static void LoadBarkBuffer(const char* data, size_t sz) {
         p += 3;
     char section[96] = {};
     while (p < end) {
-        const char* e = p;
-        while (e < end && *e && *e != '\n' && *e != '\r') e++;
+        const char* e;
+        const char* next = NextTextLine(p, end, &e);
         char line[1024];
         int n = (int)(e - p);
         if (n > (int)sizeof(line) - 1) n = (int)sizeof(line) - 1;
         memcpy(line, p, n); line[n] = 0;
-        while (e < end && (*e == '\n' || *e == '\r')) e++;
-        p = e;
+        p = next;
         StripTrailing(line);
         if (line[0] == ';' || line[0] == '#' || !line[0]) continue;
         if (line[0] == '[') {
@@ -790,6 +859,7 @@ static int LoadBarkPath(const char* path) {
     }
     fclose(f);
     if (raw.empty()) return 0;
+    LocTextUtf16ToUtf8(raw);   // barks are read as UTF-8
     size_t before = g_barks.size();
     LoadBarkBuffer(raw.c_str(), raw.size());
     return g_barks.size() > before ? 1 : 0;
@@ -1247,6 +1317,7 @@ static int CueSpeakerCode(const char* play, char* out, int n) {
     return 1;
 }
 
+// The speaker for a cue code: its first letters name him (Fis, FisB, Fis2: FISHER; Lam: LAMBERT).
 static int GuessCueSpeaker(const char* code, wchar_t* out, int n) {
     out[0] = 0;
     if (!code || !code[0] || n < 2) return 0;
@@ -1262,7 +1333,7 @@ static int GuessCueSpeaker(const char* code, wchar_t* out, int n) {
         { "Oto", L"OTOMO" },
     };
     for (int i = 0; i < (int)(sizeof kMap / sizeof kMap[0]); i++) {
-        if (_stricmp(kMap[i].code, code) != 0) continue;
+        if (_strnicmp(kMap[i].code, code, strlen(kMap[i].code)) != 0) continue;
         wcsncpy(out, kMap[i].name, n - 1);
         out[n - 1] = 0;
         return 1;
@@ -1998,7 +2069,8 @@ static void LoadMissionLoc(int mission) {
         do {
             if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
             char path[MAX_PATH];
-            snprintf(path, sizeof path, "%s%s", g_locDir, fd.cFileName);
+            if (!EnhancedLocFileA(fd.cFileName, path, MAX_PATH))   // Enhanced SCCT's copy first
+                snprintf(path, sizeof path, "%s%s", g_locDir, fd.cFileName);
             LoadLocFile(path);
         } while (FindNextFileA(h, &fd));
         FindClose(h);
@@ -2202,11 +2274,11 @@ static void ShowDialogLine(void* sound, const wchar_t* scriptText, int locId = -
     int kind = LocKind(locsec);
     int comms = soundCom || kind == DLG_ECHELON;
     int interro = soundInt || kind == DLG_INTERRO;
-    if (cueCode[0] && interro && !_stricmp(cueCode, "Fis")) {
+    if (cueCode[0] && interro && !_strnicmp(cueCode, "Fis", 3)) {
         wcsncpy(speaker, L"FISHER", 63);
         speaker[63] = 0;
-    } else if (cueCode[0] && comms && !speaker[0]) {
-        GuessCueSpeaker(cueCode, speaker, 64);
+    } else if (cueCode[0] && !speaker[0] && (comms || g_cfg.displaySpeakerCueGuess)) {
+        GuessCueSpeaker(cueCode, speaker, 64);   // a known speaker's full name
     }
     if (!speaker[0] && g_cfg.displaySpeakerCueGuess && cueCode[0] && pri > PRI_BARK) {
         ToWide(cueCode, speaker, 64);
@@ -2244,6 +2316,7 @@ static void ShowDialogLine(void* sound, const wchar_t* scriptText, int locId = -
     g_dlgSpeakerIdx = (colorSpeaker && g_cfg.dialogSpeakerColors)
         ? SpeakerColorIndex(locsec, speaker, cueCode) : 0;
     g_dlgPri = pri;
+    g_dlgSoundObj = sound;
     g_dlgShownAt = GetTickCount();
     g_dlgHideAt = g_dlgShownAt + (DWORD)dur;
     g_dlgFromLocalize = !fromSound;
@@ -2320,6 +2393,209 @@ static const BarkLine* FindLeafBark(DWORD hid) {
     return FindLeafBarkUncached(hid);
 }
 
+// ---- Can the player hear it? --------------------------------------------------------------
+// Dare starts a voice for every line an NPC speaks, wherever he is in the level: a voice too far
+// away is attenuated to silence but still started (a voice instance exists), so its subtitle went
+// up as well. Each 3D sound carries its emitter's sound radii (Actor.SoundRadiusSaturation /
+// Background / TransitLinear / Inaudible, or Dare's defaults): full volume up to TransitLinear,
+// fading linearly to silence at Inaudible. A line is heard when Dare plays it without a position
+// (radio, Echelon, Sam: 2D) or its source is near enough the view (g_viewLoc, first_person.inc):
+// within DLG_FADE_HEARD of that fade.
+static const float DLG_UNITS_PER_M = 100.f;   // 1 unit = 1 cm; Dare positions are units * 0.01
+static const float DLG_FADE_HEARD  = 0.8f;    // heard up to this far through the fade to Inaudible
+
+// Meters from the view to p; -1 when the view is not known (no frame drawn lately).
+static float ViewDistM(const float* p) {
+    DWORD at = g_viewLocAt;
+    if (!at || (int)(GetTickCount() - at) > 2000) return -1.f;   // (at may be 1 ms ahead: | 1)
+    const float dx = p[0] - g_viewLoc[0], dy = p[1] - g_viewLoc[1], dz = p[2] - g_viewLoc[2];
+    return sqrtf(dx * dx + dy * dy + dz * dz) / DLG_UNITS_PER_M;
+}
+
+static int ReadableMem(const void* p, size_t n) {
+    MEMORY_BASIC_INFORMATION mbi = {};
+    if (!p || !VirtualQuery(p, &mbi, sizeof mbi) || mbi.State != MEM_COMMIT) return 0;
+    if (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) return 0;
+    return (const BYTE*)p + n <= (const BYTE*)mbi.BaseAddress + mbi.RegionSize;
+}
+
+// Dare play parameters (SND_fn_vPlaySnd arg 2, DCh bytes, built by 0x1103FA00 from the emitter),
+// distances in Dare fixed point (meters * 65536):
+//   +0Ch  the source position (units * 0.01)        +24h  bit 0: no position (2D)
+//   +9Ch  saturation radius    +A0h  background radius
+//   +A4h  linear transition radius    +A8h  inaudible radius (-1: none)
+// (0x1103F620: the emitter type's radii callback, else Dare's defaults)
+// Returns 0 when the source is out of hearing (unknown: heard).
+static int LeafHearing(const void* params) {
+    if (!params || ((DWORD)params & 3) || !ReadableMem(params, 0xAC)) return 1;
+    const int* q = (const int*)params;
+    if (q[0x24 / 4] & 1) return 1;
+    if (!q[3] && !q[4] && !q[5]) return 1;
+    float p[3];
+    for (int i = 0; i < 3; i++) p[i] = (float)q[3 + i] * (DLG_UNITS_PER_M / 65536.f);
+    const float dist = ViewDistM(p);
+    if (dist < 0.f) return 1;
+    float limit = -1.f;
+    const int lin = q[0xA4 / 4], inaud = q[0xA8 / 4];
+    if (inaud > 0) {
+        const float a = lin > 0 && lin < inaud ? (float)lin / 65536.f : 0.f;
+        limit = a + ((float)inaud / 65536.f - a) * DLG_FADE_HEARD;
+    }
+    return limit < 0.f || dist <= limit;
+}
+
+// The sound UDareAudioSubsystem::PlaySound is playing (AudioPlay_Hook) and the leaves Dare started
+// for it on this thread; nested plays (the subsystem replays on another slot) add to their parent.
+struct AudioFrame { void* obj; int leaves; int heard; int rel; };   // rel: a subtitle could go up for it
+enum { AUDIO_FRAME_N = 8 };
+static AudioFrame g_apFrame[AUDIO_FRAME_N];
+static int   g_apDepth;
+static DWORD g_apThread;
+static int   g_audioWrapped;   // 1 = sounds are queued for subtitles after their play (OnAudioPlayEnd)
+
+// A conversation's sound (Talk) is decided when it plays, a moment later (OnAudioPlayEnd), and
+// then by its voice once Dare starts it (DialogVoiceTick). One never seen playing goes up after
+// DLG_AWAIT_MS anyway.
+enum { DLG_AWAIT_N = 8, DLG_AWAIT_MS = 1000 };
+static void* g_awaitObj[DLG_AWAIT_N];
+static DWORD g_awaitAt[DLG_AWAIT_N];
+
+static void AwaitPlay(void* obj) {   // (g_dlgLock held)
+    int slot = 0;
+    for (int i = 0; i < DLG_AWAIT_N; i++) {
+        if (g_awaitObj[i] == obj) { slot = i; break; }
+        if (!g_awaitObj[i] || g_awaitAt[i] < g_awaitAt[slot]) slot = i;
+    }
+    g_awaitObj[slot] = obj;
+    g_awaitAt[slot] = GetTickCount() | 1;
+}
+
+static int AwaitDone(void* obj) {    // (g_dlgLock held) 1 = it was waiting for its play
+    for (int i = 0; i < DLG_AWAIT_N; i++)
+        if (obj && g_awaitObj[i] == obj) { g_awaitObj[i] = 0; return 1; }
+    return 0;
+}
+
+// Recently played out of hearing: a later queue of the same sound (Speech's stored sound) is
+// not shown either.
+enum { UNHEARD_N = 8, UNHEARD_MS = 5000 };
+static void* g_unheardObj[UNHEARD_N];
+static DWORD g_unheardAt[UNHEARD_N];
+
+// ---- The line's own voice: how loud Dare plays it -------------------------------------------
+// Dare's low-level voice (the leaf instance's first field, 114h bytes) keeps the sound's distance
+// attenuation for the listeners at +0Ch (dB, 16.16 fixed point; -96 = silent, 0 for a sound with
+// no position), recomputed as the source or the listener moves (0x1105DB50 -> 0x1105C800); +100h
+// its state (3: stopped); its play parameters (+20h) +4h the sound's own volume (dB, 16.16; the
+// same -12 for every conversation line). Dare plays it at that volume plus the attenuation
+// (0x11051150: DirectSound volume), and the occlusion as EAX occlusion (VoiceOcclDb). A
+// conversation line goes up only once its voice has started with a gain (volume + attenuation +
+// occlusion) of at least DLG_HEAR_DB; once up it stays to its end, wherever the player goes.
+// The voice is found by its bank (the sound's Dare id high word) among the leaves Dare starts
+// right after the sound is played (it queues them); a line whose voice is not found goes up
+// anyway.
+// The gain Dare applies to the voice (its volume + distance attenuation + occlusion) a line must
+// start with to be heard: the bank's garden (volume -12) is still heard from the roof at -43.
+static const float DLG_HEAR_DB = -44.f;
+enum { DLG_VOICE_WAIT_MS = 700 };
+// Lines waiting for their voice (conversations can overlap: one slot each).
+struct LineVoice {
+    void* obj;          // the sound whose line waits for its voice (0: free)
+    DWORD bank;         // its Dare bank (0: any)
+    DWORD at;           // when it was played
+    void* inst;         // its leaf instance (0: not started yet)
+};
+enum { DLG_LINE_VOICE_N = 4 };
+static LineVoice     g_lv[DLG_LINE_VOICE_N];   // (g_dlgLock)
+static volatile LONG g_lvCount;                 // slots in use (no lock on the hot path when 0)
+
+// The voice's attenuation in dB, or 1 when it cannot be read (gone, stopped).
+static float VoiceAttDb(void* inst) {
+    if (!inst || ((DWORD)inst & 3) || !ReadableMem(inst, 4)) return 1.f;
+    BYTE* ll = *(BYTE**)inst;
+    if (!ll || ((DWORD)ll & 3) || !ReadableMem(ll, 0x114)) return 1.f;
+    const int state = *(int*)(ll + 0x100);
+    if (state < 0 || state > 2) return 1.f;
+    return (float)*(int*)(ll + 0x0C) / 65536.f;
+}
+
+// Dare's occluders (walls, doors between the source and the listener; set by the game per zone /
+// portal): a table of 18h-byte entries, +0 id, +4 occlusion (mB, EAX) (0x11048B50).
+static const DWORD DARE_OCCLUDERS   = 0x1132C740;   // entries
+static const DWORD DARE_OCCLUDER_N  = 0x1132C744;   // count
+
+// The voice's occlusion in dB (<= 0), as Dare works it out for its EAX occlusion (0x1105E540):
+// its play parameters +2Ch: listener count, then per listener (30h bytes) a factor (float), an
+// occluder count and up to 5 (occluder id, weight float) pairs; per listener the weighted sum of
+// the occluders' occlusion (clamped to -10000..0 mB) times the factor, summed and clamped.
+static float VoiceOcclDb(void* inst) {
+    if (!inst || ((DWORD)inst & 3) || !ReadableMem(inst, 4)) return 0.f;
+    BYTE* ll = *(BYTE**)inst;
+    if (!ll || ((DWORD)ll & 3) || !ReadableMem(ll, 0x114)) return 0.f;
+    const BYTE* b = ll + 0x20 + 0x2C;
+    const int n = *(const int*)b;
+    if (n <= 0 || n > 2) return 0.f;   // (fits before the radii at +9Ch)
+    const BYTE* tab = *(BYTE**)VA(DARE_OCCLUDERS);
+    const int tabN = *(int*)VA(DARE_OCCLUDER_N);
+    if (!tab || tabN <= 0 || tabN > 4096 || !ReadableMem(tab, (size_t)tabN * 0x18)) return 0.f;
+    int total = 0;
+    for (int k = 0; k < n; k++) {
+        const BYTE* m = b + 4 + k * 0x30;
+        const float f = *(const float*)m;
+        const int cnt = *(const int*)(m + 4);
+        if (cnt <= 0 || cnt > 5 || !(f > 0.f && f <= 4.f)) continue;
+        int sum = 0;
+        for (int j = 0; j < cnt; j++) {
+            const int id = *(const int*)(m + 8 + j * 8);
+            const float w = *(const float*)(m + 12 + j * 8);
+            if (!id || !(w > 0.f && w <= 4.f)) continue;
+            for (int t = 0; t < tabN; t++)
+                if (*(const int*)(tab + t * 0x18) == id) { sum += (int)((float)*(const int*)(tab + t * 0x18 + 4) * w); break; }
+        }
+        if (sum < -10000) sum = -10000;
+        if (sum > 0) sum = 0;
+        total += (int)((float)sum * f);
+    }
+    if (total < -10000) total = -10000;
+    if (total > 0) total = 0;
+    return (float)total / 100.f;
+}
+
+// The voice's own volume in dB (its play parameters +4h, 16.16): Dare sets the sound's DirectSound
+// volume from it plus the distance attenuation (0x11051150). 0 when it cannot be read.
+static float VoiceVolDb(void* inst) {
+    if (!inst || ((DWORD)inst & 3) || !ReadableMem(inst, 4)) return 0.f;
+    BYTE* ll = *(BYTE**)inst;
+    if (!ll || ((DWORD)ll & 3) || !ReadableMem(ll, 0x114)) return 0.f;
+    const float v = (float)*(int*)(ll + 0x20 + 4) / 65536.f;
+    return v > -100.f && v < 30.f ? v : 0.f;
+}
+
+static DWORD SoundDareBank(void* obj) {   // USound + 2Ch: its Dare event id
+    if (!obj || !ReadableMem((BYTE*)obj + 0x2C, 4)) return 0;
+    return *(DWORD*)((BYTE*)obj + 0x2C) >> 16;
+}
+
+static void SetUnheard(void* obj, int on) {
+    int slot = -1;
+    for (int i = 0; i < UNHEARD_N; i++)
+        if (g_unheardObj[i] == obj) { slot = i; break; }
+    if (!on) { if (slot >= 0) g_unheardObj[slot] = 0; return; }
+    if (slot < 0) {
+        slot = 0;
+        for (int i = 1; i < UNHEARD_N; i++)
+            if (!g_unheardObj[i] || g_unheardAt[i] < g_unheardAt[slot]) slot = i;
+    }
+    g_unheardObj[slot] = obj;
+    g_unheardAt[slot] = GetTickCount();
+}
+
+static int WasUnheard(void* obj) {
+    for (int i = 0; i < UNHEARD_N; i++)
+        if (obj && g_unheardObj[i] == obj) return GetTickCount() - g_unheardAt[i] < UNHEARD_MS;
+    return 0;
+}
+
 // Voices whose subtitle is on screen. A voice released this soon after it started never
 // became audible (stolen, culled, stream failed), so its subtitle is taken down again.
 enum { LEAF_TRACK_N = 8, LEAF_EARLY_STOP_MS = 300 };
@@ -2343,6 +2619,12 @@ static void TrackLeafVoice(void* inst, DWORD serial) {
 }
 
 extern "C" void OnDareInstFree(void** pinst) {
+    if (g_lvCount && pinst && *pinst && g_dlgLockInit) {
+        EnterCriticalSection(&g_dlgLock);
+        for (int i = 0; i < DLG_LINE_VOICE_N; i++)
+            if (g_lv[i].obj && g_lv[i].inst == *pinst) g_lv[i].inst = 0;
+        LeaveCriticalSection(&g_dlgLock);
+    }
     if (!g_leafTrackUsed || !pinst) return;   // hot path: every voice in the game ends here
     void* inst = *pinst;
     if (!inst) return;
@@ -2362,8 +2644,27 @@ extern "C" void OnDareInstFree(void** pinst) {
     LeaveCriticalSection(&g_dlgLock);
 }
 
-extern "C" void OnDareLeafPlay(void* res, void* inst) {
+extern "C" void OnDareLeafPlay(void* res, void* inst, void* params) {
     if (!inst || inst == (void*)-1) return;   // picked but never played: no subtitle
+    if (g_lvCount && g_dlgLockInit && res && !((DWORD)res & 3)) {   // a waiting line's voice?
+        const DWORD hid = *(DWORD*)res, now = GetTickCount();
+        EnterCriticalSection(&g_dlgLock);
+        LineVoice* best = 0;   // the oldest waiting line of its bank
+        for (int i = 0; i < DLG_LINE_VOICE_N; i++) {
+            LineVoice* l = &g_lv[i];
+            if (!l->obj || l->inst || (int)(now - l->at) >= 1500) continue;
+            if (l->bank && (hid >> 16) != l->bank) continue;
+            if (!best || (int)(l->at - best->at) < 0) best = l;
+        }
+        if (best) best->inst = inst;
+        LeaveCriticalSection(&g_dlgLock);
+    }
+    const int heard = LeafHearing(params);
+    if (g_apDepth > 0 && GetCurrentThreadId() == g_apThread && g_apDepth <= AUDIO_FRAME_N) {
+        AudioFrame* f = &g_apFrame[g_apDepth - 1];
+        f->leaves++;
+        if (heard) f->heard = 1;
+    }
     if (!g_cfg.displayDialogs || !g_cfg.dialogShowBarks || !res || ((DWORD)res & 3)) return;
     // SND_fn_vPlaySnd has already read res+4 / res+0xC, so the header is live.
     DWORD hid = *(DWORD*)res;
@@ -2372,7 +2673,8 @@ extern "C" void OnDareLeafPlay(void* res, void* inst) {
     if (bank < 0xEE || bank > 0x130) return;   // NPC bark banks only (dialog has its own path)
     EnsureBarks();
     const BarkLine* b = FindLeafBark(hid);
-    if (!b || BarkShownRecently(b->play)) return;
+    if (!b) return;
+    if (!heard || BarkShownRecently(b->play)) return;
     wchar_t name[96] = {};
     ToWide(b->play, name, 96);
     DWORD before = g_dlgDirty;
@@ -2397,6 +2699,7 @@ static const wchar_t* __cdecl H_Localize(const wchar_t* section, const wchar_t* 
     // line — only Talk/Speech natives mean the line is actually playing.
     if (!g_inDlgNative || g_locLoading || !g_cfg.displayDialogs || !s || !s[0] || s[0] == L'<')
         return s;
+    if (g_dlgNativeUnheard) return s;   // this native's line was played out of hearing
     if (!key) return s;
     char keyA[40] = {}, secA[96] = {};
     WideCharToMultiByte(CP_ACP, 0, key, -1, keyA, 40, 0, 0);
@@ -2455,6 +2758,7 @@ static void __attribute__((thiscall)) H_ObjectConst(void* self, void* stack, voi
 static void __attribute__((thiscall)) H_Talk(void* self, void* stack, void* result) {
     if (g_cfg.displayDialogs && self && IsSafeUObject(self))
         RememberPattern(self);
+    if (!g_inDlgNative) g_dlgNativeUnheard = 0;
     g_inDlgNative++;
     o_Talk(self, stack, result);
     g_inDlgNative--;
@@ -2464,6 +2768,7 @@ static void __attribute__((thiscall)) H_Speech(void* self, void* stack, void* re
     if (g_cfg.displayDialogs && self && IsSafeUObject(self))
         RememberPattern(self);
     // Match Talk: Localize during Speech may drive COM_* / Communications overlays.
+    if (!g_inDlgNative) g_dlgNativeUnheard = 0;
     g_inDlgNative++;
     o_Speech(self, stack, result);
     g_inDlgNative--;
@@ -2482,15 +2787,122 @@ static void HookAudioFromActor(void* actor) {
     DWORD* vt = *(DWORD**)audio;
     if (!vt || ((DWORD)vt & 3) || !ObjPtrOk(vt) || !ObjPtrOk(vt + 32)) return;
     DWORD fn = vt[0x7C / 4];
-    if (!fn || fn == (DWORD)(void*)AudioPlay_Hook) return;
+    hooked = 1;
+    if (fn != VA(SITE_DARE_PLAYSOUND)) {   // another audio subsystem: subtitles queued before the play
+        RLog("subtitles: audio PlaySound not matching (hearing distance off)");
+        return;
+    }
     o_AudioPlay = fn;
+    g_audioWrapped = 1;
     DWORD hook = (DWORD)(void*)AudioPlay_Hook;
     WriteMem((DWORD)&vt[0x7C / 4], &hook, 4);
-    hooked = 1;
 }
 
 extern "C" void EnqueuePlayedSoundEx(void* actor, void* obj) {
     HookAudioFromActor(actor);
+    if (!g_audioWrapped) EnqueuePlayedSound(obj);   // else after the play: OnAudioPlayEnd
+}
+
+extern "C" void OnAudioPlayBegin(void* actor, void* obj) {
+    (void)actor;
+    if (!g_apDepth) g_apThread = GetCurrentThreadId();
+    else if (GetCurrentThreadId() != g_apThread) return;
+    if (g_apDepth < AUDIO_FRAME_N) {
+        AudioFrame* f = &g_apFrame[g_apDepth];
+        f->obj = obj; f->leaves = 0; f->heard = 0; f->rel = 0;
+        wchar_t nb[256] = {};
+        if (g_cfg.displayDialogs && obj && IsSafeUObject(obj) && ObjName(obj, nb, 256) && nb[0]) {
+            int rel = IsDialogSoundName(nb);
+            if (!rel && g_cfg.dialogShowBarks && !IsNpcBarkName(nb) && !IsSeqPlayName(nb) && !IsRandomPlayName(nb)) {
+                EnsureBarks();
+                rel = FindBarkName(nb) != 0;
+            }
+            f->rel = rel;   // (NPC barks: decided per leaf, OnDareLeafPlay)
+        }
+    }
+    g_apDepth++;
+}
+
+// A dialog sound whose every leaf is out of hearing: no subtitle, and a line already put up for
+// it (by its sound, or by its Talk / Speech native through Localize just before) is taken down.
+static void DialogNotHeard(void* obj) {
+    if (!g_cfg.displayDialogs || !obj || !IsSafeUObject(obj)) return;
+    wchar_t buf[256] = {};
+    if (!ObjName(obj, buf, 256) || !buf[0]) return;
+    // Echelon comms and interrogations always play in full (2D, or at Sam)
+    if (wcsstr(buf, L"COM_") || wcsstr(buf, L"INT_")) { EnqueuePlayedSound(obj); return; }
+    // only sounds that would get a subtitle (EnqueuePlayedSound); NPC barks: OnDareLeafPlay
+    if (!IsDialogSoundName(buf)) {
+        if (!g_cfg.dialogShowBarks || IsNpcBarkName(buf) || IsSeqPlayName(buf) || IsRandomPlayName(buf))
+            return;
+        EnsureBarks();
+        if (!FindBarkName(buf)) return;
+    }
+    const CueBind* cue = IsDialogSoundName(buf) ? FindCue(buf) : 0;
+    EnterCriticalSection(&g_dlgLock);
+    SetUnheard(obj, 1);
+    for (int i = 0; i < g_pendingDlgN; i++)
+        if (g_pendingDlg[i] == obj) { g_pendingDlg[i] = g_pendingDlg[--g_pendingDlgN]; i--; }
+    if (g_inDlgNative) g_dlgNativeUnheard = 1;
+    DWORD now = GetTickCount();
+    if (g_dlgHideAt > now) {
+        int same = g_dlgSoundObj == obj;
+        if (!same && !g_dlgSoundObj && g_dlgFromLocalize && g_dlgPri == PRI_CNV && now - g_dlgShownAt < 1500)
+            same = !cue || !cue->section[0] || !g_localizeSec[0] || !_stricmp(cue->section, g_localizeSec);
+        if (same) g_dlgHideAt = now;
+    }
+    LeaveCriticalSection(&g_dlgLock);
+}
+
+extern "C" void OnAudioPlayEnd(void* actor, void* obj) {
+    (void)actor;
+    if (g_apDepth <= 0 || GetCurrentThreadId() != g_apThread) { EnqueuePlayedSound(obj); return; }
+    g_apDepth--;
+    if (g_apDepth >= AUDIO_FRAME_N) { EnqueuePlayedSound(obj); return; }
+    AudioFrame f = g_apFrame[g_apDepth];
+    if (g_apDepth > 0 && g_apDepth <= AUDIO_FRAME_N) {
+        AudioFrame* up = &g_apFrame[g_apDepth - 1];
+        if (f.leaves) {
+            up->leaves += f.leaves;
+            if (f.heard) up->heard = 1;
+        }
+        if (up->obj == obj) return;   // the same sound replayed inside its own play: decided there
+    }
+    if (g_dlgLockInit && f.rel) {
+        EnterCriticalSection(&g_dlgLock);
+        AwaitDone(obj);
+        LeaveCriticalSection(&g_dlgLock);
+    }
+    if (f.leaves && !f.heard) { DialogNotHeard(obj); return; }
+    // a conversation line: up once its voice has started loud enough (DialogVoiceTick); one
+    // whose voice is not found goes up anyway
+    if (f.rel && g_dlgLockInit && obj && IsSafeUObject(obj)) {
+        wchar_t nb[256] = {};
+        if (ObjName(obj, nb, 256) && IsDialogSoundName(nb) && !wcsstr(nb, L"COM_") && !wcsstr(nb, L"INT_")) {
+            EnterCriticalSection(&g_dlgLock);
+            SetUnheard(obj, 0);
+            LineVoice* l = 0;
+            for (int i = 0; i < DLG_LINE_VOICE_N && !l; i++)
+                if (g_lv[i].obj == obj) l = &g_lv[i];   // replayed: wait anew
+            for (int i = 0; i < DLG_LINE_VOICE_N && !l; i++)
+                if (!g_lv[i].obj) l = &g_lv[i];
+            if (l) {
+                if (!l->obj) InterlockedIncrement(&g_lvCount);
+                l->bank = SoundDareBank(obj);
+                l->at = GetTickCount();
+                l->inst = 0;
+                l->obj = obj;
+            }
+            LeaveCriticalSection(&g_dlgLock);
+            if (!l) EnqueuePlayedSound(obj);   // (all slots busy: as before)
+            return;
+        }
+    }
+    if (f.leaves && g_dlgLockInit) {
+        EnterCriticalSection(&g_dlgLock);
+        SetUnheard(obj, 0);
+        LeaveCriticalSection(&g_dlgLock);
+    }
     EnqueuePlayedSound(obj);
 }
 
@@ -2499,6 +2911,12 @@ extern "C" void QueueDialogSound(void* obj) {
     wchar_t buf[256] = {};
     if (obj && IsSafeUObject(obj) && ObjName(obj, buf, 256) && buf[0])
         RememberCueCode(buf);
+    if (g_audioWrapped && g_dlgLockInit && obj && IsSafeUObject(obj)) {   // shown as it plays
+        EnterCriticalSection(&g_dlgLock);
+        AwaitPlay(obj);
+        LeaveCriticalSection(&g_dlgLock);
+        return;
+    }
     EnqueueSound(obj);
 }
 
@@ -2521,9 +2939,46 @@ extern "C" void EnqueuePlayedSound(void* obj) {
     else ShowIfDialogSound(obj);
 }
 
+// Each frame: the waiting line goes up once its voice has started loud enough (no voice found:
+// by its speaker's distance).
+static void DialogVoiceTick() {
+    if (!g_lvCount || !g_dlgLockInit) return;
+    void* show[DLG_LINE_VOICE_N];
+    int nShow = 0;
+    const DWORD now = GetTickCount();
+    EnterCriticalSection(&g_dlgLock);
+    for (int i = 0; i < DLG_LINE_VOICE_N; i++) {
+        LineVoice* l = &g_lv[i];
+        if (!l->obj || (!l->inst && (int)(now - l->at) < DLG_VOICE_WAIT_MS)) continue;
+        const float att = l->inst ? VoiceAttDb(l->inst) : 1.f;
+        const float vol = l->inst ? VoiceVolDb(l->inst) : 0.f;
+        const float occ = l->inst ? VoiceOcclDb(l->inst) : 0.f;
+        const int voiced = att <= 0.f;
+        const int heard = !voiced || vol + att + occ >= DLG_HEAR_DB;
+        if (heard) show[nShow++] = l->obj;
+        else SetUnheard(l->obj, 1);
+        l->obj = 0;
+        InterlockedDecrement(&g_lvCount);
+    }
+    LeaveCriticalSection(&g_dlgLock);
+    for (int i = 0; i < nShow; i++) EnqueueSound(show[i]);
+}
+
 static void DrainDialogSounds() {
     void* pending[32];
     int n = 0;
+    DialogVoiceTick();
+    if (g_dlgLockInit) {   // a conversation sound never seen playing: shown anyway
+        DWORD now = GetTickCount();
+        for (int i = 0; i < DLG_AWAIT_N; i++) {
+            if (!g_awaitObj[i] || (int)(now - g_awaitAt[i]) < DLG_AWAIT_MS) continue;
+            EnterCriticalSection(&g_dlgLock);
+            void* o = g_awaitObj[i];
+            g_awaitObj[i] = 0;
+            LeaveCriticalSection(&g_dlgLock);
+            if (o) EnqueueSound(o);
+        }
+    }
     if (!g_dlgLockInit || !g_pendingDlgN) return;   // usual frame: nothing queued, no lock
     EnterCriticalSection(&g_dlgLock);
     n = g_pendingDlgN;
@@ -2538,6 +2993,12 @@ static void DrainDialogSounds() {
 extern "C" void ShowIfDialogSound(void* obj) {
     if (!g_cfg.displayDialogs || !obj || ((DWORD)obj & 3)) return;
     if (!IsSafeUObject(obj)) return;
+    if (g_dlgLockInit) {
+        EnterCriticalSection(&g_dlgLock);
+        int unheard = WasUnheard(obj);
+        LeaveCriticalSection(&g_dlgLock);
+        if (unheard) return;
+    }
     wchar_t buf[256] = {};
     if (!ObjName(obj, buf, 256) || !buf[0]) return;
     RememberCueCode(buf);
@@ -3075,6 +3536,9 @@ static void Dialog_OnPresent(IDirect3DDevice9* d) {
     }
     DrainDialogSounds();
     if (g_cfg.dialogAlpha <= 0) return;
+    // The minimal HUD (MinimalHUD, or REALISTIC / I AM A SPLINTER CELL) has no in-game subtitles
+    // unless AllowInGameSubtitlesOnMinimalHud (video transcripts are drawn above, either way).
+    if (MhOn() && !g_cfg.dialogOnMinimalHud) return;
 
     DWORD now = GetTickCount();
     // Idle fast path (most frames): nothing on screen and no pause bookkeeping pending.
@@ -3184,8 +3648,9 @@ static bool ApplyDialogHooks() {
     }
     // One hook on SND_fn_vPlaySnd's type-1 case sees the leaf for direct, type-3 and type-4
     // (and nested) resources; the voice-release hook drops lines whose audio never played.
+    // (Also without barks: it tells whether a dialog line is within hearing.)
     const BYTE dleaf[8] = {0x8B, 0x44, 0x24, 0x10, 0x8B, 0x4C, 0x24, 0x0C};
-    if (g_cfg.dialogShowBarks && Check(SITE_DARE_PLAY_T1, dleaf, 8)) {
+    if (Check(SITE_DARE_PLAY_T1, dleaf, 8)) {
         g_dareLeafCont = VA(SITE_DARE_PLAY_T1 + 8);
         BYTE b[8] = {0xE9, 0, 0, 0, 0, 0x90, 0x90, 0x90};
         *(DWORD*)(b + 1) = (DWORD)(void*)DareLeaf_Hook - (VA(SITE_DARE_PLAY_T1) + 5);

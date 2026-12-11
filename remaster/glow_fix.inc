@@ -11,6 +11,8 @@
 //                 the target) gets an anti-aliased copy already reduced to the target size.
 //   RECONSTRUCT - a draw into a large target (> 512 px) sampling a CHAIN texture gets a cubic B-spline
 //                 upsampled copy at half the target resolution.
+//   THERMAL     - in the thermal vision sum, the stock 64 / 32 levels are replaced by levels rebuilt
+//                 from its Size/2 level at Size/4 and Size/8 (see GetThermalLevel).
 // The game's own glow shaders keep running on the replaced textures.
 // ------------------------------------------------------------------------------------------------
 #include <map>
@@ -88,8 +90,11 @@ enum { MAXPYR = 4, MAXPREF = 8, MAXUP = 16 };
 static Pyramid g_pyr[MAXPYR];
 static PrefOut g_pref[MAXPREF];
 static UpCache g_up[MAXUP];
+struct ThermalLevel { RTInfo* src; DWORD frame, ver; UINT tw, th; Level D, U; };   // GetThermalLevel
+static ThermalLevel g_thLv[2];
 
 static DWORD                  g_frameNo;
+static bool                   g_thermalSum;   // inside the thermal vision sum draw (pyramid.inc)
 static IDirect3DSurface9*     g_curRT;
 static UINT                   g_curRTw, g_curRTh;
 static IDirect3DBaseTexture9* g_curTex[8];
@@ -103,6 +108,7 @@ static void GlowFix_Release() {
     for (Pyramid& p : g_pyr) { for (Level& L : p.P) FreeLevel(L); p.src = 0; p.n = 0; }
     for (PrefOut& p : g_pref) { FreeLevel(p.L); p.src = 0; }
     for (UpCache& u : g_up) { FreeLevel(u.L); u.src = 0; }
+    for (ThermalLevel& t : g_thLv) { FreeLevel(t.D); FreeLevel(t.U); t.src = 0; }
 }
 
 static bool EnsureLevel(Level& L, UINT w, UINT h, D3DFORMAT fmt) {
@@ -199,6 +205,42 @@ static IDirect3DTexture9* GetUpsampled(IDirect3DDevice9* d, RTInfo* src, UINT tw
     return uc->L.tex;
 }
 
+// Thermal vision sums four levels: Size, Size/2 and the stock 64 / 32 ones. Above Size 256 the last
+// two keep the original game's wide reach around a much sharper image, so hot objects get a wide
+// heat halo. They are rebuilt from the Size/2 level at Size/4 and Size/8 (13-tap reductions, as a
+// stock chain would be at that size), then B-spline upsampled like every glow level: same shape and
+// smoothness, but the halo's reach now follows Size like the first two levels.
+// Alignment: the sum samples each level with an offset of its own (stock) texel size (vertex
+// constants c20..c23 set in 0x10C96C60: 1/N, 1 + 1/N; the shift measured in game is one texel). A
+// rebuilt level holds the Size/2 level's content, so its upsample is shifted by (one Size/2 texel -
+// one stock texel) to land where that level does.
+
+static IDirect3DTexture9* GetThermalLevel(IDirect3DDevice9* d, RTInfo* l1, RTInfo* stock, int i, UINT tw, UINT th,
+                                          bool& begun) {
+    ThermalLevel& t = g_thLv[i];
+    if (t.src == l1 && t.tw == tw && t.th == th && t.frame == g_frameNo && t.ver == l1->version && t.U.tex) return t.U.tex;
+    const ThermalLevel& t0 = g_thLv[0];             // Size/8 is reduced from Size/4 (stage 2, drawn first)
+    if (i == 1 && !(t0.src == l1 && t0.frame == g_frameNo && t0.ver == l1->version && t0.D.tex)) return 0;
+    if (!begun) { if (!BeginOwnPasses(d)) return 0; begun = true; }
+
+    IDirect3DTexture9* in = i ? g_thLv[0].D.tex : l1->tex;
+    UINT iw = i ? g_thLv[0].D.w : l1->w, ih = i ? g_thLv[0].D.h : l1->h;
+    UINT w = (iw + 1) / 2, h = (ih + 1) / 2;
+    D3DFORMAT uf = g_cfg.fp16 && !g_upFp16Failed ? D3DFMT_A16B16G16R16F : l1->fmt;
+    if (!EnsureLevel(t.D, w, h, l1->fmt)) { t.src = 0; return 0; }
+    if (!EnsureLevel(t.U, tw, th, uf)) {
+        if (uf != l1->fmt) g_upFp16Failed = true;
+        if (uf == l1->fmt || !EnsureLevel(t.U, tw, th, l1->fmt)) { t.src = 0; return 0; }
+    }
+    float c[4] = {1.0f / iw, 1.0f / ih, 1.0f / iw, 1.0f / ih};
+    Pass(t.D.surf, w, h, g_b.psDown, in, 0, c, 1);
+    float u[4] = {(float)w, (float)h, 1.0f / w, 1.0f / h};
+    Pass(t.U.surf, tw, th, g_b.psBicubic, t.D.tex, 0, u, 1,
+         1.0f / l1->w - 1.0f / stock->w, 1.0f / l1->h - 1.0f / stock->h);
+    t.src = l1; t.tw = tw; t.th = th; t.frame = g_frameNo; t.ver = l1->version;
+    return t.U.tex;
+}
+
 // Which texture stages does a pixel shader sample? (stale bindings on unused stages are ignored)
 static DWORD SamplerMask(const DWORD* f) {
     DWORD ver = f[0], major = (ver >> 8) & 0xFF, mask = 0;
@@ -254,7 +296,12 @@ static HRESULT GlowDraw(IDirect3DDevice9* d, UINT prims, F draw) {
         // big reductions: scene -> glow base, or glow level -> much smaller level (large Pyramid Size)
         bool bigStep = rt && (rt->role & (R_TOP | R_CHAIN)) && (t->role & R_CHAIN) &&
                        (t->w * 2 > rt->w * 5 || t->h * 2 > rt->h * 5);
-        if (g_cfg.fixDownsample && ((top && (t->role & R_SOURCE)) || bigStep)) {
+        RTInfo* l1 = g_thermalSum && (s == 2 || s == 3) ? RTByTex(g_curTex[1]) : 0;
+        if (l1 && large && g_cfg.smoothUpsample && (t->role & R_CHAIN) && (l1->role & R_CHAIN) && l1->w > 128 &&
+            (l1->w >> (s - 1)) > t->w) {
+            rep = GetThermalLevel(d, l1, t, s - 2, (g_curRTw + 1) / 2, (g_curRTh + 1) / 2, begun);
+            samp = rep != 0;
+        } else if (g_cfg.fixDownsample && ((top && (t->role & R_SOURCE)) || bigStep)) {
             rep = GetPrefiltered(d, t, g_curRTw, g_curRTh, begun);
         } else if (large && g_cfg.smoothUpsample && (t->role & R_CHAIN)) {
             UINT tw = (g_curRTw + 1) / 2, th = (g_curRTh + 1) / 2;
@@ -301,7 +348,12 @@ static HRESULT __stdcall H_DrawPrimitiveUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE
 }
 
 // ---------------------------------------------------------------------------- state tracking
+static void GlowRehook(IDirect3DDevice9* d);
+
 static HRESULT __stdcall H_Present(IDirect3DDevice9* d, const RECT* a, const RECT* b, HWND w, const RGNDATA* r) {
+    GlowRehook(d);
+    // the map is half loaded: nothing of the game's state is looked at (queued sounds, HUD, menus)
+    if (g_lpPumping) return o_Present(d, a, b, w, r);
     g_frameNo++;
     Dialog_OnPresent(d);
     Stats_OnPresent();
@@ -314,9 +366,13 @@ static HRESULT __stdcall H_Present(IDirect3DDevice9* d, const RECT* a, const REC
 static HRESULT __stdcall H_CreateTexture(IDirect3DDevice9* d, UINT w, UINT h, UINT l, DWORD u, D3DFORMAT f, D3DPOOL p, IDirect3DTexture9** t, HANDLE* s) {
     HRESULT hr = o_CreateTexture(d, w, h, l, u, f, p, t, s);
     DWORD caller = (DWORD)__builtin_return_address(0);
+    if (!g_internal) LoadingPump_Tick();   // textures made while the map loads (precache)
     if (SUCCEEDED(hr) && *t && (u & D3DUSAGE_RENDERTARGET) && !g_internal) {
         for (RTInfo& r : g_rts)
             if (VA(r.caller) == caller) {
+                // the 256x256 FP16 target, when another mod resized it (Enhanced SCCT's
+                // ShadowResolution: its SM3 soft shadow target, up to 2048), is not ours to filter
+                if (r.caller == 0x10C8B339 && (w != 256 || h != 256)) { r.tex = 0; r.surf = 0; continue; }
                 r.tex = *t; r.w = w; r.h = h; r.fmt = f; r.version = 0;
                 IDirect3DSurface9* sf = 0;
                 (*t)->GetSurfaceLevel(0, &sf);
@@ -369,20 +425,62 @@ static void HookVtbl(void** vt, int idx, void* fn, void** orig) {
     VirtualProtect(&vt[idx], 4, old, &old);
 }
 
+typedef HRESULT (__stdcall* EndStateBlock_t)(IDirect3DDevice9*, IDirect3DStateBlock9**);
+static EndStateBlock_t o_EndStateBlock;
+
+static HRESULT __stdcall H_EndStateBlock(IDirect3DDevice9* d, IDirect3DStateBlock9** sb) {
+    HRESULT hr = o_EndStateBlock(d, sb);
+    GlowRehook(d);
+    return hr;
+}
+
+// The device slots hooked here.
+struct DevHook { int idx; void* fn; void** orig; };
+static const DevHook kDevHooks[] = {
+    {17, (void*)H_Present, (void**)&o_Present},
+    {23, (void*)H_CreateTexture, (void**)&o_CreateTexture},
+    {34, (void*)H_StretchRect, (void**)&o_StretchRect},
+    {37, (void*)H_SetRenderTarget, (void**)&o_SetRenderTarget},
+    {65, (void*)H_SetTexture, (void**)&o_SetTexture},
+    {81, (void*)H_DrawPrimitive, (void**)&o_DrawPrimitive},
+    {82, (void*)H_DrawIndexedPrimitive, (void**)&o_DrawIndexedPrimitive},
+    {83, (void*)H_DrawPrimitiveUP, (void**)&o_DrawPrimitiveUP},
+    {106, (void*)H_CreatePS, (void**)&o_CreatePS},
+    {107, (void*)H_SetPS, (void**)&o_SetPS},
+    {61, (void*)H_EndStateBlock, (void**)&o_EndStateBlock},
+};
+
+// Without ReShade the hooks sit on Direct3D's own device vtable, and SetTexture and SetPixelShader
+// were found set back to d3d9.dll's own functions: the glow passes were then never seen and the
+// game's blocky glow came back. Recording a state block (BeginStateBlock / EndStateBlock) is the
+// likely cause: Direct3D swaps such Set* slots while it records and writes its own functions back
+// at the end. The hooks are put back right after every EndStateBlock, and at every present in case
+// something else did it. Only a slot holding a function of d3d9.dll (Direct3D's own, or ReShade's
+// d3d9.dll) is hooked again: that function never calls back into a hook, so chaining to it is safe.
+// A slot taken by another module's hook is left alone.
+static void GlowRehook(IDirect3DDevice9* d) {
+    static HMODULE d3d9;
+    if (!d3d9) d3d9 = GetModuleHandleA("d3d9.dll");
+    void** vt = d ? *(void***)d : 0;
+    if (!vt || !d3d9) return;
+    for (const DevHook& h : kDevHooks) {
+        void* now = vt[h.idx];
+        if (now == h.fn) continue;
+        HMODULE m = 0;
+        if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                (LPCSTR)now, &m) || m != d3d9)
+            continue;
+        HookVtbl(vt, h.idx, h.fn, h.orig);
+        static int logged;
+        if (!logged++) RLog("glow: device slot %d was set back to Direct3D's own function, hooked again", h.idx);
+    }
+}
+
 static HRESULT __stdcall H_CreateDevice(IDirect3D9* d3d, UINT a, D3DDEVTYPE t, HWND w, DWORD flags, D3DPRESENT_PARAMETERS* pp, IDirect3DDevice9** dev) {
     HRESULT hr = o_CreateDevice(d3d, a, t, w, flags, pp, dev);
     if (SUCCEEDED(hr) && *dev) {
         void** vt = *(void***)*dev;
-        HookVtbl(vt, 17, (void*)H_Present, (void**)&o_Present);
-        HookVtbl(vt, 23, (void*)H_CreateTexture, (void**)&o_CreateTexture);
-        HookVtbl(vt, 34, (void*)H_StretchRect, (void**)&o_StretchRect);
-        HookVtbl(vt, 37, (void*)H_SetRenderTarget, (void**)&o_SetRenderTarget);
-        HookVtbl(vt, 65, (void*)H_SetTexture, (void**)&o_SetTexture);
-        HookVtbl(vt, 81, (void*)H_DrawPrimitive, (void**)&o_DrawPrimitive);
-        HookVtbl(vt, 82, (void*)H_DrawIndexedPrimitive, (void**)&o_DrawIndexedPrimitive);
-        HookVtbl(vt, 83, (void*)H_DrawPrimitiveUP, (void**)&o_DrawPrimitiveUP);
-        HookVtbl(vt, 106, (void*)H_CreatePS, (void**)&o_CreatePS);
-        HookVtbl(vt, 107, (void*)H_SetPS, (void**)&o_SetPS);
+        for (const DevHook& h : kDevHooks) HookVtbl(vt, h.idx, h.fn, h.orig);
         g_frameNo = 0;
         g_commonFailed = false;
         DeviceReset_OnCreateDevice();
