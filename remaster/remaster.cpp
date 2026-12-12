@@ -363,6 +363,7 @@ static void GlowFix_Release();
 static void Dialog_OnPresent(IDirect3DDevice9* d);
 static void Stats_OnPresent();   // stats.inc
 static void Hardcore_OnPresent();   // hardcore.inc
+static void Loadout_OnPresent();    // loadout.inc
 static void Hardcore_OnLevelTick(void* level);   // hardcore.inc
 static void MinimalHud_Apply();     // minimal_hud.inc
 static void ApplyShoulderLight(void* level);   // shoulder_light.inc

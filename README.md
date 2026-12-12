@@ -93,7 +93,7 @@ https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
   - by setting focused reticle spread (weapon base accuracy) (`PistolAccuracyBase` / `RifleAccuracyBase` in `Remaster.ini`),
   - by adjusting reticle movement penalty multipliers (`PistolMoveSpeedPenaltyMult` / `RifleMoveSpeedPenaltyMult` in `Remaster.ini`),
   - by adjusting reticle settle time multipliers (`PistolReticleSettleMult` / `RifleReticleSettleMult` in `Remaster.ini`).
-- Custom loadouts in the mission briefing (`EnableCustomLoadouts` in `Remaster.ini`). With it picked, the equipped-gear list edits the kit in two tabs (the last row switches): WEAPONS (SC pistol ammo, launcher, foregrip, sniper and shotgun attachments with their ammo, wall mines) and GADGETS (sticky camera and shocker, airfoil rounds, gas, frag, flash and smoke grenades). Left click an item adds one, right click removes one. CUSTOM is always the last entry, after the loadouts another mod lists (Enhanced SCCT), and it is not offered on Enhanced SCCT's ELITE difficulty.
+- Custom loadouts in the mission briefing (`EnableCustomLoadouts` in `Remaster.ini`). With it picked, the equipped-gear list edits the kit in two tabs (the last row switches): WEAPONS (SC pistol ammo, launcher, foregrip, sniper and shotgun attachments with their ammo, wall mines, BRING SC-20K: YES by default; NO leaves the rifle and everything it needs behind) and GADGETS (sticky camera and shocker, airfoil rounds, gas, frag, flash and smoke grenades). Left click an item adds one, right click removes one. CUSTOM is always the last entry, after the loadouts another mod lists (Enhanced SCCT). It is not offered on Enhanced SCCT's ELITE difficulty: there the ELITE loadout itself becomes the "no items" kit (see below), with BRING SC-20K: YES by default.
   <p align="center">
     <img src="https://github.com/dwojtasik/SliderCompareHtml/blob/main/assets/SCCT-Repack/loadout.gif?raw=true" width="80%">
     <br>
@@ -114,6 +114,7 @@ https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
     - based on EXPERT
     - saving is disabled
     - custom loadout is changed to "no items"
+    - "no items" has a BRING SC-20K row (NO by default): with NO, Sam starts with the SC pistol only, and SC-20K ammo and launcher rounds stay on the ground
   - REALISTIC
     - based on HARDCORE
     - minimal HUD is enforced

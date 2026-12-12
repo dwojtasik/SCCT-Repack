@@ -11,7 +11,7 @@
 //     failed mission restarts the level instead of loading the checkpoint
 // Loading a save from the LOAD GAME menu and restarting the level still work; a loaded save
 // plays as a normal game (HARDCORE only starts from a new game or the next level).
-// The CUSTOM briefing loadout becomes NO ITEMS (loadout.inc): no ammo, no gadgets, no editor.
+// The CUSTOM briefing loadout becomes NO ITEMS (loadout.inc): no ammo, no gadgets, only BRING SC-20K.
 // REALISTIC also cuts the hacking minigame to 40% of its EXPERT time, limits the SC pistol's OCP
 // to 10 shots per mission, and counts every body found and every guard that starts a fight with
 // Sam as TIMES IDENTIFIED AS INTRUDER.

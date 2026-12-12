@@ -358,6 +358,7 @@ static HRESULT __stdcall H_Present(IDirect3DDevice9* d, const RECT* a, const REC
     Dialog_OnPresent(d);
     Stats_OnPresent();
     Hardcore_OnPresent();
+    Loadout_OnPresent();
     MinimalHud_Apply();
     FirstPerson_OnPresent();
     return o_Present(d, a, b, w, r);

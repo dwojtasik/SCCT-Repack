@@ -2113,6 +2113,7 @@ extern "C" void OnGameLoad() {
 }
 
 static void SetLoading(int on) {
+    if (on) Loadout_OnLoading();
     g_loadStarted = on ? 1 : 0;
     OnGameLoad();
     g_pauseTrustShown = 0;
