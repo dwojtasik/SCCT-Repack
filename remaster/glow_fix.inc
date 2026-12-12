@@ -23,6 +23,7 @@ typedef HRESULT (__stdcall* Present_t)(IDirect3DDevice9*, const RECT*, const REC
 typedef HRESULT (__stdcall* CreateTexture_t)(IDirect3DDevice9*, UINT, UINT, UINT, DWORD, D3DFORMAT, D3DPOOL, IDirect3DTexture9**, HANDLE*);
 typedef HRESULT (__stdcall* StretchRect_t)(IDirect3DDevice9*, IDirect3DSurface9*, const RECT*, IDirect3DSurface9*, const RECT*, D3DTEXTUREFILTERTYPE);
 typedef HRESULT (__stdcall* SetRenderTarget_t)(IDirect3DDevice9*, DWORD, IDirect3DSurface9*);
+typedef HRESULT (__stdcall* SetDepthStencil_t)(IDirect3DDevice9*, IDirect3DSurface9*);
 typedef HRESULT (__stdcall* SetTexture_t)(IDirect3DDevice9*, DWORD, IDirect3DBaseTexture9*);
 typedef HRESULT (__stdcall* DrawPrimitive_t)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UINT, UINT);
 typedef HRESULT (__stdcall* DrawIndexedPrimitive_t)(IDirect3DDevice9*, D3DPRIMITIVETYPE, INT, UINT, UINT, UINT, UINT);
@@ -36,6 +37,7 @@ static Present_t              o_Present;
 static CreateTexture_t        o_CreateTexture;
 static StretchRect_t          o_StretchRect;
 static SetRenderTarget_t      o_SetRenderTarget;
+static SetDepthStencil_t      o_SetDepthStencilSurface;
 static SetTexture_t           o_SetTexture;
 static DrawPrimitive_t        o_DrawPrimitive;
 static DrawIndexedPrimitive_t o_DrawIndexedPrimitive;
@@ -94,6 +96,7 @@ struct ThermalLevel { RTInfo* src; DWORD frame, ver; UINT tw, th; Level D, U; };
 static ThermalLevel g_thLv[2];
 
 static DWORD                  g_frameNo;
+static IDirect3DSurface9*     g_curDS;   // depth-stencil the game bound (dof.inc may bind its own)
 static bool                   g_thermalSum;   // inside the thermal vision sum draw (pyramid.inc)
 static IDirect3DSurface9*     g_curRT;
 static UINT                   g_curRTw, g_curRTh;
@@ -352,6 +355,7 @@ static void GlowRehook(IDirect3DDevice9* d);
 
 static HRESULT __stdcall H_Present(IDirect3DDevice9* d, const RECT* a, const RECT* b, HWND w, const RGNDATA* r) {
     GlowRehook(d);
+    Dof_OnPresent(d);
     // the map is half loaded: nothing of the game's state is looked at (queued sounds, HUD, menus)
     if (g_lpPumping) return o_Present(d, a, b, w, r);
     g_frameNo++;
@@ -361,7 +365,9 @@ static HRESULT __stdcall H_Present(IDirect3DDevice9* d, const RECT* a, const REC
     Loadout_OnPresent();
     MinimalHud_Apply();
     FirstPerson_OnPresent();
-    return o_Present(d, a, b, w, r);
+    const HRESULT hr = o_Present(d, a, b, w, r);
+    Dof_AfterPresent(d);
+    return hr;
 }
 
 static HRESULT __stdcall H_CreateTexture(IDirect3DDevice9* d, UINT w, UINT h, UINT l, DWORD u, D3DFORMAT f, D3DPOOL p, IDirect3DTexture9** t, HANDLE* s) {
@@ -387,6 +393,8 @@ static HRESULT __stdcall H_CreateTexture(IDirect3DDevice9* d, UINT w, UINT h, UI
 static HRESULT __stdcall H_StretchRect(IDirect3DDevice9* d, IDirect3DSurface9* s, const RECT* sr, IDirect3DSurface9* ds, const RECT* dr, D3DTEXTUREFILTERTYPE f) {
     if (!g_internal) {
         RTInfo* r = RTBySurf(ds); if (r) r->version++;
+        s = Dof_MapCopy(s);
+        ds = Dof_MapCopy(ds);
     }
     return o_StretchRect(d, s, sr, ds, dr, f);
 }
@@ -396,8 +404,17 @@ static HRESULT __stdcall H_SetRenderTarget(IDirect3DDevice9* d, DWORD i, IDirect
         g_curRT = s; g_curRTw = g_curRTh = 0;
         if (s) { D3DSURFACE_DESC dd; s->GetDesc(&dd); g_curRTw = dd.Width; g_curRTh = dd.Height; }
         if (s) FirstPerson_OnRenderTarget(d, g_curRTw, g_curRTh);
+        s = Dof_MapRT(d, s);
     }
     return o_SetRenderTarget(d, i, s);
+}
+
+static HRESULT __stdcall H_SetDepthStencilSurface(IDirect3DDevice9* d, IDirect3DSurface9* s) {
+    if (!g_internal) {
+        g_curDS = s;
+        s = Dof_MapDS(d, s);
+    }
+    return o_SetDepthStencilSurface(d, s);
 }
 
 static HRESULT __stdcall H_SetTexture(IDirect3DDevice9* d, DWORD st, IDirect3DBaseTexture9* t) {
@@ -442,6 +459,7 @@ static const DevHook kDevHooks[] = {
     {23, (void*)H_CreateTexture, (void**)&o_CreateTexture},
     {34, (void*)H_StretchRect, (void**)&o_StretchRect},
     {37, (void*)H_SetRenderTarget, (void**)&o_SetRenderTarget},
+    {39, (void*)H_SetDepthStencilSurface, (void**)&o_SetDepthStencilSurface},
     {65, (void*)H_SetTexture, (void**)&o_SetTexture},
     {81, (void*)H_DrawPrimitive, (void**)&o_DrawPrimitive},
     {82, (void*)H_DrawIndexedPrimitive, (void**)&o_DrawIndexedPrimitive},
@@ -485,6 +503,7 @@ static HRESULT __stdcall H_CreateDevice(IDirect3D9* d3d, UINT a, D3DDEVTYPE t, H
         g_frameNo = 0;
         g_commonFailed = false;
         DeviceReset_OnCreateDevice();
+        Dof_OnCreateDevice(*dev);
     }
     return hr;
 }

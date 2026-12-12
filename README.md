@@ -87,6 +87,7 @@ With use of SCCT-Repack I was able to prepare some quality improvements for Spli
   - In-game subtitles are hidden while the minimal HUD is on (`MinimalHUD`, REALISTIC, I AM A SPLINTER CELL); set `AllowInGameSubtitlesOnMinimalHud=1` in `Remaster.ini` to show them. Video subtitles are not affected.
 
 https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
+- Depth of field while aiming (`ApplyDoFToAiming` in `Remaster.ini`) and in the camera views - EEV, sticky cameras and the optic cable (`ApplyDoFToCameras`). Uses linearized depth to blur out-of-focus objects and supports autofocus feature - configurable in `Remaster.ini`.
 - Option to disable cargo ship camera sway (to do that set `DisableCargoShipSway=1` in `Remaster.ini`).
 - Option to disable the fish-eye warp effect (to do that set `DisableFishEyeVision=1` in `Remaster.ini`).
 - Option to modify pistol / rifle accuracy:

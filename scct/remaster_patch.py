@@ -18,6 +18,9 @@ read from ``Remaster.ini``:
     [Localization] OverrideTextLanguage / OverrideAudioLanguage (empty = Settings.ini)
     [Pyramid]   Size of the coarse glow pyramid (bloom and vision modes), ReduceThermalBlooming
     [Bloom]     glow fixes for every post-process path, modern HDR bloom
+    [Effects]   DepthOfFieldStrength, DepthOfFieldFocusTime / FocusStartDepth / FocusEndDepth,
+                ApplyDoFToAiming / ApplyDoFToCameras
+                (depth of field while aiming and in the camera views)
     [Camera]    DisableCargoShipSway / DisableFishEyeVision
     [Weapons]   Pistol/RifleAccuracyBase, Pistol/RifleMoveSpeedPenaltyMult,
                 Pistol/RifleReticleSettleMult
@@ -171,6 +174,29 @@ DialogSpeakerColors=FFFF00,00FFFF,FF7F00,7FFF00,FF77FF,7F7FFF,FF4444,44FFAA,AACC
 DialogSpeakerUseDifferentColors=1
 ; 1 = whole text line has matching color with speaker color
 DialogMatchEntireLineColorWithSpeaker=0
+
+
+[Effects]
+; ----------------------------------------------------------------------------------------------------
+; Depth of Field
+; ----------------------------------------------------------------------------------------------------
+; Blur strength: 1 = default, 2 = twice as wide, 0.5 = half
+DepthOfFieldStrength=1.0
+; Milliseconds for the focus to move to a new distance (0 = instant focus)
+DepthOfFieldFocusTime=350
+; Focus time follows linearized depth values between <0,1>
+; Focus time starts at "StartDepth" with value of 0 ms
+; Focus time ends at "EndDepth" with value set in DepthOfFieldFocusTime
+; In-between the value goes linearly between 0ms and DepthOfFieldFocusTime
+DepthOfFieldFocusStartDepth=0.0
+DepthOfFieldFocusEndDepth=0.25
+; 1 = applies DoF to aiming
+; 0 = off
+ApplyDoFToAiming=1
+; 1 = applies DoF to camera views: EEV, sticky cameras and the optic cable
+; 0 = off
+ApplyDoFToCameras=1
+; ----------------------------------------------------------------------------------------------------
 
 
 [Camera]
@@ -507,6 +533,30 @@ Statistics.pol=STATYSTYKI
 Statistics.prt=ESTATÍSTICAS
 Statistics.rus=СТАТИСТИКА
 Statistics.svk=ŠTATISTIKY
+"""
+
+EFFECTS_BLOCK = """
+[Effects]
+; ----------------------------------------------------------------------------------------------------
+; Depth of Field
+; ----------------------------------------------------------------------------------------------------
+; Blur strength: 1 = default, 2 = twice as wide, 0.5 = half
+DepthOfFieldStrength=1.0
+; Milliseconds for the focus to move to a new distance (0 = instant focus)
+DepthOfFieldFocusTime=350
+; Focus time follows linearized depth values between <0,1>
+; Focus time starts at "StartDepth" with value of 0 ms
+; Focus time ends at "EndDepth" with value set in DepthOfFieldFocusTime
+; In-between the value goes linearly between 0ms and DepthOfFieldFocusTime
+DepthOfFieldFocusStartDepth=0.0
+DepthOfFieldFocusEndDepth=0.25
+; 1 = applies DoF to aiming
+; 0 = off
+ApplyDoFToAiming=1
+; 1 = applies DoF to camera views: EEV, sticky cameras and the optic cable
+; 0 = off
+ApplyDoFToCameras=1
+; ----------------------------------------------------------------------------------------------------
 """
 
 CAMERA_PHYSICS_BLOCK = """
@@ -1615,7 +1665,8 @@ def _move_to_fixes_section(text: str) -> str:
 
 
 def _append_missing_ini_sections(text: str) -> str | None:
-    """Add missing [Localization] (top, below [Mods]) / [Camera] / [Fixes] / [UI] / [LocalizationKeys]. None if present."""
+    """Add missing [Localization] (top, below [Mods]) / [Effects] (above [Camera]) / [Camera] / [Fixes] / [UI] /
+    [LocalizationKeys]. None if present."""
     lower = text.lower()
     extra = ""
     if "[camera]" not in lower or "[fixes]" not in lower:
@@ -1640,6 +1691,14 @@ def _append_missing_ini_sections(text: str) -> str | None:
         changed = True
     if extra:
         out = out.rstrip() + "\n" + extra
+        changed = True
+    if "[effects]" not in lower:   # above [Camera]
+        block = EFFECTS_BLOCK.strip("\n")
+        m = re.search(r"(?im)^\[Camera\]", out)
+        if m:
+            out = out[: m.start()] + block + "\n\n\n" + out[m.start():]
+        else:
+            out = out.rstrip() + "\n\n\n" + block + "\n"
         changed = True
     if not changed:
         return None

@@ -45,6 +45,13 @@ struct Config {
     int   reduceThermalBloom;   // [Pyramid] ReduceThermalBlooming: thermal coarse glow levels follow Size
     int   disableCargoSway; // 1 = clear ALevelInfo::bCameraRocking (cargo ship)
     int   disableFishEye;   // 1 = no fisheye warp on NV / thermal / optic / cam goggles
+    int   aimingDof;           // [Effects] ApplyDoFToAiming: depth of field while aiming
+    float aimingDofStrength;   // ... DepthOfFieldStrength: blur radius x this
+    float aimingDofFocusMs;    // ... DepthOfFieldFocusTime: ms for the focus to move (0 = instant)
+    float dofFocusStart;       // ... DepthOfFieldFocusStartDepth / EndDepth: depth steps (linearized, 0..1)
+    float dofFocusEnd;         //     the focus time grows from (0 ms) / reaches DepthOfFieldFocusTime at
+    int   dofCameras;          // ... ApplyDoFToCameras: in the EEV, sticky camera and optic cable views
+    int   dofOn;               // either of the two (dof.inc's hooks are installed)
     float pistolReticleSettleMult;  // 0 = always focused, 1 = original
     float rifleReticleSettleMult;   // 0 = always focused, 1 = original
     float pistolMovePenaltyMult;    // reticle spread while moving: 0 = none, 1 = original
@@ -229,6 +236,20 @@ static void LoadConfig(const char* dir) {
     g_cfg.fp16           = IniI("Bloom", "UseFP16", 1, ini);
     g_cfg.pyramidSize       = IniI("Pyramid", "Size", 512, ini);
     g_cfg.reduceThermalBloom = IniI("Pyramid", "ReduceThermalBlooming", 1, ini) ? 1 : 0;
+    g_cfg.aimingDof         = IniI("Effects", "ApplyDoFToAiming", 1, ini) ? 1 : 0;
+    g_cfg.aimingDofStrength = IniF("Effects", "DepthOfFieldStrength", 1.0f, ini);
+    if (!(g_cfg.aimingDofStrength >= 0.0f)) g_cfg.aimingDofStrength = 0.0f;
+    if (g_cfg.aimingDofStrength > 4.0f) g_cfg.aimingDofStrength = 4.0f;
+    g_cfg.aimingDofFocusMs  = IniF("Effects", "DepthOfFieldFocusTime", 350.0f, ini);
+    if (!(g_cfg.aimingDofFocusMs >= 0.0f)) g_cfg.aimingDofFocusMs = 0.0f;
+    g_cfg.dofFocusStart     = IniF("Effects", "DepthOfFieldFocusStartDepth", 0.0f, ini);
+    g_cfg.dofFocusEnd       = IniF("Effects", "DepthOfFieldFocusEndDepth", 0.25f, ini);
+    if (!(g_cfg.dofFocusStart >= 0.0f)) g_cfg.dofFocusStart = 0.0f;
+    if (!(g_cfg.dofFocusEnd >= 0.0f)) g_cfg.dofFocusEnd = 0.0f;
+    if (g_cfg.dofFocusStart > 1.0f) g_cfg.dofFocusStart = 1.0f;
+    if (g_cfg.dofFocusEnd > 1.0f) g_cfg.dofFocusEnd = 1.0f;
+    g_cfg.dofCameras        = IniI("Effects", "ApplyDoFToCameras", 1, ini) ? 1 : 0;
+    g_cfg.dofOn = (g_cfg.aimingDof || g_cfg.dofCameras) && g_cfg.aimingDofStrength > 0.0f;
     g_cfg.disableCargoSway  = IniI("Camera", "DisableCargoShipSway", 0, ini);
     g_cfg.disableFishEye    = IniI("Camera", "DisableFishEyeVision", 0, ini);
     g_cfg.pistolReticleSettleMult = IniF("Weapons", "PistolReticleSettleMult", 0.75f, ini);
@@ -374,6 +395,14 @@ static void FirstPerson_OnPresent();                          // first_person.in
 static void FirstPerson_InstallSaveHook();                    // first_person.inc
 static void FirstPerson_InstallCamHooks();                    // first_person.inc
 static void Shoulder_OnDraw(IDirect3DDevice9* d);   // shoulder_light.inc
+static IDirect3DSurface9* Dof_MapRT(IDirect3DDevice9* d, IDirect3DSurface9* s);   // dof.inc
+static IDirect3DSurface9* Dof_MapDS(IDirect3DDevice9* d, IDirect3DSurface9* s);
+static IDirect3DSurface9* Dof_MapCopy(IDirect3DSurface9* s);
+static void Dof_OnPresent(IDirect3DDevice9* d);
+static void Dof_OnCreateDevice(IDirect3DDevice9* d);
+static void Dof_OnView(void* ctrl);
+static void Dof_AfterPresent(IDirect3DDevice9* d);
+static void Dof_Release(bool keepShaders);
 static int  g_hcActive;   // hardcore.inc: the game in progress was started on HARDCORE (or REALISTIC)
 static int  g_hcRealistic;   // hardcore.inc: ... on REALISTIC (HARDCORE + minimal HUD)
 static int  g_hcSplinter;    // hardcore.inc: ... on I AM A SPLINTER CELL (REALISTIC in first person)
@@ -427,7 +456,7 @@ static bool Common_Ensure(IDirect3DDevice9* dev) {
 struct Vtx { float x, y, z, w, u, v; };
 
 // du / dv: shift of the source coordinates (glow_fix.inc: thermal levels aligned to the game's offsets).
-static void Pass(IDirect3DSurface9* rt, UINT w, UINT h, IDirect3DPixelShader9* ps,
+static HRESULT Pass(IDirect3DSurface9* rt, UINT w, UINT h, IDirect3DPixelShader9* ps,
                  IDirect3DTexture9* t0, IDirect3DTexture9* t1, const float* c, UINT nc,
                  float du = 0.0f, float dv = 0.0f) {
     IDirect3DDevice9* d = g_b.dev;
@@ -444,7 +473,7 @@ static void Pass(IDirect3DSurface9* rt, UINT w, UINT h, IDirect3DPixelShader9* p
         { 1 - hx,  1 + hy, 0, 1, 1 + du, dv},
         {-1 - hx, -1 + hy, 0, 1, du,     1 + dv},
         { 1 - hx, -1 + hy, 0, 1, 1 + du, 1 + dv}};
-    d->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(Vtx));
+    return d->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(Vtx));
 }
 
 static void SetCommonState(IDirect3DDevice9* d) {
@@ -629,6 +658,7 @@ static void PatchCall6(DWORD va, void* target);
 #include "minimal_hud.inc"
 #include "overlay_text.inc"
 #include "dialog.inc"
+#include "dof.inc"
 #include "lang_fallback.inc"
 #include "fonts.inc"
 #include "bink.inc"
@@ -700,6 +730,7 @@ extern "C" HRESULT __stdcall FinalDraw_C(IDirect3DDevice9* dev, D3DPRIMITIVETYPE
 extern "C" void __stdcall OnRelease_C(BYTE*) {
     Dialog_OnRelease();
     Bloom_Release(g_srInReset != 0);
+    Dof_Release(g_srInReset != 0);
     Shoulder_OnDeviceRelease();
     LoadingPump_Release();
     g_builtThisFrame = false;
@@ -899,6 +930,7 @@ static bool InstallGameHooks() {
     ApplyMagmaKeyHook();
     ApplyDialogHooks();
     ApplyBink4K();
+    ApplyDofHooks();
     if (g_cfg.enhanced && !GetModuleHandleA("EnhancedSCCT.asi"))
         RLog("Enhanced SCCT: EnhancedSCCT.asi not loaded (its fixes are not in place)");
     if (g_cfg.overrideBloom)

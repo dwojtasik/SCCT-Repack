@@ -3752,6 +3752,7 @@ static void __attribute__((thiscall)) H_FpCalcView(void* ctrl, void** viewActor,
     int site = 0;
     while (site < 5 && VA(FP_CALCVIEW_SITES[site]) != ret) site++;
     FpCalcView(site, ctrl, viewActor, loc, rot);
+    if (site == 0) Dof_OnView(ctrl);   // aiming: the scene drawn for its depth of field
     if (site == 0 && loc) {
         memcpy(g_viewLoc, loc, sizeof(g_viewLoc));
         g_viewLocAt = GetTickCount() | 1;
