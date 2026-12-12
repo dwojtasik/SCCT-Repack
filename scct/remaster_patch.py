@@ -115,6 +115,12 @@ DialogShowVideos=1
 ; 1 = shows NPC bark / callout subtitles from P_Barks.<lang>
 ; Requires UTF-8 P_Barks.<lang> in System\\Localization\\Barks\\.
 DialogShowBarks=1
+; 1 = in-game subtitles only for lines spoken in a native language (conversations and NPC
+;     barks), with USE NATIVE LANGUAGES on in the game's options. DialogShowEchelonComms,
+;     DialogShowInterrogations and DialogShowBarks are then ignored; video subtitles still
+;     follow DialogShowVideos.
+; 0 = in-game subtitles as set above
+DisplayOnlyNativeDialogs=0
 ; 1 = in-game subtitles also while the minimal HUD is on (MinimalHUD, REALISTIC, I AM A SPLINTER CELL)
 ; 0 = no in-game subtitles with the minimal HUD (video subtitles are always shown)
 AllowInGameSubtitlesOnMinimalHud=0
@@ -646,6 +652,12 @@ DialogShowVideos=1
 ; 1 = shows NPC bark / callout subtitles from P_Barks.<lang>
 ; Requires UTF-8 P_Barks.<lang> in System\\Localization\\Barks\\.
 DialogShowBarks=1
+; 1 = in-game subtitles only for lines spoken in a native language (conversations and NPC
+;     barks), with USE NATIVE LANGUAGES on in the game's options. DialogShowEchelonComms,
+;     DialogShowInterrogations and DialogShowBarks are then ignored; video subtitles still
+;     follow DialogShowVideos.
+; 0 = in-game subtitles as set above
+DisplayOnlyNativeDialogs=0
 ; 1 = in-game subtitles also while the minimal HUD is on (MinimalHUD, REALISTIC, I AM A SPLINTER CELL)
 ; 0 = no in-game subtitles with the minimal HUD (video subtitles are always shown)
 AllowInGameSubtitlesOnMinimalHud=0
@@ -875,6 +887,21 @@ def _migrate_ini_keys(text: str) -> str:
             nl = text.find("\n", i)
             text = text + "\n" + insert if nl < 0 else text[: nl + 1] + insert + text[nl + 1 :]
         elif "[UI]" in text or "[ui]" in text:
+            text = text.rstrip() + "\n" + insert
+    if "DisplayOnlyNativeDialogs=" not in text:
+        insert = (
+            "; 1 = in-game subtitles only for lines spoken in a native language (conversations and NPC\n"
+            ";     barks), with USE NATIVE LANGUAGES on in the game's options. DialogShowEchelonComms,\n"
+            ";     DialogShowInterrogations and DialogShowBarks are then ignored; video subtitles still\n"
+            ";     follow DialogShowVideos.\n"
+            "; 0 = in-game subtitles as set above\n"
+            "DisplayOnlyNativeDialogs=0\n"
+        )
+        i = text.find("DialogShowBarks=")
+        if i >= 0:
+            nl = text.find("\n", i)
+            text = text + "\n" + insert if nl < 0 else text[: nl + 1] + insert + text[nl + 1 :]
+        elif "[Localization]" in text or "[localization]" in text or "[UI]" in text or "[ui]" in text:
             text = text.rstrip() + "\n" + insert
     if "OverrideTextLanguage=" not in text:
         block = LOCALIZATION_BLOCK.strip("\n")

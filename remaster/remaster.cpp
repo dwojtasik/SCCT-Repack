@@ -82,6 +82,7 @@ struct Config {
     int   dialogShowInterrogations;  // 1 = overlay P_*_Int / Interro lines
     int   dialogShowVideos;          // 1 = overlay JSON transcript during Bink videos
     int   dialogShowBarks;           // 1 = overlay P_Barks Play_* NPC / leftover cues
+    int   dialogOnlyNative;          // DisplayOnlyNativeDialogs: in-game only the lines spoken in a native language
     int   dialogOnMinimalHud;        // AllowInGameSubtitlesOnMinimalHud: 1 = in-game subtitles also with the minimal HUD
     int   dialogBgAlpha;             // 0 = none, 1-255 = background alpha
     DWORD dialogBgColor;
@@ -210,7 +211,7 @@ static void LoadConfig(const char* dir) {
     snprintf(ini, sizeof ini, "%sRemaster.ini", dir);
     snprintf(g_logPath, sizeof g_logPath, "%sRemaster.log", dir);
     DeleteFileA(g_logPath);
-    RLog("Remaster %s log", "2.0.0");
+    RLog("Remaster %s log", "2.0.1");
     g_cfg.enabled        = IniI("Bloom", "Enabled", 1, ini);
     g_cfg.fixDownsample  = IniI("Bloom", "FixDownsample", 1, ini);
     g_cfg.smoothUpsample = IniI("Bloom", "SmoothUpsample", 1, ini);
@@ -937,7 +938,7 @@ static bool InstallGameHooks() {
 // Exports
 // ------------------------------------------------------------------------------------------------
 // Identifies the DLL (remaster_patch_exe checks for it before replacing / removing AVIFIL32.dll).
-extern "C" int Remaster_Version() { return 20000; }   // 2.0.0
+extern "C" int Remaster_Version() { return 20001; }   // 2.0.1
 
 // The Windows AVIFIL32.dll imports msvfw32.dll and msacm32.dll; mods such as Ultimate ASI Loader
 // (widescreen fix) are installed under those names next to the EXE. Import them too, so they are
