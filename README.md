@@ -83,6 +83,7 @@ With use of SCCT-Repack I was able to prepare some quality improvements for Spli
     - Requires additional files download described in [installation details](#installation-of-remastered-version).
   - NPC barks / callouts subtitles: `DialogShowBarks=1` in `Remaster.ini`.
     - Requires additional files download described in [installation details](#installation-of-remastered-version).
+  - Subtitles only for conversations spoken in a native language (the game's USE NATIVE LANGUAGES option): `DisplayOnlyNativeDialogs=1` in `Remaster.ini`. NPC barks in a native language are shown too; Echelon comms, interrogations and English barks are not. Video subtitles still follow `DialogShowVideos`.
   - In-game subtitles are hidden while the minimal HUD is on (`MinimalHUD`, REALISTIC, I AM A SPLINTER CELL); set `AllowInGameSubtitlesOnMinimalHud=1` in `Remaster.ini` to show them. Video subtitles are not affected.
 
 https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9

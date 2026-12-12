@@ -423,6 +423,9 @@ static void LoadDialogConfig(const char* ini) {
     g_cfg.dialogShowInterrogations = IniILoc("DialogShowInterrogations", 1, ini) ? 1 : 0;
     g_cfg.dialogShowVideos = IniILoc("DialogShowVideos", 1, ini) ? 1 : 0;
     g_cfg.dialogShowBarks = IniILoc("DialogShowBarks", 1, ini) ? 1 : 0;
+    g_cfg.dialogOnlyNative = IniILoc("DisplayOnlyNativeDialogs", 0, ini) ? 1 : 0;
+    if (g_cfg.dialogOnlyNative)
+        g_cfg.dialogShowEchelonComms = g_cfg.dialogShowInterrogations = g_cfg.dialogShowBarks = 0;
     g_cfg.dialogOnMinimalHud = IniILoc("AllowInGameSubtitlesOnMinimalHud", 0, ini) ? 1 : 0;
     g_cfg.dialogPadPct     = IniFLoc("DialogBottomPaddingPercent", 5.0f, ini);
     g_cfg.dialogMaxWidthPct = IniILoc("DialogMaxWidthSizePercent", 50, ini);
@@ -1025,6 +1028,7 @@ static const char* kLocStem[] = {
 #include "dialog_sections.inc"
 #include "dialog_speakers.inc"
 #include "dialog_cues.inc"
+#include "dialog_native.inc"
 
 static int LocSectionIndex(const char* section) {
     if (!section || !section[0]) return -1;
@@ -1176,7 +1180,7 @@ static int  g_dlgPri;
 // Overlay priority. Idle reads as PRI_WT, so walkie-talkie chatter (quiet radio) only shows
 // when nothing else is on screen and never replaces another line.
 enum { PRI_WT = 0, PRI_BARK = 1, PRI_COM = 2, PRI_PROP = 3, PRI_CNV = 4, PRI_INT = 5 };
-enum { BARK_LEAF_WT = 1 };   // ShowDialogLine barkFlags
+enum { BARK_LEAF_WT = 1, BARK_LEAF_NATIVE = 2 };   // ShowDialogLine barkFlags
 
 // A bark may cut an NPC conversation line: in game the conversation is stopped by the
 // alert (guard sees Fisher, hears a noise). Echelon comms, interrogations and props always
@@ -2151,6 +2155,51 @@ static int CueLineOwned(const char* section, int line1, const wchar_t* soundName
     return 0;
 }
 
+// DisplayOnlyNativeDialogs: a conversation sound spoken in a native language (USE NATIVE
+// LANGUAGES in the game's options: the org voices are loaded).
+static void LoadedAudioLanguage(char* out, int n);
+static int NativeDialogSound(const wchar_t* name) {
+    char lang[16] = {};
+    LoadedAudioLanguage(lang, sizeof lang);
+    if (_strnicmp(lang, "org", 3) || !name) return 0;
+    const wchar_t* leaf = NameLeaf(name);
+    const wchar_t* p = 0;
+    static const wchar_t* tags[] = { L"CNV_", L"SPC_", L"SRC_" };
+    for (int t = 0; t < 3 && !p; t++) p = wcsstr(leaf, tags[t]);
+    if (!p) return 0;
+    char key[40];
+    int i = 0;
+    for (; p[i] && i < 39; i++) {
+        const wchar_t c = p[i];
+        if (c >= L'A' && c <= L'Z') key[i] = (char)(c - L'A' + 'a');
+        else if ((c >= L'a' && c <= L'z') || (c >= L'0' && c <= L'9') || c == L'_') key[i] = (char)c;
+        else break;
+    }
+    key[i] = 0;
+    int lo = 0, hi = (int)(sizeof kNativeDialog / sizeof kNativeDialog[0]) - 1;
+    while (lo <= hi) {
+        const int mid = (lo + hi) / 2, c = strcmp(key, kNativeDialog[mid]);
+        if (!c) return 1;
+        if (c < 0) hi = mid - 1; else lo = mid + 1;
+    }
+    return 0;
+}
+
+// ... an NPC bark leaf spoken in a native language (OnDareLeafPlay)
+static int NativeBarkLeaf(DWORD hid) {
+    char lang[16] = {};
+    LoadedAudioLanguage(lang, sizeof lang);
+    if (_strnicmp(lang, "org", 3)) return 0;
+    for (DWORD b : kNativeBarkBank) if (hid >> 16 == b) return 1;
+    int lo = 0, hi = (int)(sizeof kNativeLeaf / sizeof kNativeLeaf[0]) - 1;
+    while (lo <= hi) {
+        const int mid = (lo + hi) / 2;
+        if (kNativeLeaf[mid] == hid) return 1;
+        if (hid < kNativeLeaf[mid]) hi = mid - 1; else lo = mid + 1;
+    }
+    return 0;
+}
+
 static void ShowDialogLine(void* sound, const wchar_t* scriptText, int locId = -1,
                            const wchar_t* nameOver = 0, const BarkLine* barkOver = 0,
                            int barkFlags = 0) {
@@ -2168,6 +2217,8 @@ static void ShowDialogLine(void* sound, const wchar_t* scriptText, int locId = -
     // A leaf resource may carry a Play_random_* label (id shared with a random event); its
     // text is still that leaf's line, so only reject random/seq names for event lookups.
     if (!barkOver && (IsSeqPlayName(sname) || IsRandomPlayName(sname))) return;
+    // only native-language lines: shown by their sound (a line put up from its text alone has none)
+    if (g_cfg.dialogOnlyNative && !(barkFlags & BARK_LEAF_NATIVE) && !NativeDialogSound(sname)) return;
     if (GameIsLoading() || GameIsPaused()) return;
     if (sound && !scriptText && !IsNpcBarkName(sname) && DialogSoundSeen(sound)) return;
     char section[96] = {};
@@ -2264,7 +2315,9 @@ static void ShowDialogLine(void* sound, const wchar_t* scriptText, int locId = -
 
     char cueCode[12] = {};
     if (sname[0]) SoundSpeakerCode(sname, cueCode, 12);
-    if (!cueCode[0] && g_lastCueCode[0] &&
+    // a line put up from its text (Talk / Speech native): the speaker of the sound just queued.
+    // Not for barks: an Echelon comm a moment before made a guard's bark LAMBERT's.
+    if (!cueCode[0] && !sname[0] && g_lastCueCode[0] &&
         GetTickCount() - g_lastCueCodeAt < 3000)
         snprintf(cueCode, sizeof cueCode, "%s", g_lastCueCode);
     if (cueCode[0]) {
@@ -2596,26 +2649,51 @@ static int WasUnheard(void* obj) {
     return 0;
 }
 
-// Voices whose subtitle is on screen. A voice released this soon after it started never
-// became audible (stolen, culled, stream failed), so its subtitle is taken down again.
-enum { LEAF_TRACK_N = 8, LEAF_EARLY_STOP_MS = 300 };
-struct LeafTrack { void* inst; DWORD at; DWORD serial; };
-static LeafTrack g_leafTrack[LEAF_TRACK_N];
-static volatile LONG g_leafTrackUsed;
+// NPC barks wait this long before they go up: a voice released sooner never became audible
+// (stolen, culled, its speaker killed): its subtitle flashed up for a frame and was taken down.
+enum { LEAF_PEND_N = 8, LEAF_SHOW_DELAY_MS = 200 };
+struct LeafPending { void* inst; const BarkLine* bark; DWORD at; int flags; };
+static LeafPending g_leafPend[LEAF_PEND_N];
+static volatile LONG g_leafPendUsed;
 
-static void TrackLeafVoice(void* inst, DWORD serial) {
-    DWORD now = GetTickCount();
+static void QueueLeafBark(void* inst, const BarkLine* b, int flags) {
     EnterCriticalSection(&g_dlgLock);
     int slot = 0;
-    for (int i = 0; i < LEAF_TRACK_N; i++) {
-        if (!g_leafTrack[i].inst) { slot = i; break; }
-        if (g_leafTrack[i].at < g_leafTrack[slot].at) slot = i;   // else reuse the oldest
+    for (int i = 0; i < LEAF_PEND_N; i++) {
+        if (!g_leafPend[i].inst) { slot = i; break; }
+        if ((int)(g_leafPend[i].at - g_leafPend[slot].at) < 0) slot = i;   // else the oldest
     }
-    g_leafTrack[slot].inst = inst;
-    g_leafTrack[slot].at = now;
-    g_leafTrack[slot].serial = serial;
-    g_leafTrackUsed = 1;
+    g_leafPend[slot].inst = inst;
+    g_leafPend[slot].bark = b;
+    g_leafPend[slot].at = GetTickCount();
+    g_leafPend[slot].flags = flags;
+    g_leafPendUsed = 1;
     LeaveCriticalSection(&g_dlgLock);
+}
+
+// Each frame: the barks whose voice is still playing go up.
+static void LeafBarkTick() {
+    if (!g_leafPendUsed || !g_dlgLockInit) return;
+    LeafPending show[LEAF_PEND_N];
+    int nShow = 0, any = 0;
+    const DWORD now = GetTickCount();
+    EnterCriticalSection(&g_dlgLock);
+    for (int i = 0; i < LEAF_PEND_N; i++) {
+        LeafPending* p = &g_leafPend[i];
+        if (!p->inst) continue;
+        if ((int)(now - p->at) < LEAF_SHOW_DELAY_MS) { any = 1; continue; }
+        show[nShow++] = *p;
+        p->inst = 0;
+    }
+    g_leafPendUsed = any;
+    LeaveCriticalSection(&g_dlgLock);
+    for (int i = 0; i < nShow; i++) {
+        const BarkLine* b = show[i].bark;
+        if (BarkShownRecently(b->play)) continue;
+        wchar_t name[96] = {};
+        ToWide(b->play, name, 96);
+        ShowDialogLine(0, 0, -1, name, b, show[i].flags);
+    }
 }
 
 extern "C" void OnDareInstFree(void** pinst) {
@@ -2625,22 +2703,12 @@ extern "C" void OnDareInstFree(void** pinst) {
             if (g_lv[i].obj && g_lv[i].inst == *pinst) g_lv[i].inst = 0;
         LeaveCriticalSection(&g_dlgLock);
     }
-    if (!g_leafTrackUsed || !pinst) return;   // hot path: every voice in the game ends here
+    if (!g_leafPendUsed || !pinst) return;   // hot path: every voice in the game ends here
     void* inst = *pinst;
     if (!inst) return;
     EnterCriticalSection(&g_dlgLock);
-    int any = 0;
-    for (int i = 0; i < LEAF_TRACK_N; i++) {
-        LeafTrack* t = &g_leafTrack[i];
-        if (t->inst == inst) {
-            DWORD now = GetTickCount();
-            if (now - t->at < LEAF_EARLY_STOP_MS && g_dlgDirty == t->serial && g_dlgHideAt > now)
-                g_dlgHideAt = now;   // still our line on screen: the audio never really played
-            t->inst = 0;
-        }
-        if (t->inst) any = 1;
-    }
-    g_leafTrackUsed = any;
+    for (int i = 0; i < LEAF_PEND_N; i++)
+        if (g_leafPend[i].inst == inst) g_leafPend[i].inst = 0;   // ended before it went up
     LeaveCriticalSection(&g_dlgLock);
 }
 
@@ -2665,24 +2733,21 @@ extern "C" void OnDareLeafPlay(void* res, void* inst, void* params) {
         f->leaves++;
         if (heard) f->heard = 1;
     }
-    if (!g_cfg.displayDialogs || !g_cfg.dialogShowBarks || !res || ((DWORD)res & 3)) return;
+    // (DisplayOnlyNativeDialogs: the barks spoken in a native language, whatever DialogShowBarks)
+    if (!g_cfg.displayDialogs || (!g_cfg.dialogShowBarks && !g_cfg.dialogOnlyNative) || !res || ((DWORD)res & 3)) return;
     // SND_fn_vPlaySnd has already read res+4 / res+0xC, so the header is live.
     DWORD hid = *(DWORD*)res;
     if (*((DWORD*)res + 1) != 1 || !hid) return;
     DWORD bank = hid >> 16;
     if (bank < 0xEE || bank > 0x130) return;   // NPC bark banks only (dialog has its own path)
+    if (g_cfg.dialogOnlyNative && !NativeBarkLeaf(hid)) return;
     EnsureBarks();
     const BarkLine* b = FindLeafBark(hid);
     if (!b) return;
-    if (!heard || BarkShownRecently(b->play)) return;
-    wchar_t name[96] = {};
-    ToWide(b->play, name, 96);
-    DWORD before = g_dlgDirty;
+    if (!heard) return;
     // Bank 0x130 holds only Play_seq_WT_* radio chatter leaves (checked in MAPS.LM0: 306 leaves,
     // none shared with other events).
-    ShowDialogLine(0, 0, -1, name, b, bank == 0x130 ? BARK_LEAF_WT : 0);
-    DWORD after = g_dlgDirty;
-    if (after != before) TrackLeafVoice(inst, after);
+    QueueLeafBark(inst, b, (bank == 0x130 ? BARK_LEAF_WT : 0) | (g_cfg.dialogOnlyNative ? BARK_LEAF_NATIVE : 0));
 }
 
 static const wchar_t* __cdecl H_Localize(const wchar_t* section, const wchar_t* key,
@@ -2968,6 +3033,7 @@ static void DrainDialogSounds() {
     void* pending[32];
     int n = 0;
     DialogVoiceTick();
+    LeafBarkTick();
     if (g_dlgLockInit) {   // a conversation sound never seen playing: shown anyway
         DWORD now = GetTickCount();
         for (int i = 0; i < DLG_AWAIT_N; i++) {
