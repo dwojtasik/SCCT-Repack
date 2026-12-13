@@ -654,6 +654,7 @@ static void PatchCall6(DWORD va, void* target);
 #include "bathhouse.inc"
 #include "shoulder_light.inc"
 #include "hardcore.inc"
+#include "seoul_two.inc"
 #include "first_person.inc"
 #include "minimal_hud.inc"
 #include "overlay_text.inc"
@@ -923,6 +924,7 @@ static bool InstallGameHooks() {
     ApplyStatsHooks();
     ApplyBathhouseHooks();
     ApplyHardcoreHooks();
+    ApplySeoulTwoHooks();
     FirstPerson_InstallCamHooks();
     FirstPerson_InstallSaveHook();
     ApplyShoulderLightHooks();

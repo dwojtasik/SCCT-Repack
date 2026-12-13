@@ -103,6 +103,7 @@ https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
 - Option to display current mission statistics - same screen that is displayed after end of the level (`EnableOpsatStatistics` in `Remaster.ini`).
 - OPSAT menu centering (`EnableOpsatCentering` in `Remaster.ini`): the OPSAT main menu is moved up to the middle of its panel vertically.
 - Bathhouse vent fix (`FixBathhouseVentEnemySpotted` in `Remaster.ini`): in Bathhouse, the night vision guard below the vent room seeing Sam crawl in the vent no longer counts as TIMES IDENTIFIED AS INTRUDER (the guard still reacts the same way).
+- Seoul 2 as its own mission: once Bathhouse is unlocked, the mission list shows SEOUL 2 after SEOUL. It will start with all objectives from Seoul 1 filled and ghost statistics.
 - Reactive shoulder light (`EnableReactiveShoulderLight` in `Remaster.ini`), as in Double Agent v1: the radio light on Sam's shoulder keeps its colour while he is hidden, turns yellow while he is lit enough for the guards to see him and red once he has been identified as an intruder, an alarm has been raised or a body has been found (the statistics that lower the mission rating). Red stays until the end of the level.
 - Minimal HUD (`MinimalHUD` in `Remaster.ini`): only the reticle, the interaction box (top right), mission countdowns and the gadget selection while Ctrl is held stay on screen.
 - Added proper first person camera mode for whole game.
