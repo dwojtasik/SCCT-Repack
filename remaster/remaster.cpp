@@ -933,6 +933,7 @@ static bool InstallGameHooks() {
     ApplyDialogHooks();
     ApplyBink4K();
     ApplyDofHooks();
+    ApplySoftLightHooks();
     if (g_cfg.enhanced && !GetModuleHandleA("EnhancedSCCT.asi"))
         RLog("Enhanced SCCT: EnhancedSCCT.asi not loaded (its fixes are not in place)");
     if (g_cfg.overrideBloom)

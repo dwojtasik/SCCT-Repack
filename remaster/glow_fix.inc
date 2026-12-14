@@ -68,7 +68,7 @@ static RTInfo g_rts[] = {
     {0x10C8B495, R_CHAIN},
     {0x10C8B4B6, R_CHAIN},
     {0x10C8B4D7, R_CHAIN},
-    {0x10C8B339, R_TOP | R_CHAIN},     // 256x256 FP16 target of the vision modes
+    {0x10C8B339, R_TOP | R_CHAIN},     // 256x256 FP16 target: vision modes, SM3 soft shadows (+4C04, see below)
 };
 enum { NRT = sizeof(g_rts) / sizeof(g_rts[0]) };
 
@@ -94,6 +94,11 @@ static PrefOut g_pref[MAXPREF];
 static UpCache g_up[MAXUP];
 struct ThermalLevel { RTInfo* src; DWORD frame, ver; UINT tw, th; Level D, U; };   // GetThermalLevel
 static ThermalLevel g_thLv[2];
+static Level g_ssH, g_ssV;                      // soft shadows: the frame's shadow term blurred across, then down
+static IDirect3DPixelShader9 *g_psSoftH, *g_psSoftV, *g_psSoftComp;
+static bool g_psSoftFailed;
+static IDirect3DTexture9* g_softTarget;         // the soft shadow target (+4C04) at any size, and its
+static IDirect3DSurface9* g_softTargetSurf;     // surface: only compared, set whenever the game makes it
 
 static DWORD                  g_frameNo;
 static IDirect3DSurface9*     g_curDS;   // depth-stencil the game bound (dof.inc may bind its own)
@@ -112,6 +117,8 @@ static void GlowFix_Release() {
     for (PrefOut& p : g_pref) { FreeLevel(p.L); p.src = 0; }
     for (UpCache& u : g_up) { FreeLevel(u.L); u.src = 0; }
     for (ThermalLevel& t : g_thLv) { FreeLevel(t.D); FreeLevel(t.U); t.src = 0; }
+    FreeLevel(g_ssH); FreeLevel(g_ssV);
+    REL(g_psSoftH); REL(g_psSoftV); REL(g_psSoftComp);
 }
 
 static bool EnsureLevel(Level& L, UINT w, UINT h, D3DFORMAT fmt) {
@@ -271,6 +278,192 @@ static DWORD SamplerMask(const DWORD* f) {
     return mask;
 }
 
+// ---------------------------------------------------------------------------- soft shadows
+// FD3DRenderInterface slot 89 draws the soft shadows; its default Shader Model 3 path is the one
+// blurred here (the other paths and slot 88, the older one, are left to the game). The frame holds
+// each pixel's hard shadow term (alpha, from the shadow map test) and depth (rg); it is grabbed and
+//   1. reduced into the 256x256 target +4C04 (x depth, yzw shadow) from 4 taps around each texel's
+//      centre (a 4x4 px sample of its 15x8 px footprint at 3840x2160; Enhanced SCCT above High: up
+//      to 2048x2048, smoothed back to the 256 footprint),
+//   2. turned into a coarse mask of where the shadow is partial (Enhanced SCCT fills it),
+//   3. composited over the screen: where the mask is set, 8 disk taps of +4C04 weighted by depth
+//      (sat(w - dz^2)), blended with the hard term by distance; elsewhere hard term x +4C04.
+// So the softening comes from a 256x256 grid sampled 8 times a pixel: its few taps alias (edges
+// flicker as the view moves), its texels span silhouettes (light or shadow bleeds a texel around
+// characters: halos, blocky edges where they stand near a wall) and its depth weight hardly tells
+// surfaces apart.
+// Our step 3: the hard term is blurred at full resolution, across then down (SoftBlur: 25 taps each,
+// Gaussian), each tap weighted by how far its depth is from the plane of the pixel's own surface
+// (depth + slope x distance, the slope taken on the side of the same surface), then blended with the
+// hard term. Blur radius and blend are the game's (its disk radius and distance terms, read from step
+// 3's constants). Steps 1 and 2 still run (unread; the game's step 3 is the fallback). All draws in
+// both slots are kept from our glow filters.
+static const DWORD SL_VTBL_SLOT88 = 0x11110EF8, SL_FUNC_SLOT88 = 0x10C9C360;   // vtable 0x11110D98
+static const DWORD SL_VTBL_SLOT89 = 0x11110EFC, SL_FUNC_SLOT89 = 0x10C9CAE0;
+typedef void (__thiscall* SoftLight_t)(void*);
+static SoftLight_t o_SoftLight88, o_SoftLight89;
+enum { SOFT_NONE, SOFT_GAME, SOFT_OURS };
+static int g_softSlot;   // while the game draws its soft shadows: SOFT_OURS on the path we blur, else SOFT_GAME
+
+static void __fastcall H_SoftLight88(void* ri, void*) { g_softSlot = SOFT_GAME; o_SoftLight88(ri); g_softSlot = SOFT_NONE; }
+// Slot 89 dispatches by the render device (+0x1A4): below Shader Model 3 (+0x4D48 < 4) 0x10C974B0;
+// Shader Model 3 by a flag (+0x4D4E, set at device init, flipped only by a console toggle): set,
+// 0x10C98E50 (its step 2 mask: the 128x128 edge map), the path blurred here; clear, 0x10C98460
+static void __fastcall H_SoftLight89(void* ri, void*) {
+    const BYTE* rd = *(BYTE**)((BYTE*)ri + 0x1A4);
+    g_softSlot = rd && *(const int*)(rd + 0x4D48) >= 4 && rd[0x4D4E] ? SOFT_OURS : SOFT_GAME;
+    static int logged;
+    if (g_softSlot != logged)
+        RLog("soft shadows: %s", (logged = g_softSlot) == SOFT_OURS ? "Shader Model 3 path, blurred here" : "another path, left to the game");
+    o_SoftLight89(ri);
+    g_softSlot = SOFT_NONE;
+}
+
+// The blur (one direction a pass). s0 = the grab (depth rg, hard shadow a), s1 = the first pass's
+// result (second pass); c0 = (1/W, 1/H, W, H), c1 = (depth decode x, y, the game's c7.xy: distance
+// terms), c2 = the game's c8, c3 = (disk radius in uv, depth tolerance abs, rel), c4.xy = direction.
+// Out: the blurred shadow in all channels.
+#define SOFT_BLUR_BODY \
+    "float4 c2 : register(c2); float4 c3 : register(c3); float4 c4 : register(c4);\n" \
+    "float Dep(float4 f) { return f.r * c1.x + f.g * c1.y; }\n" \
+    "float Sh(float2 uv, float4 f) { return P2 ? tex2Dlod(s1, float4(uv, 0, 0)).r : f.a; }\n" \
+    "float4 main(float2 uv : TEXCOORD0) : COLOR0 {\n" \
+    "  float4 f = tex2Dlod(s0, float4(uv, 0, 0));\n" \
+    "  float d0 = Dep(f), s = Sh(uv, f);\n" \
+    "  if (d0 <= 0.005) return s;\n" \
+    "  float2 rr = saturate(1.0 / (d0 * c1.z + c1.w) * c2.xz + c2.yw);\n" \
+    "  float2 dir = c4.xy, px = dir * c0.xy;\n" \
+    "  float rpx = rr.x * c3.x * dot(dir, c0.zw);\n" \
+    "  if (rpx < 0.75) return s;\n" \
+    "  float sl = (d0 - Dep(tex2Dlod(s0, float4(uv - 2 * px, 0, 0)))) * 0.5;\n" \
+    "  float sr = (Dep(tex2Dlod(s0, float4(uv + 2 * px, 0, 0))) - d0) * 0.5;\n" \
+    "  float slope = abs(sr) < abs(sl) ? sr : sl;\n" \
+    "  float invT = 1.0 / (c3.y + c3.z * d0);\n" \
+    "  float st = rpx / 12.0, k2 = -1.442695 * 2.0 / (rpx * rpx);\n" \
+    "  float acc = s, ws = 1.0;\n" \
+    "  [loop] for (int k = 1; k <= 12; k++) {\n" \
+    "    float o = k * st, g = exp2(o * o * k2);\n" \
+    "    float2 ua = uv + px * o, ub = uv - px * o;\n" \
+    "    float4 fa = tex2Dlod(s0, float4(ua, 0, 0)), fb = tex2Dlod(s0, float4(ub, 0, 0));\n" \
+    "    float da = Dep(fa), db = Dep(fb);\n" \
+    "    float ea = (da - (d0 + slope * o)) * invT, eb = (db - (d0 - slope * o)) * invT;\n" \
+    "    float wa = g * exp2(-1.442695 * ea * ea) * (da > 0.005), wb = g * exp2(-1.442695 * eb * eb) * (db > 0.005);\n" \
+    "    acc += wa * Sh(ua, fa) + wb * Sh(ub, fb); ws += wa + wb;\n" \
+    "  }\n" \
+    "  return acc / ws;\n" \
+    "}\n"
+static const char* HLSL_SOFT_BLUR_H = "static const bool P2 = false;\n" SOFT_BLUR_BODY;
+static const char* HLSL_SOFT_BLUR_V = "static const bool P2 = true;\n" SOFT_BLUR_BODY;
+#undef SOFT_BLUR_BODY
+static const float SOFT_TOL_ABS = 0.1f, SOFT_TOL_REL = 0.01f;   // depth units (~10 to 50 in a scene)
+
+// Step 3's draw with this shader: s0 the grab, s3 the blurred shadow (ours, unfiltered); c7 - c9 the
+// game's (distance terms, depth decode). Out: the hard term blended into the blurred one by distance,
+// in all channels, as the game's.
+static const char* HLSL_SOFT_COMPOSITE =
+    "sampler2D s3 : register(s3);\n"
+    "float4 c7 : register(c7); float4 c8 : register(c8); float4 c9 : register(c9);\n"
+    "float4 main(float4 v0 : TEXCOORD0, float4 v1 : TEXCOORD1) : COLOR0 {\n"
+    "  float4 g = tex2Dlod(s0, float4(v0.xy, 0, 0));\n"
+    "  float dp = g.x * c9.x + g.y * (c9.y + c9.z);\n"
+    "  if (dp <= 0.005) return g.w;\n"
+    "  float2 rr = saturate(1.0 / (dp * c7.x + c7.y) * c8.xz + c8.yw);\n"
+    "  return lerp(g.w, tex2Dlod(s3, float4(v0.xy, 0, 0)).r, rr.y);\n"
+    "}\n";
+
+static bool SoftShadersReady(IDirect3DDevice9* d) {
+    if (g_psSoftH && g_psSoftV && g_psSoftComp) return true;
+    if (g_psSoftFailed) return false;
+    g_psSoftFailed = !MakePS(d, HLSL_SOFT_BLUR_H, &g_psSoftH) || !MakePS(d, HLSL_SOFT_BLUR_V, &g_psSoftV) ||
+                     !MakePS(d, HLSL_SOFT_COMPOSITE, &g_psSoftComp);
+    RLog("soft shadows: full resolution depth-aware blur %s", g_psSoftFailed ? "failed to compile" : "in place");
+    return !g_psSoftFailed;
+}
+
+static void SoftPointSampling(IDirect3DDevice9* d, DWORD stage) {
+    d->SetSamplerState(stage, D3DSAMP_MINFILTER, D3DTEXF_POINT);
+    d->SetSamplerState(stage, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
+    d->SetSamplerState(stage, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+    d->SetSamplerState(stage, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+    d->SetSamplerState(stage, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+}
+
+// Blurs the grab's shadow term (its RTInfo) into g_ssV with step 3's constants; false: nothing done.
+static bool SoftBlur(IDirect3DDevice9* d, RTInfo* frame) {
+    float gc[40];
+    if (FAILED(d->GetPixelShaderConstantF(0, gc, 10))) return false;
+    float disk = 0.0f;   // the game's largest disk offset (c0 - c3: 8 offsets in uv)
+    for (int i = 0; i < 8; i++) {
+        const float r = sqrtf(gc[i * 2] * gc[i * 2] + gc[i * 2 + 1] * gc[i * 2 + 1]);
+        if (r > disk) disk = r;
+    }
+    if (disk <= 0.0f || gc[36] <= 0.0f) return false;
+    const UINT w = frame->w, h = frame->h;
+    if (!BeginOwnPasses(d)) return false;
+    bool ok = false;
+    if (SoftShadersReady(d) && EnsureLevel(g_ssH, w, h, D3DFMT_A8R8G8B8) && EnsureLevel(g_ssV, w, h, D3DFMT_A8R8G8B8)) {
+        float c[20] = {1.0f / w, 1.0f / h, (float)w, (float)h,
+                       gc[36], gc[37] + gc[38], gc[28], gc[29],
+                       gc[32], gc[33], gc[34], gc[35],
+                       disk, SOFT_TOL_ABS, SOFT_TOL_REL, 0.0f,
+                       1.0f, 0.0f, 0.0f, 0.0f};
+        SoftPointSampling(d, 0);
+        SoftPointSampling(d, 1);
+        ok = SUCCEEDED(Pass(g_ssH.surf, w, h, g_psSoftH, frame->tex, 0, c, 5));
+        c[16] = 0.0f; c[17] = 1.0f;
+        ok = ok && SUCCEEDED(Pass(g_ssV.surf, w, h, g_psSoftV, frame->tex, g_ssH.tex, c, 5));
+    }
+    EndOwnPasses(d);
+    return ok;
+}
+
+// A draw inside the soft shadow slots: step 3 of the path we blur (the grab on stage 0, the soft
+// shadow target on stage 1, drawn to the screen) is drawn with our blur; every other draw is the
+// game's.
+template <class F>
+static HRESULT SoftShadowDraw(IDirect3DDevice9* d, F draw) {
+    if (!g_cfg.fixDownsample || g_softSlot != SOFT_OURS) return draw();
+    RTInfo* frame = RTByTex(g_curTex[0]);
+    if (!g_softTarget || g_curTex[1] != g_softTarget || g_curRT == g_softTargetSurf || !frame ||
+        !(frame->role & R_SOURCE) || !frame->tex) return draw();
+    if (!SoftBlur(d, frame)) return draw();
+    IDirect3DBaseTexture9* old3 = g_curTex[3];
+    DWORD st[5];
+    const D3DSAMPLERSTATETYPE ss[5] = {D3DSAMP_MINFILTER, D3DSAMP_MAGFILTER, D3DSAMP_MIPFILTER, D3DSAMP_ADDRESSU,
+                                       D3DSAMP_ADDRESSV};
+    for (int i = 0; i < 5; i++) d->GetSamplerState(3, ss[i], &st[i]);
+    SoftPointSampling(d, 3);
+    o_SetTexture(d, 3, g_ssV.tex);
+    o_SetPS(d, g_psSoftComp);
+    HRESULT hr = draw();
+    o_SetPS(d, (IDirect3DPixelShader9*)g_curPS);
+    o_SetTexture(d, 3, old3);
+    for (int i = 0; i < 5; i++) d->SetSamplerState(3, ss[i], st[i]);
+    return hr;
+}
+
+static DWORD WINAPI SoftShaderWarm(void*) {
+    HlslCode(HLSL_SOFT_BLUR_H, true);
+    HlslCode(HLSL_SOFT_BLUR_V, true);
+    HlslCode(HLSL_SOFT_COMPOSITE, true);
+    return 0;
+}
+
+static void ApplySoftLightHooks() {
+    if (*(DWORD*)VA(SL_VTBL_SLOT88) != VA(SL_FUNC_SLOT88) || *(DWORD*)VA(SL_VTBL_SLOT89) != VA(SL_FUNC_SLOT89)) {
+        RLog("glow: soft shadow slots changed by another mod, left as they are");
+        return;
+    }
+    o_SoftLight88 = (SoftLight_t)VA(SL_FUNC_SLOT88);
+    o_SoftLight89 = (SoftLight_t)VA(SL_FUNC_SLOT89);
+    const DWORD h88 = (DWORD)(void*)H_SoftLight88, h89 = (DWORD)(void*)H_SoftLight89;
+    WriteMem(VA(SL_VTBL_SLOT88), &h88, 4);
+    WriteMem(VA(SL_VTBL_SLOT89), &h89, 4);
+    // their shaders are compiled now, on a thread of their own: compiled at the first soft shadow
+    // draw they stalled the map's first frames
+    if (HANDLE t = CreateThread(0, 0, SoftShaderWarm, 0, 0, 0)) CloseHandle(t);
+}
+
 // ---------------------------------------------------------------------------- draw interception
 struct Swap { DWORD stage; IDirect3DBaseTexture9* orig; DWORD mn, mg, mp; bool samp; };
 
@@ -281,6 +474,7 @@ static HRESULT GlowDraw(IDirect3DDevice9* d, UINT prims, F draw) {
     if (rt) rt->version++;   // contents of a tracked target change -> cached copies are stale
     // post-process passes are single quads; mesh / scene draws are never touched
     if (!g_cfg.enabled || prims > 4 || !(g_cfg.fixDownsample || g_cfg.smoothUpsample)) return draw();
+    if (g_softSlot) return SoftShadowDraw(d, draw);
     Swap sw[8];
     IDirect3DBaseTexture9* repl[8];
     int ns = 0;
@@ -377,14 +571,16 @@ static HRESULT __stdcall H_CreateTexture(IDirect3DDevice9* d, UINT w, UINT h, UI
     if (SUCCEEDED(hr) && *t && (u & D3DUSAGE_RENDERTARGET) && !g_internal) {
         for (RTInfo& r : g_rts)
             if (VA(r.caller) == caller) {
-                // the 256x256 FP16 target, when another mod resized it (Enhanced SCCT's
-                // ShadowResolution: its SM3 soft shadow target, up to 2048), is not ours to filter
-                if (r.caller == 0x10C8B339 && (w != 256 || h != 256)) { r.tex = 0; r.surf = 0; continue; }
-                r.tex = *t; r.w = w; r.h = h; r.fmt = f; r.version = 0;
                 IDirect3DSurface9* sf = 0;
                 (*t)->GetSurfaceLevel(0, &sf);
-                r.surf = sf;
                 if (sf) sf->Release();   // the texture keeps its level-0 surface alive
+                if (r.caller == 0x10C8B339) {
+                    g_softTarget = *t; g_softTargetSurf = sf;
+                    // resized by another mod (Enhanced SCCT's ShadowResolution above High, up to
+                    // 2048): left out of the glow filters
+                    if (w != 256 || h != 256) { r.tex = 0; r.surf = 0; continue; }
+                }
+                r.tex = *t; r.surf = sf; r.w = w; r.h = h; r.fmt = f; r.version = 0;
             }
     }
     return hr;

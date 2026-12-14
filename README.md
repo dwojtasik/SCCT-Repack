@@ -43,6 +43,7 @@ With use of SCCT-Repack I was able to prepare some quality improvements for Spli
 - Remastered bloom (progressive mip-chain bloom) without blocky artifacts or shimmering when the camera moves, at any resolution.
 - New high resolution pyramid mips for high quality vision modes.
   - Thermal vision heat glow follows the pyramid size, so hot objects get less blooming at higher sizes (`ReduceThermalBlooming=1` in `[Pyramid]`, default; `0` keeps the original wide heat glow).
+- Soft shadows blurred at full resolution: no flickering when the camera moves, no halos or blocky edges around characters (Shader Model 3, all shadow qualities).
 - High FPS physics fix (`HighFpsForcedTickrate=35` in `Remaster.ini`).
   - Fixes ropes / hanging objects that are swaying too fast due to too high tickrate.
   - Possibly also solves issues with NPC pathfinding on high FPS.

@@ -110,7 +110,15 @@ struct HlslBlob { const char* body; char ps; ID3DBlob* blob; };
 static HlslBlob g_hlslBlobs[16];
 static int      g_hlslBlobN;
 
+// Compiles may also run on a thread of their own (glow_fix.inc: soft shadow shaders compiled ahead).
+static volatile LONG g_hlslLock;
+struct HlslLock {
+    HlslLock() { while (InterlockedExchange(&g_hlslLock, 1)) Sleep(0); }
+    ~HlslLock() { InterlockedExchange(&g_hlslLock, 0); }
+};
+
 static const DWORD* HlslCode(const char* body, bool ps) {
+    HlslLock lock;
     for (int i = 0; i < g_hlslBlobN; i++)
         if (g_hlslBlobs[i].body == body && g_hlslBlobs[i].ps == ps) return (const DWORD*)g_hlslBlobs[i].blob->GetBufferPointer();
     if (g_hlslBlobN >= 16) return 0;
