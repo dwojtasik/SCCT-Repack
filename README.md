@@ -88,7 +88,10 @@ With use of SCCT-Repack I was able to prepare some quality improvements for Spli
   - In-game subtitles are hidden while the minimal HUD is on (`MinimalHUD`, REALISTIC, I AM A SPLINTER CELL); set `AllowInGameSubtitlesOnMinimalHud=1` in `Remaster.ini` to show them. Video subtitles are not affected.
 
 https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
-- Depth of field while aiming (`ApplyDoFToAiming` in `Remaster.ini`) and in the camera views - EEV, sticky cameras and the optic cable (`ApplyDoFToCameras`). Uses linearized depth to blur out-of-focus objects and supports autofocus feature - configurable in `Remaster.ini`.
+- Added depth of field that uses linearized depth to blur out-of-focus objects and supports autofocus feature - configurable in `Remaster.ini`.
+  - Always on in first person mode (`ApplyDoFToFirstPersonMode`).
+  - Can be enabled in TPP and FPP views while aiming (`ApplyDoFToAiming` in `Remaster.ini`) and in the camera views - EEV, sticky cameras and the optic cable (`ApplyDoFToCameras`).
+  - With MSAA on, the scene keeps it: the game's multisampled depth is resolved for the blur (NvAPI on NVIDIA, RESZ on AMD / Intel). Where the driver cannot do that, the scene is drawn without MSAA while depth of field is on and [SMAA](https://github.com/iryoku/smaa) (1x, Ultra preset, edges found from both colour and depth) anti-aliases it instead.
 - Option to disable cargo ship camera sway (to do that set `DisableCargoShipSway=1` in `Remaster.ini`).
 - Option to disable the fish-eye warp effect (to do that set `DisableFishEyeVision=1` in `Remaster.ini`).
 - Option to modify pistol / rifle accuracy:

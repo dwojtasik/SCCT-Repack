@@ -1,22 +1,29 @@
 // ------------------------------------------------------------------------------------------------
-// dof.inc - depth of field while aiming ([Effects] ApplyDoFToAiming) and in the camera views
+// dof.inc - depth of field while aiming ([Effects] ApplyDoFToAiming), in the camera views
 // (ApplyDoFToCameras: the EEV, sticky cameras, the optic cable: the controller in s_EEV, S_Camera
-// or s_OpticCable).
+// or s_OpticCable) and all the time in first person (ApplyDoFToFirstPersonMode: while the view is
+// drawn from Sam's eyes, first_person.inc g_fpEyesView).
 //
 // Aiming (the player controller in an aiming state: FpStateKind 6 but swapping the SC-20K's grip
-// (s_SwitchAttachment), or aiming a throw (s_Throw), read at every drawn frame in H_FpCalcView; not with thermal vision or EMF: PlayerController.RendMap 10 / 42), the depth the reticle sits on (the middle of the screen) is in focus and the rest
-// of the 3D scene is blurred the further it is from it, in front and behind. It is drawn when the
+// (s_SwitchAttachment), or aiming a throw (s_Throw), read at every drawn frame in H_FpCalcView; not
+// with thermal vision or EMF: PlayerController.RendMap 10 / 42), the depth the reticle sits on (the
+// middle of the screen) is in focus and the rest of the 3D scene is blurred the further it is from
+// it, in front and behind. It is drawn when the
 // 3D scene (with its glow and vision modes: 0x10AC3AE0 ends with them) is done, before the HUD and
 // the menus are drawn (the camera's scene, after its level at 0x10AC3EA7; scenes drawn inside the
 // level, as the sky, call 0x10AC3AE0 from elsewhere): nothing of the UI is blurred.
 //
 // The scene's depth: Direct3D 9 shaders can read a depth buffer only as an INTZ texture, and only
-// a single-sampled one. For the frames it is drawn in, every depth-stencil surface of the screen's
-// size the game binds is replaced by one INTZ texture, and every multisampled render target of the
-// screen's size by a single-sampled copy of its own (its "twin"): those frames are drawn without
-// multisample anti-aliasing. The game keeps its own surfaces (SetRenderTarget,
-// SetDepthStencilSurface and StretchRect take ours in their place); once the blur is drawn into the
-// game's own target, the rest of the frame (HUD, menus) is drawn as ever.
+// a single-sampled one. With the game's MSAA on, its multisampled depth is resolved into one at the
+// scene's end, where the driver can (DofResolveDepth: NVIDIA through NvAPI_D3D9_StretchRectEx, AMD /
+// Intel through RESZ; checked on its first use), and the frame is drawn as ever, with its MSAA.
+// Elsewhere (and with MSAA off), for the frames it is drawn in, every depth-stencil surface of the
+// screen's size the game binds is replaced by one INTZ texture, and every multisampled render target
+// of the screen's size by a single-sampled copy of its own (its "twin"): those frames are drawn
+// without multisample anti-aliasing: there the scene gets SMAA (smaa.inc) before it is blurred. The
+// game keeps its own surfaces (SetRenderTarget, SetDepthStencilSurface and StretchRect take ours in
+// their place); once the blur is drawn into the game's own target, the rest of the frame (HUD,
+// menus) is drawn as ever.
 //
 // Night vision and the camera views warp the scene (Magma's fisheye mesh, 0x10C83E5D) before the
 // scene's end: the depth is not warped. There the scene is blurred right before it is warped (the
@@ -84,7 +91,63 @@ static struct {
     DWORD  holdFocusUntil;       // changing hands: the view sweeps past Sam, the focus stays till then
     DWORD  lastActive;           // the blur was last on (a break shorter than DOF_REFOCUS_MS keeps the focus)
     int    viewSeen;             // the view was set up (H_FpCalcView) since the last present
+    int    twinUsed;             // this frame was drawn into a twin (without the game's MSAA): SMAA
+    int    resolve;              // DOF_RESOLVE_*: how the game's multisampled depth is read
+    int    resolveChecked;       // ... found out for this device; its first resolve checked (DofCheckResolve)
+    IDirect3DSurface9* msDS;     // this frame's multisampled depth-stencil of the screen's size (kept, resolved)
+    IDirect3DSurface9* msRT;     // ... and a multisampled target of the screen's size (RESZ draws with it)
 } g_dof;
+
+// ---------------------------------------------------------------------------- multisampled depth
+// Resolved into z (single-sampled, INTZ): NVIDIA's NvAPI_D3D9_StretchRectEx (from a depth-stencil
+// surface to a texture, both registered with NvAPI for it: DofNvResolve), or the RESZ hack (AMD,
+// Intel: a point drawn with the depth-stencil bound and z on stage 0, then D3DRS_POINTSIZE set to
+// RESZ's code).
+enum { DOF_RESOLVE_NONE, DOF_RESOLVE_NVAPI, DOF_RESOLVE_RESZ };
+static const D3DFORMAT DOF_FMT_RESZ  = (D3DFORMAT)MAKEFOURCC('R', 'E', 'S', 'Z');
+static const DWORD     DOF_RESZ_CODE = 0x7FA05000;
+static const DWORD NV_ID_INITIALIZE = 0x0150E828, NV_ID_D3D9_REGISTER = 0xA064BDFC, NV_ID_D3D9_UNREGISTER = 0xBB2B17AA,
+                   NV_ID_D3D9_STRETCHRECTEX = 0x22DE03AA;   // nvapi_interface.h
+typedef void* (__cdecl* NvQueryInterface_t)(unsigned);
+typedef int (__cdecl* NvInitialize_t)();
+typedef int (__cdecl* NvResource_t)(IDirect3DResource9*);
+typedef int (__cdecl* NvStretchRectEx_t)(IDirect3DDevice9*, IDirect3DResource9*, const RECT*, IDirect3DResource9*,
+                                         const RECT*, D3DTEXTUREFILTERTYPE);
+static struct {
+    NvResource_t reg, unreg;
+    NvStretchRectEx_t stretch;
+} g_nv;
+
+static bool DofNvLoad() {
+    static int s_state;                  // 0 not tried, 1 loaded, -1 not there
+    if (s_state) return s_state > 0;
+    s_state = -1;
+    HMODULE m = LoadLibraryA("nvapi.dll");
+    if (!m) return false;
+    NvQueryInterface_t qi = (NvQueryInterface_t)GetProcAddress(m, "nvapi_QueryInterface");
+    if (!qi) return false;
+    NvInitialize_t init = (NvInitialize_t)qi(NV_ID_INITIALIZE);
+    g_nv.reg = (NvResource_t)qi(NV_ID_D3D9_REGISTER);
+    g_nv.unreg = (NvResource_t)qi(NV_ID_D3D9_UNREGISTER);
+    g_nv.stretch = (NvStretchRectEx_t)qi(NV_ID_D3D9_STRETCHRECTEX);
+    if (!init || !g_nv.reg || !g_nv.unreg || !g_nv.stretch || init() != 0) return false;
+    s_state = 1;
+    return true;
+}
+
+// NvAPI_D3D9_StretchRectEx from the depth-stencil 'ds' into z, both registered only for the call:
+// a registration kept past it outlives the game's surfaces (released at a device reset or a
+// resolution change; unregistered afterwards, the driver went down).
+static bool DofNvResolve(IDirect3DDevice9* d, IDirect3DSurface9* ds) {
+    if (g_nv.reg(ds) != 0) return false;
+    bool ok = false;
+    if (g_nv.reg(g_dof.z.tex) == 0) {
+        ok = g_nv.stretch(d, ds, 0, g_dof.z.tex, 0, D3DTEXF_NONE) == 0;
+        g_nv.unreg(g_dof.z.tex);
+    }
+    g_nv.unreg(ds);
+    return ok;
+}
 
 static const char* HLSL_DOF_FOCUS =
     // s0 = scene depth (point), s1 = last focus (point). c0.xy = reticle, c0.zw = tap spread,
@@ -153,7 +216,9 @@ static const char* HLSL_DOF_BLUR =
 static const char* HLSL_DOF_COMP =
     // full size, into the game's target. s0 = scene (point), s1 = blurred half size (linear),
     // s2 = depth (point), s3 = focus. c0.x = linearized depth's far plane, c0.y = largest radius
-    // (half-size texels). Blurred where the radius reaches past a texel or so.
+    // (half-size texels). The blurred scene comes in from a radius of half a half-size texel, all of
+    // it from two: below that the half-size scene is hardly blurred and would only bring in its
+    // coarser (aliased) edges.
     "sampler2D s2 : register(s2);\n"
     "sampler2D s3 : register(s3);\n"
     "float L(float d) { return d / (c0.x - d * (c0.x - 1.0)); }\n"
@@ -161,7 +226,7 @@ static const char* HLSL_DOF_COMP =
     "  float4 sh = tex2D(s0, uv);\n"
     "  float df = 1.0 - exp2(tex2D(s3, float2(0.5, 0.5)).r);\n"
     "  float coc = saturate(abs(L(tex2D(s2, uv).r) - L(df)));\n"
-    "  float t = saturate(c0.y * coc / 1.5);\n"
+    "  float t = saturate((c0.y * coc - 0.5) / 1.5);\n"
     "  float3 bl = pow(max(tex2D(s1, uv).rgb, 0.0), 1.0 / 2.2);\n"
     "  return float4(lerp(sh.rgb, bl, t), sh.a);\n"
     "}\n";
@@ -188,6 +253,7 @@ static void DofFreeTargets() {
     g_dof.nTwin = 0;
     g_dof.w = g_dof.h = 0;
     g_dof.realDS = 0;
+    g_dof.msDS = g_dof.msRT = 0;
 }
 
 static DofTwin* DofTwinOf(IDirect3DSurface9* s) {
@@ -213,10 +279,12 @@ static bool DofScreenSize(IDirect3DSurface9* s, D3DSURFACE_DESC* out) {
 static IDirect3DSurface9* Dof_MapRT(IDirect3DDevice9* d, IDirect3DSurface9* s) {
     if (!s || (!g_dof.on && !g_dof.nTwin)) return s;
     if (g_dof.on && !g_dof.done) {
-        if (DofTwin* t = DofTwinOf(s)) return t->surf;
-        if (DofTwinSurf(s)) return s;
+        if (DofTwin* t = DofTwinOf(s)) { g_dof.twinUsed = 1; return t->surf; }
+        if (DofTwinSurf(s)) { g_dof.twinUsed = 1; return s; }
         D3DSURFACE_DESC dd;
-        if (!DofScreenSize(s, &dd) || dd.MultiSampleType == D3DMULTISAMPLE_NONE || g_dof.nTwin >= 3) return s;
+        if (!DofScreenSize(s, &dd) || dd.MultiSampleType == D3DMULTISAMPLE_NONE) return s;
+        if (g_dof.resolve) { g_dof.msRT = s; return s; }    // (its depth resolved at the scene's end)
+        if (g_dof.nTwin >= 3) return s;
         DofTwin& t = g_dof.twin[g_dof.nTwin];
         DofTex x = {};
         const bool was = g_internal;
@@ -226,18 +294,26 @@ static IDirect3DSurface9* Dof_MapRT(IDirect3DDevice9* d, IDirect3DSurface9* s) {
         if (!ok) return s;
         t.real = s; t.tex = x.tex; t.surf = x.surf;
         g_dof.nTwin++;
+        g_dof.twinUsed = 1;
         return t.surf;
     }
     if (DofTwin* t = DofTwinSurf(s)) return t->real;
     return s;
 }
 
-// SetDepthStencilSurface: the same frames, a depth-stencil of the screen's size is the INTZ one.
+// SetDepthStencilSurface: the same frames, a depth-stencil of the screen's size is the INTZ one;
+// a multisampled one is kept where it can be resolved into it.
 static IDirect3DSurface9* Dof_MapDS(IDirect3DDevice9*, IDirect3DSurface9* s) {
     if (!s || !g_dof.z.surf) return s;
     if (g_dof.on && !g_dof.done) {
         if (s == g_dof.z.surf) { g_dof.zUsed = 1; return s; }
-        if (!DofScreenSize(s, 0)) return s;
+        D3DSURFACE_DESC dd;
+        if (!DofScreenSize(s, &dd)) return s;
+        if (dd.MultiSampleType != D3DMULTISAMPLE_NONE && g_dof.resolve) {
+            g_dof.msDS = s;
+            g_dof.zUsed = 1;
+            return s;
+        }
         g_dof.realDS = s;
         g_dof.zUsed = 1;
         return g_dof.z.surf;
@@ -295,12 +371,31 @@ static void DofRebindReal(IDirect3DDevice9* d) {
     if (ds != g_dof.z.surf) o_SetDepthStencilSurface(d, ds);
 }
 
+// A device reset / release: our surfaces unbound (the back buffer and no depth-stencil in their
+// place: the game's own may be released already).
+static void DofUnbindOurs(IDirect3DDevice9* d) {
+    IDirect3DSurface9 *rt = 0, *ds = 0;
+    d->GetRenderTarget(0, &rt);
+    d->GetDepthStencilSurface(&ds);
+    if (rt && DofTwinSurf(rt)) {
+        IDirect3DSurface9* bb = 0;
+        if (SUCCEEDED(d->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &bb)) && bb) {
+            o_SetRenderTarget(d, 0, bb);
+            bb->Release();
+        }
+    }
+    if (ds && ds == g_dof.z.surf) o_SetDepthStencilSurface(d, 0);
+    REL(rt); REL(ds);
+}
+
 // OnRelease_C (remaster.cpp): the device is reset or released.
 static void Dof_Release(bool keepShaders) {
-    if (g_dof.on && g_dof.dev) DofRebindReal(g_dof.dev);
+    if (g_dof.dev) DofUnbindOurs(g_dof.dev);
     g_dof.on = g_dof.done = 0;
     g_curDS = 0;
     DofFreeTargets();
+    Smaa_Release(keepShaders);
+    if (!keepShaders) g_dof.resolveChecked = 0;
     if (!keepShaders) {
         REL(g_dof.psFocus); REL(g_dof.psDown); REL(g_dof.psBlur); REL(g_dof.psCopy); REL(g_dof.psComp);
         g_dof.failed = 0;
@@ -325,6 +420,107 @@ static void DofSampler(IDirect3DDevice9* d, DWORD s, bool linear) {
     d->SetSamplerState(s, D3DSAMP_SRGBTEXTURE, FALSE);
 }
 
+// How the game's multisampled depth is read on this device (once): NvAPI on NVIDIA, RESZ where the
+// driver has it, else not at all (twins).
+static void DofChooseResolve(IDirect3DDevice9* d) {
+    g_dof.resolveChecked = 1;
+    g_dof.resolve = DOF_RESOLVE_NONE;
+    IDirect3D9* d3d = 0;
+    D3DDEVICE_CREATION_PARAMETERS cp;
+    D3DADAPTER_IDENTIFIER9 id;
+    if (FAILED(d->GetDirect3D(&d3d)) || !d3d) return;
+    if (SUCCEEDED(d->GetCreationParameters(&cp))) {
+        if (SUCCEEDED(d3d->GetAdapterIdentifier(cp.AdapterOrdinal, 0, &id)) && id.VendorId == 0x10DE && DofNvLoad())
+            g_dof.resolve = DOF_RESOLVE_NVAPI;
+        else if (SUCCEEDED(d3d->CheckDeviceFormat(cp.AdapterOrdinal, cp.DeviceType, D3DFMT_X8R8G8B8, D3DUSAGE_RENDERTARGET,
+                                                  D3DRTYPE_SURFACE, DOF_FMT_RESZ)))
+            g_dof.resolve = DOF_RESOLVE_RESZ;
+    }
+    d3d->Release();
+}
+
+// The multisampled depth-stencil 'ds' resolved into z (RESZ: drawn with 'msRT', the target it goes
+// with). Inside our own passes, before SetCommonState.
+static bool DofResolveDepth(IDirect3DDevice9* d, IDirect3DSurface9* ds, IDirect3DSurface9* msRT) {
+    if (g_dof.resolve == DOF_RESOLVE_NVAPI) return DofNvResolve(d, ds);
+    if (g_dof.resolve != DOF_RESOLVE_RESZ || !msRT) return false;
+    o_SetRenderTarget(d, 0, msRT);
+    o_SetDepthStencilSurface(d, ds);
+    d->SetVertexShader(0);
+    d->SetPixelShader(0);
+    d->SetFVF(D3DFVF_XYZ);
+    d->SetRenderState(D3DRS_ZENABLE, FALSE);
+    d->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+    d->SetRenderState(D3DRS_COLORWRITEENABLE, 0);
+    d->SetTexture(0, g_dof.z.tex);
+    const float point[3] = {0.0f, 0.0f, 0.0f};
+    const HRESULT hr = d->DrawPrimitiveUP(D3DPT_POINTLIST, 1, point, sizeof point);
+    d->SetRenderState(D3DRS_POINTSIZE, DOF_RESZ_CODE);
+    d->SetRenderState(D3DRS_POINTSIZE, 0x3F800000);     // (1.0f)
+    d->SetRenderState(D3DRS_COLORWRITEENABLE, 0xF);
+    d->SetTexture(0, 0);
+    return SUCCEEDED(hr);
+}
+
+// The first resolve on this device, checked: z cleared to a mark (with 'clearRT', single-sampled,
+// of the screen's size), resolved, 16 points of it read back: some of them not the mark any more.
+static const float DOF_RESOLVE_MARK = 0.123f;
+
+static bool DofCheckResolve(IDirect3DDevice9* d, IDirect3DSurface9* ds, IDirect3DSurface9* msRT,
+                            IDirect3DSurface9* clearRT) {
+    o_SetRenderTarget(d, 0, clearRT);
+    o_SetDepthStencilSurface(d, g_dof.z.surf);
+    D3DVIEWPORT9 vp = {0, 0, g_dof.w, g_dof.h, 0.0f, 1.0f};
+    d->SetViewport(&vp);
+    if (FAILED(d->Clear(0, 0, D3DCLEAR_ZBUFFER, 0, DOF_RESOLVE_MARK, 0))) return false;
+    o_SetDepthStencilSurface(d, 0);
+    if (!DofResolveDepth(d, ds, msRT)) return false;
+    IDirect3DTexture9* probe = 0;
+    IDirect3DSurface9 *probeS = 0, *sys = 0;
+    bool written = false;
+    if (SUCCEEDED(d->CreateTexture(4, 4, 1, D3DUSAGE_RENDERTARGET, D3DFMT_R32F, D3DPOOL_DEFAULT, &probe, 0)) &&
+        SUCCEEDED(probe->GetSurfaceLevel(0, &probeS)) &&
+        SUCCEEDED(d->CreateOffscreenPlainSurface(4, 4, D3DFMT_R32F, D3DPOOL_SYSTEMMEM, &sys, 0))) {
+        SetCommonState(d);
+        DofSampler(d, 0, false);
+        float c[4] = {};
+        D3DLOCKED_RECT lr;
+        if (SUCCEEDED(Pass(probeS, 4, 4, g_dof.psCopy, g_dof.z.tex, 0, c, 1)) &&
+            SUCCEEDED(d->GetRenderTargetData(probeS, sys)) && SUCCEEDED(sys->LockRect(&lr, 0, D3DLOCK_READONLY))) {
+            for (int y = 0; y < 4; y++) {
+                const float* row = (const float*)((const BYTE*)lr.pBits + y * lr.Pitch);
+                for (int x = 0; x < 4; x++)
+                    if (fabsf(row[x] - DOF_RESOLVE_MARK) > 0.001f) written = true;
+            }
+            sys->UnlockRect();
+        }
+        d->SetTexture(0, 0);
+        d->SetTexture(1, 0);
+    }
+    REL(sys); REL(probeS); REL(probe);
+    return written;
+}
+
+// The game's multisampled depth-stencil resolved into z (its first time checked: not resolved, it
+// is not tried again and the next frames are drawn into twins).
+static bool DofResolveMultisampled(IDirect3DDevice9* d, IDirect3DSurface9* ds, IDirect3DSurface9* msRT,
+                                   IDirect3DSurface9* clearRT) {
+    if (g_dof.resolveChecked >= 2) return DofResolveDepth(d, ds, msRT);
+    if (!clearRT) return false;
+    const char* how = g_dof.resolve == DOF_RESOLVE_NVAPI ? "NvAPI" : "RESZ";
+    const bool ok = DofCheckResolve(d, ds, msRT, clearRT);
+    g_dof.resolveChecked = 2;
+    if (ok) {
+        static int s_logged;                            // (checked again on every new device)
+        if (!s_logged++) RLog("depth of field: the game's multisampled depth resolved (%s): the scene keeps its MSAA", how);
+    } else {
+        RLog("depth of field: the game's multisampled depth could not be resolved (%s): "
+             "the scene drawn without MSAA, with SMAA", how);
+        g_dof.resolve = DOF_RESOLVE_NONE;
+    }
+    return ok;
+}
+
 // The frame starts drawn into the twins and z (Dof_AfterPresent: before anything of it is drawn).
 static void DofBegin(IDirect3DDevice9* d) {
     if (g_dof.on || (g_dof.failed && GetTickCount() - g_dof.failedAt < 5000)) return;
@@ -335,11 +531,12 @@ static void DofBegin(IDirect3DDevice9* d) {
     const bool got = SUCCEEDED(bb->GetDesc(&bd));
     bb->Release();
     if (!got) return;
+    if (!g_dof.resolveChecked) DofChooseResolve(d);
     if (!DofTargets(d, bd.Width, bd.Height) || !Common_Ensure(d) || !DofShaders(d)) {
         g_dof.failed = 1;
         g_dof.failedAt = GetTickCount();
         static int s_logged;
-        if (!s_logged++) RLog("aiming depth of field: %s not available (%ux%u), tried again later",
+        if (!s_logged++) RLog("depth of field: %s not available (%ux%u), tried again later",
                               g_dof.psComp ? "INTZ depth texture" : "its shaders", bd.Width, bd.Height);
         return;
     }
@@ -348,6 +545,8 @@ static void DofBegin(IDirect3DDevice9* d) {
     g_dof.done = 0;
     g_dof.zUsed = 0;
     g_dof.blurred = 0;
+    g_dof.twinUsed = 0;
+    g_dof.msDS = g_dof.msRT = 0;
     // what the game has bound now (the device asked: the game's, the frame not drawn into ours
     // yet) is drawn into ours from here; they start cleared (the game may have cleared its own
     // already this frame)
@@ -372,8 +571,10 @@ static void DofBegin(IDirect3DDevice9* d) {
         d->SetViewport(&vp);
     }
     if (!g_dof.logged++)
-        RLog("aiming depth of field: on (%ux%u, multisample %d: the scene is drawn without it while aiming)",
-             bd.Width, bd.Height, (int)bd.MultiSampleType);
+        RLog("depth of field: on (%ux%u; the game's MSAA %s)", bd.Width, bd.Height,
+             g_dof.resolve == DOF_RESOLVE_NVAPI ? "kept, its depth resolved through NvAPI (checked at the first resolve)"
+             : g_dof.resolve == DOF_RESOLVE_RESZ ? "kept, its depth resolved through RESZ (checked at the first resolve)"
+             : "dropped while it is on, SMAA in its place");
 }
 
 // The blur, from the scene in 'src' and z, drawn into the game's own target.
@@ -427,7 +628,7 @@ static void DofSceneEnd() {
     if (!DofScreenSize(target, &td)) return;           // a scene drawn into a texture: not the view
     if (!g_dof.zUsed) {                                 // (its depth not the screen's size)
         static int s_logged;
-        if (!s_logged++) RLog("aiming depth of field: the view was drawn without a depth buffer of the screen's size");
+        if (!s_logged++) RLog("depth of field: the view was drawn without a depth buffer of the screen's size");
         return;
     }
     if (!Common_Ensure(d)) return;                      // (Dof_OnPresent copies the twins then)
@@ -450,7 +651,8 @@ static void DofSceneEnd() {
         return;
     }
     IDirect3DTexture9* src = 0;
-    if (DofTwin* t = DofTwinOf(target)) src = t->tex;
+    DofTwin* twin = DofTwinOf(target);
+    if (twin) src = twin->tex;
     else {                                              // the game's own single-sampled target: copied
         if (g_dof.copy.tex && g_dof.copyFmt != td.Format) DofFree(g_dof.copy);
         g_internal = true;
@@ -462,13 +664,17 @@ static void DofSceneEnd() {
     g_dof.done = 1;
     g_internal = true;
     g_b.sb->Capture();
+    // drawn with the game's MSAA: its depth resolved (not: no blur this frame, the next in twins)
+    const bool depth = !g_dof.msDS || DofResolveMultisampled(d, g_dof.msDS, target, src ? g_dof.copy.surf : 0);
     SetCommonState(d);
-    const HRESULT hr = src ? DofDraw(d, target, src) : E_FAIL;
+    if (twin)                                           // drawn without the game's MSAA
+        if (IDirect3DTexture9* aa = Smaa_Apply(d, src, g_dof.z.tex)) src = aa;
+    const HRESULT hr = !depth ? S_OK : src ? DofDraw(d, target, src) : E_FAIL;
     if (FAILED(hr)) {
         g_dof.failed = 1;
         g_dof.failedAt = GetTickCount();
         static int s_logged;
-        if (!s_logged++) RLog("aiming depth of field: drawing it failed (%08lX, %s), tried again later", (unsigned long)hr,
+        if (!s_logged++) RLog("depth of field: drawing it failed (%08lX, %s), tried again later", (unsigned long)hr,
                               src ? "draw" : "no copy of the scene");
     } else {
         g_dof.missed = 0;
@@ -488,7 +694,7 @@ static void Dof_OnPresent(IDirect3DDevice9* d) {
         g_dof.hold = 1;
         g_dof.strength = 0.0f;
         static int s_logged;
-        if (!s_logged++) RLog("aiming depth of field: frames without the 3D view: held until it is drawn again");
+        if (!s_logged++) RLog("depth of field: frames without the 3D view: held until it is drawn again");
     }
     if (!g_dof.done && g_dof.nTwin && Common_Ensure(d) && g_dof.psCopy) {
         g_internal = true;
@@ -511,7 +717,8 @@ static void Dof_OnPresent(IDirect3DDevice9* d) {
     DofRebindReal(d);
 }
 
-// H_FpCalcView site 0 (UGameEngine::Draw): aiming (or in a camera view) or not.
+// H_FpCalcView site 0 (UGameEngine::Draw, after first_person.inc's FpCalcView): aiming, in a camera
+// view or in first person at Sam's eyes, or not.
 static void Dof_OnView(void* ctrl) {
     if (!g_cfg.dofOn || !g_dof.dev) return;
     static LARGE_INTEGER s_last, s_freq;
@@ -537,8 +744,9 @@ static void Dof_OnView(void* ctrl) {
                        (!_wcsicmp(g_fpState, L"s_EEV") || !_wcsicmp(g_fpState, L"S_Camera") ||
                         !_wcsicmp(g_fpState, L"s_OpticCable"));
     const int throwing = kind >= 0 && !_wcsicmp(g_fpState, L"s_Throw");   // aiming a throw
+    const int firstPerson = kind >= 0 && g_cfg.dofFirstPerson && g_fpEyesView;
     const int aiming = ((kind == 6 || throwing) && g_cfg.aimingDof && _wcsicmp(g_fpState, L"s_SwitchAttachment")) ||
-                       camera;
+                       camera || firstPerson;
     g_dof.warpView = rm != DOF_RENDMAP_NORMAL || camera;
     static HcBool s_leftProp;                           // changing hands (Q): the focus is held meanwhile
     static int s_lastLeft = -1;
@@ -604,8 +812,13 @@ extern "C" void __stdcall DofWarp_C(BYTE* magma) {
             d->GetRenderTarget(0, &rt);
             d->GetDepthStencilSurface(&ds);
             g_b.sb->Capture();
+            // drawn with the game's MSAA: its depth resolved (not: no blur this frame)
+            const bool depth = !g_dof.msDS || DofResolveMultisampled(d, g_dof.msDS, g_dof.msRT, g_dof.out.surf);
             SetCommonState(d);
-            const HRESULT hr = DofDraw(d, g_dof.out.surf, scene);
+            IDirect3DTexture9* src = scene;
+            if (g_dof.twinUsed)                         // drawn without the game's MSAA
+                if (IDirect3DTexture9* aa = Smaa_Apply(d, scene, g_dof.z.tex)) src = aa;
+            const HRESULT hr = depth ? DofDraw(d, g_dof.out.surf, src) : E_FAIL;
             if (rt) o_SetRenderTarget(d, 0, rt);                // first: it resets the viewport
             o_SetDepthStencilSurface(d, ds);
             g_b.sb->Apply();
@@ -642,11 +855,19 @@ static void __attribute__((thiscall)) H_DofScene(void* node, void* ri, int a, vo
     DofSceneEnd();
 }
 
+// The shaders compiled ahead, on a thread of their own (compiled at the first blurred frame, they
+// stalled it).
+static DWORD WINAPI DofShaderWarm(void*) {
+    for (const char* h : {HLSL_DOF_FOCUS, HLSL_DOF_DOWN, HLSL_DOF_BLUR, HLSL_DOF_COPY, HLSL_DOF_COMP}) HlslCode(h, true);
+    Smaa_Warm();
+    return 0;
+}
+
 static void ApplyDofHooks() {
     if (!g_cfg.dofOn) return;
     const BYTE call[1] = {0xE8};
     if (!Check(DOF_SITE_SCENE, call, 1) || Rel32Target(DOF_SITE_SCENE) != VA(DOF_FUNC_SCENE)) {
-        RLog("aiming depth of field: scene site not matching, off");
+        RLog("depth of field: scene site not matching, off");
         g_cfg.dofOn = 0;
         return;
     }
@@ -655,5 +876,7 @@ static void ApplyDofHooks() {
     const BYTE jmp[1] = {0xE9};
     g_dof.fishOff = Check(DOF_SITE_WARP, jmp, 1) && Rel32Target(DOF_SITE_WARP) == (DWORD)FishEyeDip_Hook;
     if (g_dof.fishOff || Check(DOF_SITE_WARP, stock, 6)) PatchRel32(DOF_SITE_WARP, 0xE9, (void*)DofWarpDip_Hook);
-    else RLog("aiming depth of field: goggles warp site not matching (blur not lined up in night vision)");
+    else RLog("depth of field: goggles warp site not matching (blur not lined up in night vision)");
+    Smaa_Sources();
+    if (HANDLE t = CreateThread(0, 0, DofShaderWarm, 0, 0, 0)) CloseHandle(t);
 }

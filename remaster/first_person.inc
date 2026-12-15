@@ -129,6 +129,7 @@ static const float FP_HEAD_TO_EYES = 8.0f;  // head bone (top of the neck) up to
 // played (g_hcSplinter): g_fpActive, updated at every view (FpUpdateActive).
 static int g_fpInstalled;   // the hooks are installed
 static int g_fpActive;      // first person is on
+static int g_fpEyesView;    // ... and this frame's view is drawn from Sam's eyes (dof.inc ApplyDoFToFirstPersonMode)
 static int g_fpLevelLive;   // a view of the level drawn since the last map or save load began (FpLevelGone)
 
 struct FpString { wchar_t* data; int num; int max; };   // FString (TArray<TCHAR>, num with the 0)
@@ -3543,6 +3544,7 @@ static void FpUpdateActive() {
 
 static void FpCalcView(int site, void* ctrl, void** viewActor, float* loc, int* rot) {
     if (site == 0) {
+        g_fpEyesView = 0;
         g_fpLevelLive = 1;
         FpUpdateActive();
         static int s_offCamP = -2;
@@ -3618,6 +3620,7 @@ static void FpCalcView(int site, void* ctrl, void** viewActor, float* loc, int* 
     if (site == 0 && own && rot) { g_fpViewYaw = rot[1]; g_fpViewPitch = rot[0]; g_fpHaveYaw = 1; g_fpYawTime = GetTickCount(); }
     if (site == 0 && own && (g_fpFree || g_fpFaceOnly) && rot) FpFaceView(rot[1]);
     const int fp = own && FpViewEyes(eyes, site == 0);
+    if (site == 0) g_fpEyesView = fp;
     if (site == 0 && own) {     // back to a wall, looking round its corner (FP_STW_PEEK_*)
         static HcBool s_peek = {-2, 0};
         static LARGE_INTEGER s_last, s_freq;

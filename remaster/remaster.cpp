@@ -51,7 +51,8 @@ struct Config {
     float dofFocusStart;       // ... DepthOfFieldFocusStartDepth / EndDepth: depth steps (linearized, 0..1)
     float dofFocusEnd;         //     the focus time grows from (0 ms) / reaches DepthOfFieldFocusTime at
     int   dofCameras;          // ... ApplyDoFToCameras: in the EEV, sticky camera and optic cable views
-    int   dofOn;               // either of the two (dof.inc's hooks are installed)
+    int   dofFirstPerson;      // ... ApplyDoFToFirstPersonMode: all the time in first person (at Sam's eyes)
+    int   dofOn;               // any of the three (dof.inc's hooks are installed)
     float pistolReticleSettleMult;  // 0 = always focused, 1 = original
     float rifleReticleSettleMult;   // 0 = always focused, 1 = original
     float pistolMovePenaltyMult;    // reticle spread while moving: 0 = none, 1 = original
@@ -249,7 +250,8 @@ static void LoadConfig(const char* dir) {
     if (g_cfg.dofFocusStart > 1.0f) g_cfg.dofFocusStart = 1.0f;
     if (g_cfg.dofFocusEnd > 1.0f) g_cfg.dofFocusEnd = 1.0f;
     g_cfg.dofCameras        = IniI("Effects", "ApplyDoFToCameras", 1, ini) ? 1 : 0;
-    g_cfg.dofOn = (g_cfg.aimingDof || g_cfg.dofCameras) && g_cfg.aimingDofStrength > 0.0f;
+    g_cfg.dofFirstPerson    = IniI("Effects", "ApplyDoFToFirstPersonMode", 1, ini) ? 1 : 0;
+    g_cfg.dofOn = (g_cfg.aimingDof || g_cfg.dofCameras || g_cfg.dofFirstPerson) && g_cfg.aimingDofStrength > 0.0f;
     g_cfg.disableCargoSway  = IniI("Camera", "DisableCargoShipSway", 0, ini);
     g_cfg.disableFishEye    = IniI("Camera", "DisableFishEyeVision", 0, ini);
     g_cfg.pistolReticleSettleMult = IniF("Weapons", "PistolReticleSettleMult", 0.75f, ini);
@@ -659,6 +661,7 @@ static void PatchCall6(DWORD va, void* target);
 #include "minimal_hud.inc"
 #include "overlay_text.inc"
 #include "dialog.inc"
+#include "smaa.inc"
 #include "dof.inc"
 #include "lang_fallback.inc"
 #include "fonts.inc"

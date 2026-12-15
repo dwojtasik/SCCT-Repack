@@ -19,8 +19,9 @@ read from ``Remaster.ini``:
     [Pyramid]   Size of the coarse glow pyramid (bloom and vision modes), ReduceThermalBlooming
     [Bloom]     glow fixes for every post-process path, modern HDR bloom
     [Effects]   DepthOfFieldStrength, DepthOfFieldFocusTime / FocusStartDepth / FocusEndDepth,
-                ApplyDoFToAiming / ApplyDoFToCameras
-                (depth of field while aiming and in the camera views)
+                ApplyDoFToAiming / ApplyDoFToCameras / ApplyDoFToFirstPersonMode
+                (depth of field while aiming, in the camera views and in first person;
+                the game's MSAA kept where the driver can resolve its depth, else SMAA)
     [Camera]    DisableCargoShipSway / DisableFishEyeVision
     [Weapons]   Pistol/RifleAccuracyBase, Pistol/RifleMoveSpeedPenaltyMult,
                 Pistol/RifleReticleSettleMult
@@ -196,6 +197,9 @@ ApplyDoFToAiming=1
 ; 1 = applies DoF to camera views: EEV, sticky cameras and the optic cable
 ; 0 = off
 ApplyDoFToCameras=1
+; 1 = applies DoF to FPP mode (always ON)
+; 0 = off
+ApplyDoFToFirstPersonMode=1
 ; ----------------------------------------------------------------------------------------------------
 
 
@@ -556,6 +560,9 @@ ApplyDoFToAiming=1
 ; 1 = applies DoF to camera views: EEV, sticky cameras and the optic cable
 ; 0 = off
 ApplyDoFToCameras=1
+; 1 = applies DoF to FPP mode (always ON)
+; 0 = off
+ApplyDoFToFirstPersonMode=1
 ; ----------------------------------------------------------------------------------------------------
 """
 

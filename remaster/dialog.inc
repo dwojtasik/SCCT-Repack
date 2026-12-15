@@ -124,8 +124,6 @@ static int      g_locLoading;
 static int      g_locInited;
 static int      g_pauseTrustShown = 1;
 static int      g_loadStarted;
-static int      g_dlgWasPaused;
-static DWORD    g_dlgPauseStart;
 static int      g_missionLocLoaded[12];
 static char     g_lastBarkKey[80];
 static DWORD    g_lastBarkAt;
@@ -2108,7 +2106,6 @@ extern "C" void OnGameLoad() {
     g_dlgLastSoundAt = 0;
     g_pendingDlgN = 0;
     g_dlgDirty++;
-    g_dlgWasPaused = 0;
     LeaveCriticalSection(&g_dlgLock);
 }
 
@@ -3433,25 +3430,17 @@ static int GameIsPaused() {
     return shown != 0;
 }
 
+// The back buffer's size, asked every time: a device reset may change it (a resolution change)
+// and keep the device.
 static int DlgBackSize(IDirect3DDevice9* d, UINT* sw, UINT* sh) {
-    static UINT w, h;
-    static IDirect3DDevice9* dev;
-    if (w && h && dev == d) {
-        *sw = w;
-        *sh = h;
-        return 1;
-    }
     IDirect3DSurface9* bb = 0;
     if (FAILED(d->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &bb)) || !bb) return 0;
     D3DSURFACE_DESC bd;
-    bb->GetDesc(&bd);
+    const bool got = SUCCEEDED(bb->GetDesc(&bd));
     bb->Release();
-    if (!bd.Width || !bd.Height) return 0;
-    w = bd.Width;
-    h = bd.Height;
-    dev = d;
-    *sw = w;
-    *sh = h;
+    if (!got || !bd.Width || !bd.Height) return 0;
+    *sw = bd.Width;
+    *sh = bd.Height;
     return 1;
 }
 
@@ -3608,22 +3597,39 @@ static void Dialog_OnPresent(IDirect3DDevice9* d) {
     if (MhOn() && !g_cfg.dialogOnMinimalHud) return;
 
     DWORD now = GetTickCount();
-    // Idle fast path (most frames): nothing on screen and no pause bookkeeping pending.
+    // The line's time on screen is taken from frame to frame while it is up, and only the time the
+    // game ran counts: the time it hides at moves on by the rest. Stood still: the pause menu up
+    // (GameIsPaused), or the level's time (LevelInfo.TimeSeconds) not moving (the menus' option
+    // pages, a resolution change or alt-tab resetting the device, a stall: frames not drawn).
+    static DWORD s_prevNow;
+    static float s_prevT;
+    static int   s_taken;                   // the last frame was taken (a line up then)
+    // Idle fast path (most frames): nothing on screen and nothing taken.
     // g_dlgHideAt is a single aligned DWORD; a stale read only delays the line by one frame.
-    if (!g_dlgWasPaused && (!g_dlgHideAt || now >= g_dlgHideAt)) return;
-    int paused = GameIsPaused();
-    if (paused) {
-        if (!g_dlgWasPaused) g_dlgPauseStart = now;
-        g_dlgWasPaused = 1;
-        return;
+    if (!s_taken && (!g_dlgHideAt || now >= g_dlgHideAt)) return;
+    const int paused = GameIsPaused();
+    float t = 0.0f;
+    const bool gameTime = LoLevelTime(LoLevelInfo(), &t) != 0;
+    if (s_taken) {
+        const DWORD wall = now - s_prevNow;
+        DWORD frozen = 0;
+        if (paused) {
+            frozen = wall;
+        } else if (gameTime && s_prevT >= 0.0f && t >= s_prevT) {
+            const float game = (t - s_prevT) * 1000.0f;
+            if (game <= 0.0f) frozen = wall;                                              // stood still
+            else if ((float)wall > game + 100.0f) frozen = (DWORD)((float)wall - game);   // a stall
+        }
+        if (frozen) {
+            EnterCriticalSection(&g_dlgLock);
+            if (g_dlgHideAt) g_dlgHideAt += frozen;
+            LeaveCriticalSection(&g_dlgLock);
+        }
     }
-    if (g_dlgWasPaused) {
-        DWORD pausedFor = now - g_dlgPauseStart;
-        EnterCriticalSection(&g_dlgLock);
-        if (g_dlgHideAt) g_dlgHideAt += pausedFor;
-        LeaveCriticalSection(&g_dlgLock);
-        g_dlgWasPaused = 0;
-    }
+    s_taken = g_dlgHideAt && now < g_dlgHideAt;
+    s_prevNow = now;
+    s_prevT = gameTime ? t : -1.0f;
+    if (paused || !s_taken) return;
 
     UINT sw = 0, sh = 0;
     if (!DlgBackSize(d, &sw, &sh)) return;
