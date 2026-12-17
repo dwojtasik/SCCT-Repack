@@ -1,0 +1,38 @@
+; Splinter Cell: Chaos Theory Remaster - Russian texts (UTF-8).
+; Each line is Key=Text; a key missing here uses Remastered.int (English).
+
+[Menus]
+; Texts the remaster adds to the menus that the game has no translation for.
+Statistics=СТАТИСТИКА
+
+[Difficulties]
+; New game difficulties after EXPERT (EnableCustomDifficulties).
+Hardcore=ХАРДКОР
+Realistic=РЕАЛИСТИЧНЫЙ
+IAmASplinterCell=Я - SPLINTER CELL
+
+[Loadout]
+; Mission briefing loadouts.
+CustomLoadout=СВОЁ СНАРЯЖЕНИЕ
+CustomLoadoutHint=ЛКМ: БОЛЬШЕ   ПКМ: МЕНЬШЕ
+NoItemsLoadout=БЕЗ СНАРЯЖЕНИЯ
+BringSC20K=ВЗЯТЬ SC-20K
+
+[Settings]
+; The REMASTERED settings page. On / Off: a checkbox's value where the game's own is too long.
+Default=ПО УМОЛЧАНИЮ
+TextLanguage=ЯЗЫК ТЕКСТА
+AudioLanguage=ЯЗЫК ОЗВУЧКИ
+Dialogs=СУБТИТРЫ
+DialogFont=РАЗМЕР СУБТИТРОВ
+VideoDialogs=СУБТИТРЫ В ВИДЕО
+VideoFont=РАЗМЕР СУБТИТРОВ В ВИДЕО
+HideSpeaker=СКРЫТЬ ИМЯ ГОВОРЯЩЕГО
+PyramidSize=РАЗМЕР ПИРАМИДЫ
+DofStrength=СИЛА ГЛУБИНЫ РЕЗКОСТИ
+DofFirstPerson=ГЛУБИНА РЕЗКОСТИ ОТ 1-ГО ЛИЦА
+DofAiming=ГЛУБИНА РЕЗКОСТИ ПРИ ПРИЦЕЛЕ
+DofCameras=ГЛУБИНА РЕЗКОСТИ В КАМЕРАХ
+ShoulderLight=РЕАГИРУЮЩИЙ ФОНАРЬ НА ПЛЕЧЕ
+FishEye=БЕЗ ЭФФЕКТА «РЫБИЙ ГЛАЗ»
+CargoSway=БЕЗ КАЧКИ СУХОГРУЗА

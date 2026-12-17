@@ -863,8 +863,11 @@ static DWORD WINAPI DofShaderWarm(void*) {
     return 0;
 }
 
+// At start-up, or later when the settings page turns depth of field on (settings_page.inc).
+static int g_dofHooked;   // the hooks are in
+
 static void ApplyDofHooks() {
-    if (!g_cfg.dofOn) return;
+    if (!g_cfg.dofOn || g_dofHooked) return;
     const BYTE call[1] = {0xE8};
     if (!Check(DOF_SITE_SCENE, call, 1) || Rel32Target(DOF_SITE_SCENE) != VA(DOF_FUNC_SCENE)) {
         RLog("depth of field: scene site not matching, off");
@@ -872,6 +875,7 @@ static void ApplyDofHooks() {
         return;
     }
     PatchRel32(DOF_SITE_SCENE, 0xE8, (void*)H_DofScene);
+    g_dofHooked = 1;
     const BYTE stock[6] = {0x8B, 0x8E, 0xD8, 0x56, 0x00, 0x00};   // mov ecx, [esi+56D8h]
     const BYTE jmp[1] = {0xE9};
     g_dof.fishOff = Check(DOF_SITE_WARP, jmp, 1) && Rel32Target(DOF_SITE_WARP) == (DWORD)FishEyeDip_Hook;

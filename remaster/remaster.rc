@@ -29,3 +29,17 @@ BEGIN
         VALUE "Translation", 0x0409, 1200
     END
 END
+
+// The remaster's texts, as built in (loadout.inc: under the Localization\Remastered.<lang> files).
+// Paths from the repository root (build_dll.bat runs windres there).
+REMASTERED_INT RCDATA "scct/data/Localization/Remastered.int"
+REMASTERED_FRA RCDATA "scct/data/Localization/Remastered.fra"
+REMASTERED_DEU RCDATA "scct/data/Localization/Remastered.deu"
+REMASTERED_ESP RCDATA "scct/data/Localization/Remastered.esp"
+REMASTERED_ITA RCDATA "scct/data/Localization/Remastered.ita"
+REMASTERED_POL RCDATA "scct/data/Localization/Remastered.pol"
+REMASTERED_RUS RCDATA "scct/data/Localization/Remastered.rus"
+REMASTERED_CZE RCDATA "scct/data/Localization/Remastered.cze"
+REMASTERED_HUN RCDATA "scct/data/Localization/Remastered.hun"
+REMASTERED_PRT RCDATA "scct/data/Localization/Remastered.prt"
+REMASTERED_SVK RCDATA "scct/data/Localization/Remastered.svk"

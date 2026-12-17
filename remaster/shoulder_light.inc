@@ -475,8 +475,11 @@ static void ApplyShoulderLight(void* level) {
     }
 }
 
+// At start-up, or later when the settings page turns the light on (settings_page.inc).
 static void ApplyShoulderLightHooks() {
-    if (!g_cfg.reactiveShoulderLight) return;
+    static int s_hooked;
+    if (!g_cfg.reactiveShoulderLight || s_hooked) return;
+    s_hooked = 1;
     const BYTE call[1] = {0xE8};
     for (int k = 0; k < 2; k++)
         if (!Check(SL_SITE_HSV[k], call, 1) || Rel32Target(SL_SITE_HSV[k]) != VA(SL_FUNC_HSV)) {
@@ -487,3 +490,10 @@ static void ApplyShoulderLightHooks() {
     for (int k = 0; k < 2; k++) PatchRel32(SL_SITE_HSV[k], 0xE8, (void*)SlHsvThunk);
 }
 
+// The settings page turned the light off: the materials and SamC_D get their own colours back.
+static void Shoulder_Off() {
+    SlPaint(SL_DEFAULT);
+    SlPaintTex(SL_DEFAULT);
+    g_slState = -1;
+    g_slLevelInfo = 0;   // (on again: the materials are collected anew)
+}

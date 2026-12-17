@@ -289,6 +289,9 @@ static void* LevelInfoOf(void* level) {
 static int   g_rockOff = -2;
 static DWORD g_rockMask;
 
+static void* g_rockInfo;    // the level info cleared last, and its own bCameraRocking bit
+static DWORD g_rockOrig;
+
 static void ClearCameraRocking(void* level) {
     void* info = LevelInfoOf(level);
     if (!info) return;
@@ -299,7 +302,18 @@ static void ClearCameraRocking(void* level) {
         g_rockMask = *(DWORD*)((BYTE*)prop + 84);
         if (!g_rockMask || (g_rockMask & (g_rockMask - 1))) { g_rockOff = -1; return; }
     }
-    if (g_rockOff >= 0) *(DWORD*)((BYTE*)info + g_rockOff) &= ~g_rockMask;
+    if (g_rockOff < 0) return;
+    if (info != g_rockInfo) {               // the level's own value, for the settings page
+        g_rockInfo = info;
+        g_rockOrig = *(DWORD*)((BYTE*)info + g_rockOff) & g_rockMask;
+    }
+    *(DWORD*)((BYTE*)info + g_rockOff) &= ~g_rockMask;
+}
+
+// The settings page let the cargo ship sway again: the level's own value back.
+static void RestoreCameraRocking() {
+    if (g_rockInfo && g_rockOff >= 0 && ObjPtrOk(g_rockInfo)) *(DWORD*)((BYTE*)g_rockInfo + g_rockOff) |= g_rockOrig;
+    g_rockInfo = 0;
 }
 
 // Cache only successful offsets (-2 = unknown). Never lock in a miss.
@@ -530,10 +544,19 @@ asm(
     "    ret $4\n"
 );
 
+static const BYTE FISHEYE_STOCK[6] = {0x8B, 0x8E, 0xD8, 0x56, 0x00, 0x00};  // mov ecx, [esi+0x56D8]
+
 static bool ApplyFishEyeDisable() {
-    const BYTE stock[6] = {0x8B, 0x8E, 0xD8, 0x56, 0x00, 0x00};  // mov ecx, [esi+0x56D8]
-    if (!Check(SITE_FISHEYE_DIP, stock, 6)) return false;
+    if (!Check(SITE_FISHEYE_DIP, FISHEYE_STOCK, 6)) return false;
     PatchRel32(SITE_FISHEYE_DIP, 0xE9, (void*)FishEyeDip_Hook);
+    return true;
+}
+
+// The settings page turned the warp back on (dof.inc's own hook at the site: settings_page.inc).
+static bool RestoreFishEye() {
+    const BYTE jmp[1] = {0xE9};
+    if (!Check(SITE_FISHEYE_DIP, jmp, 1) || Rel32Target(SITE_FISHEYE_DIP) != (DWORD)FishEyeDip_Hook) return false;
+    WriteMem(VA(SITE_FISHEYE_DIP), FISHEYE_STOCK, 6);
     return true;
 }
 

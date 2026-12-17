@@ -8,7 +8,7 @@
 // go back to the OPSAT, and closing the OPSAT (EXIT, its key) closes the page. The page is refilled every second
 // while open, so the mission time keeps running. Nothing is written: the fill only reads the
 // mission manager's counters and the profile totals.
-// The menu text is STATISTICS ([LocalizationKeys] Statistics.<lang> in Remaster.ini, else the
+// The menu text is STATISTICS (Statistics in Localization\Remastered.<lang>, else the
 // built-in translation); the button texts are the ones the OPSAT pages use (Keys K_Opsat,
 // Computer Exit).
 // REALISTIC (hardcore.inc): the page opens ST_REALISTIC_USES times a level, the row ending with
@@ -32,6 +32,7 @@ static const DWORD ST_FUNC_CMR_CLICK  = 0x10B33180;
 static const DWORD ST_GLOBAL_B_OBJ    = 0x1122D674;   // hash of B_Objectives
 static const DWORD ST_GLOBAL_B_NEXT   = 0x1122D67C;   // hash of B_NextMission
 static const DWORD ST_FUNC_BUTTON_TEXT = 0x10B71F10;  // cdecl(page, hash, section, key, package, 1)
+static const DWORD ST_FUNC_WSTR_ASSIGN = 0x10AD8220;  // std::wstring: thiscall(wchar*, length)
 static const DWORD ST_FUNC_PLAYER     = 0x10A0E220;   // thiscall: player list (manager +4h)
 static const DWORD ST_FUNC_PC         = 0x10A45B50;   // thiscall(index byte) on list +64h: controller
 static const DWORD ST_FUNC_NODE_ENABLE = 0x10D32E70;  // node: enabled flag (+4Ch bit 1), thiscall(bool)
@@ -210,6 +211,18 @@ static void StRowShowUses(void* list) {
     if (s[len - 1] != L')' || s[len - 3] != L'(' || s[len - 2] < L'0' || s[len - 2] > L'9') return;
     s[len - 2] = (wchar_t)(L'0' + (g_stUsesLeft < 0 ? 0 : g_stUsesLeft > 9 ? 9 : g_stUsesLeft));
     g_stRowDirty = 1;   // laid out again next frame (not inside the list's own click)
+}
+
+// The text language changed (settings page): our row's text in it (laid out again next frame).
+static void StRelabelRow() {
+    BYTE* list = (BYTE*)g_stList;
+    if (!list || !ObjPtrOk(list) || g_stIndex < 0 || g_stIndex >= LoListCount(list)) return;
+    BYTE* row = *(BYTE**)(list + LIST_ITEMS_BEGIN) + g_stIndex * LIST_ITEM_SIZE;
+    wchar_t text[96];
+    StRowText(text, 96);
+    typedef void (__attribute__((thiscall)) *AssignFn)(void*, const wchar_t*, unsigned);
+    ((AssignFn)VA(ST_FUNC_WSTR_ASSIGN))(row, text, (unsigned)wcslen(text));
+    g_stRowDirty = 1;
 }
 
 // REALISTIC, no uses left: our row (the list's last) is taken out of the OPSAT main menu. The

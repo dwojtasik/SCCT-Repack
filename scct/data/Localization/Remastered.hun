@@ -1,0 +1,38 @@
+; Splinter Cell: Chaos Theory Remaster - Hungarian texts (UTF-8).
+; Each line is Key=Text; a key missing here uses Remastered.int (English).
+
+[Menus]
+; Texts the remaster adds to the menus that the game has no translation for.
+Statistics=STATISZTIKA
+
+[Difficulties]
+; New game difficulties after EXPERT (EnableCustomDifficulties).
+Hardcore=HARDCORE
+Realistic=VALÓSÁGHŰ
+IAmASplinterCell=SPLINTER CELL VAGYOK
+
+[Loadout]
+; Mission briefing loadouts.
+CustomLoadout=EGYÉNI FELSZERELÉS
+CustomLoadoutHint=BAL: TÖBB   JOBB: KEVESEBB
+NoItemsLoadout=NINCS FELSZERELÉS
+BringSC20K=SC-20K VITELE
+
+[Settings]
+; The REMASTERED settings page. On / Off: a checkbox's value where the game's own is too long.
+Default=ALAPÉRTELMEZETT
+TextLanguage=SZÖVEG NYELVE
+AudioLanguage=HANG NYELVE
+Dialogs=FELIRATOK
+DialogFont=FELIRATOK MÉRETE
+VideoDialogs=VIDEÓK FELIRATAI
+VideoFont=VIDEÓFELIRATOK MÉRETE
+HideSpeaker=BESZÉLŐ NEVÉNEK ELREJTÉSE
+PyramidSize=PIRAMIS MÉRETE
+DofStrength=MÉLYSÉGÉLESSÉG ERŐSSÉGE
+DofFirstPerson=MÉLYSÉGÉLESSÉG FPS NÉZETBEN
+DofAiming=MÉLYSÉGÉLESSÉG CÉLZÁSKOR
+DofCameras=MÉLYSÉGÉLESSÉG KAMERANÉZETBEN
+ShoulderLight=REAGÁLÓ VÁLLFÉNY
+FishEye=HALSZEMOPTIKA NÉLKÜL
+CargoSway=TEHERHAJÓ RINGATÁSA NÉLKÜL

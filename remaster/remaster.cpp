@@ -117,7 +117,7 @@ struct Config {
     int   dialogSpeakerColorN;
 };
 static void LoadDialogConfig(const char* ini);
-static void LoLoadLocKeys(const char* ini);   // loadout.inc: [LocalizationKeys]
+static void LoLoadLocKeys();   // loadout.inc: Localization\Remastered.<lang>
 static Config g_cfg;
 
 static const int BASE_WIDTH = 256;   // width of the original glow base level
@@ -214,9 +214,12 @@ static bool EnhancedInstalled() {
     return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
 }
 
+static char g_iniPath[MAX_PATH];   // Remaster.ini (settings_page.inc writes it)
+
 static void LoadConfig(const char* dir) {
     char ini[MAX_PATH];
     snprintf(ini, sizeof ini, "%sRemaster.ini", dir);
+    snprintf(g_iniPath, sizeof g_iniPath, "%s", ini);
     snprintf(g_logPath, sizeof g_logPath, "%sRemaster.log", dir);
     DeleteFileA(g_logPath);
     RLog("Remaster %s log", "2.0.1");
@@ -280,7 +283,7 @@ static void LoadConfig(const char* dir) {
     if (hz > 1000) hz = 1000;
     g_cfg.highFpsTickrate = hz;
     g_cfg.enableCustomLoadouts = IniI("Gameplay", "EnableCustomLoadouts", 1, ini);
-    LoLoadLocKeys(ini);
+    LoLoadLocKeys();
     g_cfg.opsatStatistics = IniI("Gameplay", "EnableOpsatStatistics", 1, ini);
     g_cfg.opsatCentering  = IniI("Gameplay", "EnableOpsatCentering", 1, ini);
     g_cfg.fixBathhouseVent = IniI("Fixes", "FixBathhouseVentEnemySpotted",
@@ -663,8 +666,10 @@ static void PatchCall6(DWORD va, void* target);
 #include "dialog.inc"
 #include "smaa.inc"
 #include "dof.inc"
+#include "settings_page.inc"
 #include "lang_fallback.inc"
 #include "fonts.inc"
+#include "ui_reload.inc"
 #include "bink.inc"
 #include "loading_pump.inc"
 #include "video_transcript.inc"
@@ -937,6 +942,8 @@ static bool InstallGameHooks() {
     ApplyBink4K();
     ApplyDofHooks();
     ApplySoftLightHooks();
+    ApplySettingsPage();
+    ApplyUiReloadCodeHooks();   // (Enhanced SCCT has looked for its patterns)
     if (g_cfg.enhanced && !GetModuleHandleA("EnhancedSCCT.asi"))
         RLog("Enhanced SCCT: EnhancedSCCT.asi not loaded (its fixes are not in place)");
     if (g_cfg.overrideBloom)
@@ -968,6 +975,7 @@ static bool InstallGameHooks() {
     g_origRelease = VA(FUNC_RELEASE);
     PatchRel32(SITE_RELEASE, 0xE9, (void*)ReleaseThunk);
     if (!g_cfg.enhanced) ApplyDeviceResetHooks();
+    g_pyrReady = true;
     ApplyPyramidSize(g_cfg.pyramidSize);
     ApplyThermalSumHook();
     return true;
@@ -1006,6 +1014,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID) {
         ApplyFirstPersonMode();
         ApplySoundFallback();
         ApplyLocFonts();
+        ApplyUiReloadHooks();   // (before any menu package loads its fonts)
     }
     return TRUE;
 }

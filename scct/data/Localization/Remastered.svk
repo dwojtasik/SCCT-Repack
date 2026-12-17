@@ -1,0 +1,38 @@
+; Splinter Cell: Chaos Theory Remaster - Slovak texts (UTF-8).
+; Each line is Key=Text; a key missing here uses Remastered.int (English).
+
+[Menus]
+; Texts the remaster adds to the menus that the game has no translation for.
+Statistics=ŠTATISTIKY
+
+[Difficulties]
+; New game difficulties after EXPERT (EnableCustomDifficulties).
+Hardcore=HARDCORE
+Realistic=REALISTICKÁ
+IAmASplinterCell=SOM SPLINTER CELL
+
+[Loadout]
+; Mission briefing loadouts.
+CustomLoadout=VLASTNÁ VÝBAVA
+CustomLoadoutHint=ĽTM: VIAC   PTM: MENEJ
+NoItemsLoadout=BEZ VÝBAVY
+BringSC20K=VZIAŤ SC-20K
+
+[Settings]
+; The REMASTERED settings page. On / Off: a checkbox's value where the game's own is too long.
+Default=PREDVOLENÝ
+TextLanguage=JAZYK TEXTU
+AudioLanguage=JAZYK ZVUKU
+Dialogs=TITULKY
+DialogFont=VEĽKOSŤ TITULKOV
+VideoDialogs=TITULKY VO VIDEÁCH
+VideoFont=VEĽKOSŤ TITULKOV VO VIDEÁCH
+HideSpeaker=SKRYŤ MENO HOVORIACEHO
+PyramidSize=VEĽKOSŤ PYRAMÍDY
+DofStrength=SILA HĹBKY OSTROSTI
+DofFirstPerson=HĹBKA OSTROSTI Z 1. OSOBY
+DofAiming=HĹBKA OSTROSTI PRI MIERENÍ
+DofCameras=HĹBKA OSTROSTI V KAMERÁCH
+ShoulderLight=REAKTÍVNE SVETLO NA PLECI
+FishEye=BEZ EFEKTU RYBIEHO OKA
+CargoSway=BEZ HOJDANIA NÁKLADNEJ LODE

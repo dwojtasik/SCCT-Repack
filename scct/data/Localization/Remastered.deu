@@ -1,0 +1,38 @@
+; Splinter Cell: Chaos Theory Remaster - German texts (UTF-8).
+; Each line is Key=Text; a key missing here uses Remastered.int (English).
+
+[Menus]
+; Texts the remaster adds to the menus that the game has no translation for.
+Statistics=STATISTIKEN
+
+[Difficulties]
+; New game difficulties after EXPERT (EnableCustomDifficulties).
+Hardcore=HARDCORE
+Realistic=REALISTISCH
+IAmASplinterCell=ICH BIN EIN SPLINTER CELL
+
+[Loadout]
+; Mission briefing loadouts.
+CustomLoadout=EIGENE AUSRÜSTUNG
+CustomLoadoutHint=LMT: MEHR   RMT: WENIGER
+NoItemsLoadout=KEINE AUSRÜSTUNG
+BringSC20K=SC-20K MITNEHMEN
+
+[Settings]
+; The REMASTERED settings page. On / Off: a checkbox's value where the game's own is too long.
+Default=STANDARD
+TextLanguage=TEXTSPRACHE
+AudioLanguage=AUDIOSPRACHE
+Dialogs=UNTERTITEL
+DialogFont=UNTERTITELGRÖSSE
+VideoDialogs=VIDEO-UNTERTITEL
+VideoFont=VIDEO-UNTERTITELGRÖSSE
+HideSpeaker=SPRECHERNAMEN AUSBLENDEN
+PyramidSize=PYRAMIDENGRÖSSE
+DofStrength=STÄRKE DER TIEFENSCHÄRFE
+DofFirstPerson=TIEFENSCHÄRFE IN DER EGO-SICHT
+DofAiming=TIEFENSCHÄRFE BEIM ZIELEN
+DofCameras=TIEFENSCHÄRFE IN KAMERAANSICHTEN
+ShoulderLight=REAKTIVE SCHULTERLAMPE
+FishEye=KEIN FISCHAUGENEFFEKT
+CargoSway=KEIN SCHWANKEN DES FRACHTERS

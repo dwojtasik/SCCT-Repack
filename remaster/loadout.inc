@@ -10,8 +10,8 @@
 //   GADGETS: sticky camera, sticky shocker, airfoil round, gas grenade, frag / flash / smoke grenade
 //   left click = one more, right click = one less (magazines for ammo, on / off for attachments)
 // Item and tab names come from the game's localization (Equipments), in capitals like the rest;
-// texts the game has no string for (CUSTOM, the click hint) come from Remaster.ini
-// [LocalizationKeys] <Key>.<lang>=<text> (UTF-8), for the current text language, else .int.
+// texts the game has no string for (CUSTOM, the click hint) come from Localization\Remastered.<lang>
+// (<Key>=<text>, UTF-8), for the current text language, else .int.
 //   keys: PgUp / PgDn or numpad 8 / 2 = pick (rifle panel, items, tab switch),
 //         Left / Right, numpad 4 / 6 or - / + = change it
 // Ammo is the total carried. The game gives each weapon / fitted attachment one loaded magazine
@@ -245,7 +245,7 @@ static const wchar_t* LoLocalize(const wchar_t* sec, const wchar_t* key, const w
 // Magma text for pol / svk / hun / rus / cze is not Unicode: the localization files and the
 // custom fonts keep those letters in single-byte cells (CP1250 / CP1251 bytes read as CP1252,
 // cze letters painted over Western cells; overlay_text.inc decodes it for the subtitles).
-// Real Unicode text (Remaster.ini) has to be put into the same cells to show.
+// Real Unicode text (Remastered.<lang>) has to be put into the same cells to show.
 static UINT OverlayCpForLang(const char* lang);                    // overlay_text.inc
 static void OverlayFixWide(wchar_t* s, int n, const char* lang);   // overlay_text.inc: Magma -> Unicode
 static void EffectiveTextLanguage(char* out, int n);               // lang_fallback.inc
@@ -270,9 +270,7 @@ static wchar_t LoCzeCell(wchar_t c) {   // inverse of OverlayMapCze
 }
 
 // Unicode -> the cells the current language's Magma font uses.
-static void LoToMagmaCells(wchar_t* s, int cap) {
-    char lang[8] = {};
-    EffectiveTextLanguage(lang, sizeof lang);
+static void LoToMagmaCellsIn(wchar_t* s, int cap, const char* lang) {
     if (!LoMagmaCellsLang(lang)) return;
     if (!_stricmp(lang, "cze")) {
         for (wchar_t* p = s; *p; p++) *p = LoCzeCell(*p);
@@ -287,6 +285,12 @@ static void LoToMagmaCells(wchar_t* s, int cap) {
     int k = 0;
     for (int i = 0; bytes[i] && k < cap - 1; i++) s[k++] = (wchar_t)(unsigned char)bytes[i];
     s[k] = 0;
+}
+
+static void LoToMagmaCells(wchar_t* s, int cap) {
+    char lang[8] = {};
+    EffectiveTextLanguage(lang, sizeof lang);
+    LoToMagmaCellsIn(s, cap, lang);
 }
 
 // Capitals for Magma text: back to Unicode first where the font uses byte cells (else the
@@ -308,24 +312,32 @@ static void LoLocText(const wchar_t* sec, const wchar_t* key, const wchar_t* pkg
     LoMagmaUpper(out, cap);
 }
 
-// [LocalizationKeys]: <Key>.<lang>=<text>, read once at startup (UTF-8, or the ANSI code page).
+// The remaster's texts: System\Localization\Remastered.<lang> (installed by remaster_patch), then
+// the same files built into the DLL (remaster.rc) for keys a file lacks or a file missing. Read
+// once at startup; every Key=Text line (any section) is kept as "<Key>.<lang>" (UTF-8, or the
+// ANSI code page), the first one read for a key winning.
 struct LoLocKey { char key[48]; wchar_t text[128]; };
-static LoLocKey g_loKeys[64];
+static LoLocKey g_loKeys[1024];
 static int g_loKeyN;
 
-// Store one "key=value" line of [LocalizationKeys] (value bytes UTF-8, else the ANSI code page).
-static void LoAddLocKey(const char* line, int len) {
+// Store one "key=value" line as "<key>.<lang>" (unless that key is already there).
+static void LoAddLocKey(const char* line, int len, const char* lang) {
     while (len > 0 && (*line == ' ' || *line == '\t')) { line++; len--; }
     while (len > 0 && (line[len - 1] == ' ' || line[len - 1] == '\t' || line[len - 1] == '\r')) len--;
-    if (len <= 0 || *line == ';' || *line == '#' || g_loKeyN >= 64) return;
+    const int cap = (int)(sizeof g_loKeys / sizeof g_loKeys[0]);
+    if (len <= 0 || *line == ';' || *line == '#' || g_loKeyN >= cap) return;
     const char* eq = (const char*)memchr(line, '=', len);
     if (!eq || eq == line) return;
     LoLocKey& k = g_loKeys[g_loKeyN];
     int kl = (int)(eq - line);
     while (kl > 0 && (line[kl - 1] == ' ' || line[kl - 1] == '\t')) kl--;
-    if (kl <= 0 || kl >= (int)sizeof k.key) return;
+    const int ll = (int)strlen(lang);
+    if (kl <= 0 || kl + 1 + ll >= (int)sizeof k.key) return;
     memcpy(k.key, line, kl);
-    k.key[kl] = 0;
+    k.key[kl] = '.';
+    memcpy(k.key + kl + 1, lang, ll + 1);
+    for (int i = 0; i < g_loKeyN; i++)
+        if (!_stricmp(g_loKeys[i].key, k.key)) return;
     const char* v = eq + 1;
     int vl = len - (int)(v - line);
     while (vl > 0 && (*v == ' ' || *v == '\t')) { v++; vl--; }
@@ -338,12 +350,38 @@ static void LoAddLocKey(const char* line, int len) {
     g_loKeyN++;
 }
 
-// Read [LocalizationKeys] straight from the file: the Windows INI functions pass a file without
-// a BOM through the ANSI code page, which breaks UTF-8 bytes such as the second byte of Ł or Ę.
-// UTF-8 (with or without BOM) and UTF-16 LE files are understood.
-static void LoLoadLocKeys(const char* ini) {
-    g_loKeyN = 0;
-    FILE* f = fopen(ini, "rb");
+// One Remastered.<lang>'s bytes: UTF-8 (with or without BOM) or UTF-16 LE.
+static void LoLoadLocText(const char* raw, long n, const char* lang) {
+    const char* text = raw;
+    char* conv = 0;
+    if (n >= 2 && (unsigned char)raw[0] == 0xFF && (unsigned char)raw[1] == 0xFE) {   // UTF-16 LE
+        int wn = (int)(n - 2) / 2;
+        int cb = WideCharToMultiByte(CP_UTF8, 0, (const wchar_t*)(raw + 2), wn, 0, 0, 0, 0);
+        conv = (char*)malloc(cb + 1);
+        if (!conv) return;
+        WideCharToMultiByte(CP_UTF8, 0, (const wchar_t*)(raw + 2), wn, conv, cb, 0, 0);
+        conv[cb] = 0;
+        text = conv;
+        n = cb;
+    } else if (n >= 3 && (unsigned char)raw[0] == 0xEF && (unsigned char)raw[1] == 0xBB &&
+               (unsigned char)raw[2] == 0xBF) {
+        text += 3;
+        n -= 3;
+    }
+    const char* end = text + n;
+    for (const char* p = text; p < end;) {
+        const char* e = p;
+        while (e < end && *e != '\n') e++;
+        const char* q = p;
+        while (q < e && (*q == ' ' || *q == '\t')) q++;
+        if (q < e && *q != '[') LoAddLocKey(p, (int)(e - p), lang);
+        p = e < end ? e + 1 : e;
+    }
+    free(conv);
+}
+
+static void LoLoadLocFile(const char* path, const char* lang) {
+    FILE* f = fopen(path, "rb");
     if (!f) return;
     fseek(f, 0, SEEK_END);
     long size = ftell(f);
@@ -354,55 +392,65 @@ static void LoLoadLocKeys(const char* ini) {
     size_t got = fread(raw, 1, size, f);
     fclose(f);
     raw[got] = raw[got + 1] = 0;
-    char* text = raw;
-    char* conv = 0;
-    long n = (long)got;
-    if (n >= 2 && (unsigned char)raw[0] == 0xFF && (unsigned char)raw[1] == 0xFE) {   // UTF-16 LE
-        int wn = (int)(n - 2) / 2;
-        int cb = WideCharToMultiByte(CP_UTF8, 0, (const wchar_t*)(raw + 2), wn, 0, 0, 0, 0);
-        conv = (char*)malloc(cb + 1);
-        if (!conv) { free(raw); return; }
-        WideCharToMultiByte(CP_UTF8, 0, (const wchar_t*)(raw + 2), wn, conv, cb, 0, 0);
-        conv[cb] = 0;
-        text = conv;
-        n = cb;
-    } else if (n >= 3 && (unsigned char)raw[0] == 0xEF && (unsigned char)raw[1] == 0xBB &&
-               (unsigned char)raw[2] == 0xBF) {
-        text += 3;
-        n -= 3;
-    }
-    int inSection = 0;
-    const char* end = text + n;
-    for (const char* p = text; p < end;) {
-        const char* e = p;
-        while (e < end && *e != '\n') e++;
-        const char* q = p;
-        while (q < e && (*q == ' ' || *q == '\t')) q++;
-        if (q < e && *q == '[') {
-            const char* c = (const char*)memchr(q, ']', e - q);
-            inSection = c && (c - q - 1) == 16 && !_strnicmp(q + 1, "LocalizationKeys", 16);
-        } else if (inSection) {
-            LoAddLocKey(p, (int)(e - p));
-        }
-        p = e < end ? e + 1 : e;
-    }
-    free(conv);
+    LoLoadLocText(raw, (long)got, lang);
     free(raw);
 }
 
+static void LoLoadLocKeys() {
+    g_loKeyN = 0;
+    char dir[MAX_PATH], pat[MAX_PATH];
+    SystemDir(dir, MAX_PATH);
+    snprintf(pat, sizeof pat, "%sLocalization\\Remastered.*", dir);
+    int files = 0;
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(pat, &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            const char* dot = strrchr(fd.cFileName, '.');
+            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || !dot || strlen(dot + 1) != 3) continue;
+            char lang[4], path[MAX_PATH];
+            for (int i = 0; i < 4; i++) lang[i] = (char)tolower((unsigned char)dot[1 + i]);
+            snprintf(path, sizeof path, "%sLocalization\\%s", dir, fd.cFileName);
+            LoLoadLocFile(path, lang);
+            files++;
+        } while (FindNextFileA(h, &fd));
+        FindClose(h);
+    }
+    const int fromFiles = g_loKeyN;
+    HMODULE self = 0;
+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       (LPCSTR)(void*)LoLoadLocKeys, &self);
+    static const char* const kLangs[] = {"int", "fra", "deu", "esp", "ita", "pol", "rus", "cze", "hun", "prt", "svk"};
+    for (const char* lang : kLangs) {
+        char name[32];
+        snprintf(name, sizeof name, "REMASTERED_%s", lang);
+        for (char* c = name; *c; c++) *c = (char)toupper((unsigned char)*c);
+        HRSRC r = self ? FindResourceA(self, name, MAKEINTRESOURCEA(10)) : 0;   // RT_RCDATA
+        HGLOBAL g = r ? LoadResource(self, r) : 0;
+        const char* data = g ? (const char*)LockResource(g) : 0;
+        if (data) LoLoadLocText(data, (long)SizeofResource(self, r), lang);
+    }
+    RLog("texts: %d Remastered.* files (%d texts), %d built-in texts", files, fromFiles, g_loKeyN - fromFiles);
+}
+
 // Text for <name> in the current text language, else English (.int), else 0.
-static const wchar_t* LoKeyText(const char* name) {
-    char lang[8] = {};
-    EffectiveTextLanguage(lang, sizeof lang);
+// Text for <name> in a text language, else English (.int), else 0.
+static const wchar_t* LoKeyTextIn(const char* name, const char* lang) {
     const char* tries[2] = {lang, "int"};
     for (int t = 0; t < 2; t++) {
-        if (!tries[t][0]) continue;
+        if (!tries[t] || !tries[t][0]) continue;
         char want[64];
         snprintf(want, sizeof want, "%s.%s", name, tries[t]);
         for (int i = 0; i < g_loKeyN; i++)
             if (!_stricmp(g_loKeys[i].key, want)) return g_loKeys[i].text;
     }
     return 0;
+}
+
+static const wchar_t* LoKeyText(const char* name) {
+    char lang[8] = {};
+    EffectiveTextLanguage(lang, sizeof lang);
+    return LoKeyTextIn(name, lang);
 }
 
 static const wchar_t* LoNoItemsName() {
@@ -595,7 +643,7 @@ static void LoCenterInRow(const wchar_t* text, wchar_t* out, int cap) {
     out[cap - 1] = 0;
 }
 
-// "BRING SC-20K": [LocalizationKeys] BringSC20K.<lang>, else built in.
+// "BRING SC-20K": BringSC20K in Remastered.<lang>, else built in.
 static void LoBringName(wchar_t* out, int cap) {
     const wchar_t* t = LoKeyText("BringSC20K");
     if (!t) {

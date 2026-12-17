@@ -37,6 +37,9 @@ read from ``Remaster.ini``:
                 EnableFirstPersonMode (first person camera, always on)
     [UI]        DisplayDialogs overlay, DialogShowVideos Bink transcript, DialogShowBarks P_Barks cues
 
+The remaster's own texts (menu entries, the REMASTERED settings page) are in
+``Localization\\Remastered.<lang>`` (UTF-8), installed with the DLL.
+
 4K Bink support is always on (no INI key).
 
 Older versions added a ``Remaster.dll`` import to the EXE (``.rmst`` section,
@@ -58,6 +61,8 @@ RMST_NAME = b".rmst\x00\x00\x00"  # section added by older versions of this patc
 REMASTER_BAK_SUFFIX = ".remaster.bak"
 
 DLL_SOURCE = Path(__file__).resolve().parent / "data" / "Remaster.dll"
+TEXTS_SOURCE = Path(__file__).resolve().parent / "data" / "Localization"  # Remastered.<lang>
+TEXTS_GLOB = "Remastered.*"
 PROXY_NAME = "AVIFIL32.dll"  # name the game loads the remaster under
 LEGACY_DLL_NAME = "Remaster.dll"  # name used by older versions
 DLL_MARKER = "Remaster_Version"  # export that identifies the remaster DLL
@@ -315,97 +320,6 @@ MinimalHUD=0
 EnableFirstPersonMode=0
 
 
-[LocalizationKeys]
-; Texts the remaster adds to the menus that the game has no translation for.
-; One line per language: <Key>.<language code>=<text> (codes as in [Localization]);
-; a language without a line uses the .int (English) one. Save this file as UTF-8.
-; CUSTOM entry of the mission briefing loadouts (also starts the editor title)
-CustomLoadout.cze=VLASTNÍ VÝBAVA
-CustomLoadout.deu=EIGENE AUSRÜSTUNG
-CustomLoadout.esp=PERSONALIZADO
-CustomLoadout.fra=PERSONNALISÉ
-CustomLoadout.hun=EGYÉNI FELSZERELÉS
-CustomLoadout.int=CUSTOM
-CustomLoadout.ita=PERSONALIZZATO
-CustomLoadout.pol=WŁASNE WYPOSAŻENIE
-CustomLoadout.prt=PERSONALIZADO
-CustomLoadout.rus=СВОЁ СНАРЯЖЕНИЕ
-CustomLoadout.svk=VLASTNÁ VÝBAVA
-; Mouse hint shown after it in the editor title
-CustomLoadoutHint.cze=LTM: VÍCE   PTM: MÉNĚ
-CustomLoadoutHint.deu=LMT: MEHR   RMT: WENIGER
-CustomLoadoutHint.esp=CLIC IZQ: MÁS   CLIC DER: MENOS
-CustomLoadoutHint.fra=CLIC G. : PLUS   CLIC D. : MOINS
-CustomLoadoutHint.hun=BAL: TÖBB   JOBB: KEVESEBB
-CustomLoadoutHint.int=LEFT CLICK: MORE   RIGHT CLICK: LESS
-CustomLoadoutHint.ita=CLIC SX: PIÙ   CLIC DX: MENO
-CustomLoadoutHint.pol=LPM: WIĘCEJ   PPM: MNIEJ
-CustomLoadoutHint.prt=ESQ.: MAIS   DIR.: MENOS
-CustomLoadoutHint.rus=ЛКМ: БОЛЬШЕ   ПКМ: МЕНЬШЕ
-CustomLoadoutHint.svk=ĽTM: VIAC   PTM: MENEJ
-; HARDCORE new game difficulty
-Hardcore.cze=HARDCORE
-Hardcore.deu=HARDCORE
-Hardcore.esp=EXTREMO
-Hardcore.fra=HARDCORE
-Hardcore.hun=HARDCORE
-Hardcore.int=HARDCORE
-Hardcore.ita=ESTREMO
-Hardcore.pol=HARDCORE
-Hardcore.prt=EXTREMO
-Hardcore.rus=ХАРДКОР
-Hardcore.svk=HARDCORE
-; REALISTIC new game difficulty (HARDCORE + minimal HUD)
-Realistic.cze=REALISTICKÁ
-Realistic.deu=REALISTISCH
-Realistic.esp=REALISTA
-Realistic.fra=RÉALISTE
-Realistic.hun=VALÓSÁGHŰ
-Realistic.int=REALISTIC
-Realistic.ita=REALISTICO
-Realistic.pol=REALISTYCZNY
-Realistic.prt=REALISTA
-Realistic.rus=РЕАЛИСТИЧНЫЙ
-Realistic.svk=REALISTICKÁ
-; I AM A SPLINTER CELL new game difficulty (REALISTIC in first person; SPLINTER CELL stays
-; untranslated)
-IAmASplinterCell.cze=JSEM SPLINTER CELL
-IAmASplinterCell.deu=ICH BIN EIN SPLINTER CELL
-IAmASplinterCell.esp=SOY UN SPLINTER CELL
-IAmASplinterCell.fra=JE SUIS UN SPLINTER CELL
-IAmASplinterCell.hun=SPLINTER CELL VAGYOK
-IAmASplinterCell.int=I AM A SPLINTER CELL
-IAmASplinterCell.ita=SONO UNO SPLINTER CELL
-IAmASplinterCell.pol=JESTEM SPLINTER CELL
-IAmASplinterCell.prt=SOU UM SPLINTER CELL
-IAmASplinterCell.rus=Я - SPLINTER CELL
-IAmASplinterCell.svk=SOM SPLINTER CELL
-; CUSTOM briefing loadout while playing HARDCORE (no ammo, no gadgets)
-NoItemsLoadout.cze=BEZ VYBAVENÍ
-NoItemsLoadout.deu=KEINE AUSRÜSTUNG
-NoItemsLoadout.esp=SIN EQUIPO
-NoItemsLoadout.fra=AUCUN ÉQUIPEMENT
-NoItemsLoadout.hun=NINCS FELSZERELÉS
-NoItemsLoadout.int=NO ITEMS
-NoItemsLoadout.ita=NESSUN OGGETTO
-NoItemsLoadout.pol=BEZ WYPOSAŻENIA
-NoItemsLoadout.prt=SEM EQUIPAMENTO
-NoItemsLoadout.rus=БЕЗ СНАРЯЖЕНИЯ
-NoItemsLoadout.svk=BEZ VÝBAVY
-; STATISTICS entry of the OPSAT menu (EnableOpsatStatistics)
-Statistics.cze=STATISTIKY
-Statistics.deu=STATISTIKEN
-Statistics.esp=ESTADÍSTICAS
-Statistics.fra=STATISTIQUES
-Statistics.hun=STATISZTIKA
-Statistics.int=STATISTICS
-Statistics.ita=STATISTICHE
-Statistics.pol=STATYSTYKI
-Statistics.prt=ESTATÍSTICAS
-Statistics.rus=СТАТИСТИКА
-Statistics.svk=ŠTATISTIKY
-
-
 [Pyramid]
 ; Size of the glow pyramid used by bloom and vision modes
 ; Original game value: 256
@@ -445,98 +359,6 @@ OutputDivisor=2
 FixLuminanceSource=1
 ; 1 = RGBA16F render targets, 0 = RGBA8
 UseFP16=1
-"""
-
-LOCALIZATION_KEYS_BLOCK = """
-[LocalizationKeys]
-; Texts the remaster adds to the menus that the game has no translation for.
-; One line per language: <Key>.<language code>=<text> (codes as in [Localization]);
-; a language without a line uses the .int (English) one. Save this file as UTF-8.
-; CUSTOM entry of the mission briefing loadouts (also starts the editor title)
-CustomLoadout.cze=VLASTNÍ VÝBAVA
-CustomLoadout.deu=EIGENE AUSRÜSTUNG
-CustomLoadout.esp=PERSONALIZADO
-CustomLoadout.fra=PERSONNALISÉ
-CustomLoadout.hun=EGYÉNI FELSZERELÉS
-CustomLoadout.int=CUSTOM
-CustomLoadout.ita=PERSONALIZZATO
-CustomLoadout.pol=WŁASNE WYPOSAŻENIE
-CustomLoadout.prt=PERSONALIZADO
-CustomLoadout.rus=СВОЁ СНАРЯЖЕНИЕ
-CustomLoadout.svk=VLASTNÁ VÝBAVA
-; Mouse hint shown after it in the editor title
-CustomLoadoutHint.cze=LTM: VÍCE   PTM: MÉNĚ
-CustomLoadoutHint.deu=LMT: MEHR   RMT: WENIGER
-CustomLoadoutHint.esp=CLIC IZQ: MÁS   CLIC DER: MENOS
-CustomLoadoutHint.fra=CLIC G. : PLUS   CLIC D. : MOINS
-CustomLoadoutHint.hun=BAL: TÖBB   JOBB: KEVESEBB
-CustomLoadoutHint.int=LEFT CLICK: MORE   RIGHT CLICK: LESS
-CustomLoadoutHint.ita=CLIC SX: PIÙ   CLIC DX: MENO
-CustomLoadoutHint.pol=LPM: WIĘCEJ   PPM: MNIEJ
-CustomLoadoutHint.prt=ESQ.: MAIS   DIR.: MENOS
-CustomLoadoutHint.rus=ЛКМ: БОЛЬШЕ   ПКМ: МЕНЬШЕ
-CustomLoadoutHint.svk=ĽTM: VIAC   PTM: MENEJ
-; HARDCORE new game difficulty
-Hardcore.cze=HARDCORE
-Hardcore.deu=HARDCORE
-Hardcore.esp=EXTREMO
-Hardcore.fra=HARDCORE
-Hardcore.hun=HARDCORE
-Hardcore.int=HARDCORE
-Hardcore.ita=ESTREMO
-Hardcore.pol=HARDCORE
-Hardcore.prt=EXTREMO
-Hardcore.rus=ХАРДКОР
-Hardcore.svk=HARDCORE
-; REALISTIC new game difficulty (HARDCORE + minimal HUD)
-Realistic.cze=REALISTICKÁ
-Realistic.deu=REALISTISCH
-Realistic.esp=REALISTA
-Realistic.fra=RÉALISTE
-Realistic.hun=VALÓSÁGHŰ
-Realistic.int=REALISTIC
-Realistic.ita=REALISTICO
-Realistic.pol=REALISTYCZNY
-Realistic.prt=REALISTA
-Realistic.rus=РЕАЛИСТИЧНЫЙ
-Realistic.svk=REALISTICKÁ
-; I AM A SPLINTER CELL new game difficulty (REALISTIC in first person; SPLINTER CELL stays
-; untranslated)
-IAmASplinterCell.cze=JSEM SPLINTER CELL
-IAmASplinterCell.deu=ICH BIN EIN SPLINTER CELL
-IAmASplinterCell.esp=SOY UN SPLINTER CELL
-IAmASplinterCell.fra=JE SUIS UN SPLINTER CELL
-IAmASplinterCell.hun=SPLINTER CELL VAGYOK
-IAmASplinterCell.int=I AM A SPLINTER CELL
-IAmASplinterCell.ita=SONO UNO SPLINTER CELL
-IAmASplinterCell.pol=JESTEM SPLINTER CELL
-IAmASplinterCell.prt=SOU UM SPLINTER CELL
-IAmASplinterCell.rus=Я - SPLINTER CELL
-IAmASplinterCell.svk=SOM SPLINTER CELL
-; CUSTOM briefing loadout while playing HARDCORE (no ammo, no gadgets)
-NoItemsLoadout.cze=BEZ VYBAVENÍ
-NoItemsLoadout.deu=KEINE AUSRÜSTUNG
-NoItemsLoadout.esp=SIN EQUIPO
-NoItemsLoadout.fra=AUCUN ÉQUIPEMENT
-NoItemsLoadout.hun=NINCS FELSZERELÉS
-NoItemsLoadout.int=NO ITEMS
-NoItemsLoadout.ita=NESSUN OGGETTO
-NoItemsLoadout.pol=BEZ WYPOSAŻENIA
-NoItemsLoadout.prt=SEM EQUIPAMENTO
-NoItemsLoadout.rus=БЕЗ СНАРЯЖЕНИЯ
-NoItemsLoadout.svk=BEZ VÝBAVY
-; STATISTICS entry of the OPSAT menu (EnableOpsatStatistics)
-Statistics.cze=STATISTIKY
-Statistics.deu=STATISTIKEN
-Statistics.esp=ESTADÍSTICAS
-Statistics.fra=STATISTIQUES
-Statistics.hun=STATISZTIKA
-Statistics.int=STATISTICS
-Statistics.ita=STATISTICHE
-Statistics.pol=STATYSTYKI
-Statistics.prt=ESTATÍSTICAS
-Statistics.rus=СТАТИСТИКА
-Statistics.svk=ŠTATISTIKY
 """
 
 EFFECTS_BLOCK = """
@@ -1604,6 +1426,12 @@ IAmASplinterCell.svk=SOM SPLINTER CELL
             end = m.end()
             text = text[:end] + ("" if text[:end].endswith("\n") else "\n") + insert + text[end:]
     text = _move_to_fixes_section(text)
+    # [LocalizationKeys] is gone: the remaster's texts are in Localization\Remastered.<lang>
+    while m := re.search(r"(?im)^\[LocalizationKeys\][ \t]*(?:\n|$)", text):
+        nxt = re.search(r"(?m)^\[", text[m.end():])
+        end = m.end() + nxt.start() if nxt else len(text)
+        text = text[: m.start()] + text[end:]
+        text = text.rstrip("\n") + "\n"
     # [Debug] (EnableLog, FirstPersonAnimLook) is gone: the log is always written
     while m := re.search(r"(?im)^\[Debug\][ \t]*(?:\n|$)", text):
         nxt = re.search(r"(?m)^\[", text[m.end():])
@@ -1672,16 +1500,14 @@ def _move_to_fixes_section(text: str) -> str:
 
 
 def _append_missing_ini_sections(text: str) -> str | None:
-    """Add missing [Localization] (top, below [Mods]) / [Effects] (above [Camera]) / [Camera] / [Fixes] / [UI] /
-    [LocalizationKeys]. None if present."""
+    """Add missing [Localization] (top, below [Mods]) / [Effects] (above [Camera]) / [Camera] / [Fixes] / [UI].
+    None if present."""
     lower = text.lower()
     extra = ""
     if "[camera]" not in lower or "[fixes]" not in lower:
         extra += CAMERA_PHYSICS_BLOCK
     if "[ui]" not in lower and "displaydialogs=" not in lower:
         extra += UI_BLOCK
-    if "[localizationkeys]" not in lower:
-        extra += "\n" + LOCALIZATION_KEYS_BLOCK
     out = text
     changed = False
     if "[localization]" not in lower:
@@ -1742,7 +1568,8 @@ def write_remaster_ini(ini_path: Path, size: int = DEFAULT_PYRAMID_SIZE) -> bool
 
 
 def patch_remaster_exe(path: Path, pyramid_size: int = DEFAULT_PYRAMID_SIZE) -> list[str]:
-    """Write the remaster (AVIFIL32.dll) and Remaster.ini next to splintercell3.exe.
+    """Write the remaster (AVIFIL32.dll), Remaster.ini and its texts (Localization\\Remastered.<lang>)
+    next to splintercell3.exe.
 
     Args:
         path (Path): Path to splintercell3.exe.
@@ -1775,6 +1602,13 @@ def patch_remaster_exe(path: Path, pyramid_size: int = DEFAULT_PYRAMID_SIZE) -> 
 
     shutil.copyfile(DLL_SOURCE, proxy)
     log.append(f"wrote {proxy}")
+    texts = sorted(TEXTS_SOURCE.glob(TEXTS_GLOB)) if TEXTS_SOURCE.is_dir() else []
+    if texts:
+        loc = path.parent / "Localization"
+        loc.mkdir(exist_ok=True)
+        for src in texts:
+            shutil.copyfile(src, loc / src.name)
+        log.append(f"wrote {len(texts)} remaster text files to {loc}")
     ini = path.parent / INI_NAME
     if write_remaster_ini(ini, pyramid_size):
         log.append(f"wrote {ini} [Pyramid] Size={pyramid_size}")
@@ -1784,7 +1618,8 @@ def patch_remaster_exe(path: Path, pyramid_size: int = DEFAULT_PYRAMID_SIZE) -> 
 
 
 def restore_remaster_exe(path: Path) -> list[str]:
-    """Remove the remaster (AVIFIL32.dll, Remaster.ini) and undo EXE patches of older versions.
+    """Remove the remaster (AVIFIL32.dll, Remaster.ini, Localization\\Remastered.<lang>) and undo EXE
+    patches of older versions.
 
     Args:
         path (Path): Path to splintercell3.exe.
@@ -1803,6 +1638,13 @@ def restore_remaster_exe(path: Path) -> list[str]:
         if is_remaster_dll(f):
             f.unlink()
             log.append(f"removed {f}")
+    loc = path.parent / "Localization"
+    if loc.is_dir():
+        texts = sorted(loc.glob(TEXTS_GLOB))
+        for f in texts:
+            f.unlink()
+        if texts:
+            log.append(f"removed {len(texts)} remaster text files from {loc}")
     ini = path.parent / INI_NAME
     if ini.is_file():
         ini.unlink()

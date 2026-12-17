@@ -2198,6 +2198,11 @@ static int NativeBarkLeaf(DWORD hid) {
     return 0;
 }
 
+// The line on screen as it was asked for, to put it up again in another text language.
+struct DlgAsked { bool valid; void* sound; std::wstring script, name, soundName; int locId; char locSec[96]; char bark[80]; int barkFlags; };
+static DlgAsked g_dlgAsked;
+static int g_dlgRedo;   // ShowDialogLine putting the line on screen up again (DialogRelocalize)
+
 static void ShowDialogLine(void* sound, const wchar_t* scriptText, int locId = -1,
                            const wchar_t* nameOver = 0, const BarkLine* barkOver = 0,
                            int barkFlags = 0) {
@@ -2217,8 +2222,8 @@ static void ShowDialogLine(void* sound, const wchar_t* scriptText, int locId = -
     if (!barkOver && (IsSeqPlayName(sname) || IsRandomPlayName(sname))) return;
     // only native-language lines: shown by their sound (a line put up from its text alone has none)
     if (g_cfg.dialogOnlyNative && !(barkFlags & BARK_LEAF_NATIVE) && !NativeDialogSound(sname)) return;
-    if (GameIsLoading() || GameIsPaused()) return;
-    if (sound && !scriptText && !IsNpcBarkName(sname) && DialogSoundSeen(sound)) return;
+    if (!g_dlgRedo && (GameIsLoading() || GameIsPaused())) return;
+    if (!g_dlgRedo && sound && !scriptText && !IsNpcBarkName(sname) && DialogSoundSeen(sound)) return;
     char section[96] = {};
     int fromSound = sname[0] && !(scriptText && scriptText[0]);
     int soundCom = sname[0] && wcsstr(sname, L"COM_") != 0;
@@ -2258,7 +2263,7 @@ static void ShowDialogLine(void* sound, const wchar_t* scriptText, int locId = -
             return;
         section[0] = 0;
     }
-    if (fromSound && g_dlgFromLocalize) {
+    if (fromSound && g_dlgFromLocalize && !g_dlgRedo) {
         int cur = OverlayPriNow();
         int want = (barkFlags & BARK_LEAF_WT) ? PRI_WT : DialogPri(sname, section[0] ? section : 0);
         if (cur > PRI_BARK && want <= cur && !(want == PRI_BARK && cur == PRI_CNV)) return;
@@ -2285,7 +2290,7 @@ static void ShowDialogLine(void* sound, const wchar_t* scriptText, int locId = -
     if (!src) return;
     const char* locsec = line ? line->section : section;
     int pri = (barkFlags & BARK_LEAF_WT) ? PRI_WT : DialogPri(sname, locsec);
-    if (PriBlocked(pri, OverlayPriNow())) {
+    if (!g_dlgRedo && PriBlocked(pri, OverlayPriNow())) {
         return;
     }
 
@@ -2368,11 +2373,57 @@ static void ShowDialogLine(void* sound, const wchar_t* scriptText, int locId = -
         ? SpeakerColorIndex(locsec, speaker, cueCode) : 0;
     g_dlgPri = pri;
     g_dlgSoundObj = sound;
-    g_dlgShownAt = GetTickCount();
-    g_dlgHideAt = g_dlgShownAt + (DWORD)dur;
+    if (!g_dlgRedo) {                                    // (put up again: its time stays)
+        g_dlgShownAt = GetTickCount();
+        g_dlgHideAt = g_dlgShownAt + (DWORD)dur;
+    }
     g_dlgFromLocalize = !fromSound;
     g_dlgDirty++;
     LeaveCriticalSection(&g_dlgLock);
+    if (!g_dlgRedo) {
+        g_dlgAsked.valid = true;
+        g_dlgAsked.sound = sound;
+        g_dlgAsked.script = scriptText ? scriptText : L"";
+        g_dlgAsked.name = nameOver ? nameOver : L"";
+        g_dlgAsked.soundName = sname;
+        g_dlgAsked.locId = locId;
+        snprintf(g_dlgAsked.locSec, sizeof g_dlgAsked.locSec, "%s", g_localizeSec);
+        snprintf(g_dlgAsked.bark, sizeof g_dlgAsked.bark, "%s", barkOver ? barkOver->play : "");
+        g_dlgAsked.barkFlags = barkFlags;
+    }
+}
+
+// The text language changed (settings page): the line on screen put up again in it (its lines
+// are read again on the way: g_locInited was cleared).
+static int IsSafeUObject(void* obj);
+
+// Not gated on the time it hides at: while the options are up that time has not been moved on
+// yet (Dialog_OnPresent does it once the game runs again), so the line looks gone when it is not.
+// A line long gone is only rewritten and stays hidden.
+static void DialogRelocalize() {
+    if (!g_dlgLockInit || !g_dlgAsked.valid || !g_dlgText[0]) return;
+    const DlgAsked a = g_dlgAsked;
+    void* sound = a.sound;
+    std::wstring name = a.name;
+    if (sound && !IsSafeUObject(sound)) {          // the sound is gone: its name stands in
+        sound = 0;
+        if (name.empty()) name = a.soundName;
+    }
+    EnsureLoc();
+    EnsureBarks();
+    if (!sound && !name.empty()) {
+        int mission = SoundMission(name.c_str());
+        if (mission >= 0 && mission <= 11) LoadMissionLoc(mission);
+    }
+    const BarkLine* bark = a.bark[0] ? FindBark(a.bark) : 0;
+    char sec[96];
+    snprintf(sec, sizeof sec, "%s", g_localizeSec);
+    snprintf(g_localizeSec, sizeof g_localizeSec, "%s", a.locSec);
+    g_dlgRedo = 1;
+    ShowDialogLine(sound, a.script.empty() ? 0 : a.script.c_str(), a.locId, name.empty() ? 0 : name.c_str(),
+                   bark, a.barkFlags);
+    g_dlgRedo = 0;
+    snprintf(g_localizeSec, sizeof g_localizeSec, "%s", sec);
 }
 
 static int BarkShownRecently(const char* key) {
@@ -2748,6 +2799,9 @@ extern "C" void OnDareLeafPlay(void* res, void* inst, void* params) {
     QueueLeafBark(inst, b, (bank == 0x130 ? BARK_LEAF_WT : 0) | (g_cfg.dialogOnlyNative ? BARK_LEAF_NATIVE : 0));
 }
 
+static void UrNoteLocalized(const wchar_t* sec, const wchar_t* key, const wchar_t* pkg, int optional, int path,
+                            const wchar_t* text);   // ui_reload.inc
+
 static const wchar_t* __cdecl H_Localize(const wchar_t* section, const wchar_t* key,
     const wchar_t* package, const wchar_t* lang, int optional, int pathFlag) {
     GameLocalizeFn fn = o_Localize ? o_Localize : (GameLocalizeFn)VA(SITE_LOCALIZE);
@@ -2758,6 +2812,7 @@ static const wchar_t* __cdecl H_Localize(const wchar_t* section, const wchar_t* 
     ToWide(eff, forced, 8);
     lang = forced;
     const wchar_t* s = fn(section, key, package, lang, optional, pathFlag);
+    UrNoteLocalized(section, key, package, optional, pathFlag, s);   // (ui_reload.inc)
     // Load (and other loc scans) call Localize for every Speech_ key. That is not a spoken
     // line — only Talk/Speech natives mean the line is actually playing.
     if (!g_inDlgNative || g_locLoading || !g_cfg.displayDialogs || !s || !s[0] || s[0] == L'<')
@@ -3234,6 +3289,11 @@ static int BuildDialogBitmap(IDirect3DDevice9* d, const wchar_t* full, const wch
     } else {
         wcsncpy(draw, full, 767);
         wcsncpy(body, full, 767);
+        if (!video && g_cfg.hideSpeakerName) {      // a name the line itself starts with goes too
+            wchar_t lead[64] = {}, rest[768] = {};
+            SplitSpeaker(full, lead, 64, rest, 768);
+            if (lead[0] && rest[0]) { wcsncpy(draw, rest, 767); wcsncpy(body, rest, 767); }
+        }
     }
     name[63] = 0; body[767] = 0; draw[767] = 0;
 

@@ -75,6 +75,8 @@ With use of SCCT-Repack I was able to prepare some quality improvements for Spli
   <sup>2</sup> - Transcript from audio files with use of [Whisper](https://github.com/openai/whisper) AI<br>
   <sup>3</sup> - AI translated from english audio transcript as audio is not available for this language
 
+- REMASTERED tab in the settings menu (with Enhanced SCCT: second tab row, next to ENHANCED). SAVE writes `Remaster.ini` and applies the changes at once. Some settings stays in `Remaster.ini` only.
+- The remaster's own texts (new menu entries, the REMASTERED page) are translated for every supported language in `System\Localization\Remastered.<lang>` (UTF-8, `Key=Text`; a missing key falls back to `Remastered.int`).
 - Customizable dialog subtitles overlay for all supported languages (`DisplayDialogs=1` in `Remaster.ini`).
   - Conversation lines are displayed at the bottom of the screen, synced to the spoken audio.
   - Configurable speaker name display, text language, color, size, position and backdrop.
