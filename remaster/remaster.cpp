@@ -79,6 +79,7 @@ struct Config {
     int   customDifficulties;        // 1 = HARDCORE and REALISTIC new game difficulties
     int   minimalHud;                // 1 = only the interaction box and the gadget selection
     int   firstPersonMode;           // 1 = first person camera (SplinterCell3Settings.ini in memory)
+    int   screenshotMode;            // 1 = screenshot mode on F2 (screenshot.inc)
     int   displayDialogs;   // 1 = overlay spoken P_* loc lines at the bottom of the screen
     char  textLangOverride[8];       // [Localization] OverrideTextLanguage; empty = Settings.ini
     char  audioLangOverride[8];      // [Localization] OverrideAudioLanguage; empty = Settings.ini
@@ -299,6 +300,7 @@ static void LoadConfig(const char* dir) {
                                          IniI("Gameplay", "EnableHardcoreDifficulty", 1, ini), ini), ini);
     g_cfg.minimalHud = IniI("Gameplay", "MinimalHUD", 0, ini);
     g_cfg.firstPersonMode = IniI("Gameplay", "EnableFirstPersonMode", 0, ini);
+    g_cfg.screenshotMode = IniI("Gameplay", "EnableScreenshotMode", 1, ini);
     g_cfg.customMaxRifleAmmo   = IniI("Gameplay", "CustomLoadoutMaxRifleAmmoAmount", 300, ini);
     g_cfg.customMaxPistolAmmo  = IniI("Gameplay", "CustomLoadoutMaxPistolAmmoAmount", 100, ini);
     g_cfg.customMaxShotgunAmmo = IniI("Gameplay", "CustomLoadoutMaxShotgunAmmoAmount", 35, ini);
@@ -413,6 +415,17 @@ static int  g_hcRealistic;   // hardcore.inc: ... on REALISTIC (HARDCORE + minim
 static int  g_hcSplinter;    // hardcore.inc: ... on I AM A SPLINTER CELL (REALISTIC in first person)
 static void Dialog_OnRelease();
 static bool ApplyDialogHooks();
+// screenshot.inc
+static int  Shot_Active();
+static int  Shot_HideHead();
+static void Shot_OnCalcView(int site, void* ctrl, void** viewActor, float* loc, int* rot);
+static int  Shot_SceneNode(int site, void* actor, float* x, float* y, float* z, int* pitch, int* yaw, int* roll,
+                           float* fov);
+static int  Shot_HoldLevel();
+static int  Shot_Dof(int* want, float* fx, float* fy, float* radius, float* coc);
+static void Shot_SceneEnd();
+static void Shot_OnPresent(IDirect3DDevice9* d);
+static void Shot_OnRelease(bool reset);
 
 // keepShaders: the device is reset, not destroyed (device_reset.inc); shaders and the vertex
 // declaration survive IDirect3DDevice9::Reset, the state block and the render targets do not.
@@ -673,6 +686,7 @@ static void PatchCall6(DWORD va, void* target);
 #include "bink.inc"
 #include "loading_pump.inc"
 #include "video_transcript.inc"
+#include "screenshot.inc"
 #include "proxy.inc"
 
 extern "C" {
@@ -740,6 +754,7 @@ extern "C" void __stdcall OnRelease_C(BYTE*) {
     Dialog_OnRelease();
     Bloom_Release(g_srInReset != 0);
     Dof_Release(g_srInReset != 0);
+    Shot_OnRelease(g_srInReset != 0);
     Shoulder_OnDeviceRelease();
     LoadingPump_Release();
     g_builtThisFrame = false;
@@ -944,6 +959,7 @@ static bool InstallGameHooks() {
     ApplySoftLightHooks();
     ApplySettingsPage();
     ApplyUiReloadCodeHooks();   // (Enhanced SCCT has looked for its patterns)
+    ApplyScreenshotHooks();
     if (g_cfg.enhanced && !GetModuleHandleA("EnhancedSCCT.asi"))
         RLog("Enhanced SCCT: EnhancedSCCT.asi not loaded (its fixes are not in place)");
     if (g_cfg.overrideBloom)

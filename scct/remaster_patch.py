@@ -34,7 +34,8 @@ read from ``Remaster.ini``:
                 EnableCustomDifficulties (HARDCORE: EXPERT without saving; REALISTIC: + minimal HUD;
                 I AM A SPLINTER CELL: + first person),
                 MinimalHUD (reticle, interaction box and gadget selection only),
-                EnableFirstPersonMode (first person camera, always on)
+                EnableFirstPersonMode (first person camera, always on),
+                EnableScreenshotMode (F2: frozen game, free camera, photo settings, PNG shots)
     [UI]        DisplayDialogs overlay, DialogShowVideos Bink transcript, DialogShowBarks P_Barks cues
 
 The remaster's own texts (menu entries, the REMASTERED settings page) are in
@@ -318,6 +319,15 @@ MinimalHUD=0
 ;     modified). I AM A SPLINTER CELL (EnableCustomDifficulties) is always first person.
 ; 0 = original camera
 EnableFirstPersonMode=0
+; 1 = screenshot mode on F2 (in a level, outside the menus): the game freezes, the HUD and the
+;     subtitles are hidden and a free camera comes up with a settings panel: focal length
+;     (field of view), zoom, roll, ISO, depth of field (aperture, focus point) and colour
+;     correction (filter, exposure, contrast, saturation, temperature, tint, vignette).
+;     Right mouse + mouse: look, WASD: move, Q / E: down / up, Shift / Ctrl: faster / slower,
+;     H: hide the panel, Enter: take a screenshot (PNG in System\\Screenshots), Esc / F2: back
+;     to the game. F2 no longer does the game's ShowDebug.
+; 0 = off
+EnableScreenshotMode=1
 
 
 [Pyramid]
@@ -496,6 +506,15 @@ MinimalHUD=0
 ;     modified). I AM A SPLINTER CELL (EnableCustomDifficulties) is always first person.
 ; 0 = original camera
 EnableFirstPersonMode=0
+; 1 = screenshot mode on F2 (in a level, outside the menus): the game freezes, the HUD and the
+;     subtitles are hidden and a free camera comes up with a settings panel: focal length
+;     (field of view), zoom, roll, ISO, depth of field (aperture, focus point) and colour
+;     correction (filter, exposure, contrast, saturation, temperature, tint, vignette).
+;     Right mouse + mouse: look, WASD: move, Q / E: down / up, Shift / Ctrl: faster / slower,
+;     H: hide the panel, Enter: take a screenshot (PNG in System\\Screenshots), Esc / F2: back
+;     to the game. F2 no longer does the game's ShowDebug.
+; 0 = off
+EnableScreenshotMode=1
 """
 
 LOCALIZATION_BLOCK = """
@@ -1269,6 +1288,19 @@ MinimalHUD=0
 ;     modified). I AM A SPLINTER CELL (EnableCustomDifficulties) is always first person.
 ; 0 = original camera
 EnableFirstPersonMode=0
+""" + text[m.end():]
+    if "EnableScreenshotMode=" not in text:
+        m = re.search(r"(?m)^EnableFirstPersonMode=.*\n", text)
+        if m is not None:
+            text = text[: m.end()] + """; 1 = screenshot mode on F2 (in a level, outside the menus): the game freezes, the HUD and the
+;     subtitles are hidden and a free camera comes up with a settings panel: focal length
+;     (field of view), zoom, roll, ISO, depth of field (aperture, focus point) and colour
+;     correction (filter, exposure, contrast, saturation, temperature, tint, vignette).
+;     Right mouse + mouse: look, WASD: move, Q / E: down / up, Shift / Ctrl: faster / slower,
+;     H: hide the panel, Enter: take a screenshot (PNG in System\\Screenshots), Esc / F2: back
+;     to the game. F2 no longer does the game's ShowDebug.
+; 0 = off
+EnableScreenshotMode=1
 """ + text[m.end():]
     # EnableHardcoreDifficulty -> EnableCustomDifficulties (HARDCORE and REALISTIC), value kept
     text = re.sub(

@@ -119,7 +119,7 @@ static ID3DBlob* CompileHLSL(const char* body, const char* target) {
 // Bytecode is compiled once per process and kept: a new device (resolution change) creates the
 // shaders from it without compiling again.
 struct HlslBlob { const char* body; char ps; ID3DBlob* blob; };
-static HlslBlob g_hlslBlobs[32];
+static HlslBlob g_hlslBlobs[64];
 static int      g_hlslBlobN;
 
 // Compiles may also run on threads of their own (shaders compiled ahead: glow_fix.inc's soft
@@ -149,7 +149,7 @@ static const DWORD* HlslCode(const char* body, bool ps) {
         if (b) b->Release();
         return h->blob ? (const DWORD*)h->blob->GetBufferPointer() : 0;
     }
-    if (g_hlslBlobN >= 32) { if (b) b->Release(); return 0; }
+    if (g_hlslBlobN >= 64) { if (b) b->Release(); return 0; }
     g_hlslBlobs[g_hlslBlobN++] = {body, (char)ps, b};
     return b ? (const DWORD*)b->GetBufferPointer() : 0;
 }

@@ -559,6 +559,7 @@ static HRESULT __stdcall H_Present(IDirect3DDevice9* d, const RECT* a, const REC
     Loadout_OnPresent();
     MinimalHud_Apply();
     FirstPerson_OnPresent();
+    Shot_OnPresent(d);
     const HRESULT hr = o_Present(d, a, b, w, r);
     Dof_AfterPresent(d);
     return hr;

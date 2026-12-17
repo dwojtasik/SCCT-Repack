@@ -720,6 +720,11 @@ extern "C" void __stdcall LevelTick_C(void* level, float dt) {
     }
 
     LevelTickOrig orig = *(LevelTickOrig*)(*(DWORD*)level + 0x6C);
+    if (Shot_HoldLevel()) {             // screenshot mode: the world held, the viewports only
+        orig(level, 1, dt);
+        g_playerPawn = 0;
+        return;
+    }
     orig(level, 2, dt);
     g_playerPawn = 0;
     g_playerPawn = 0;

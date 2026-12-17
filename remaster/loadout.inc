@@ -317,7 +317,7 @@ static void LoLocText(const wchar_t* sec, const wchar_t* key, const wchar_t* pkg
 // once at startup; every Key=Text line (any section) is kept as "<Key>.<lang>" (UTF-8, or the
 // ANSI code page), the first one read for a key winning.
 struct LoLocKey { char key[48]; wchar_t text[128]; };
-static LoLocKey g_loKeys[1024];
+static LoLocKey g_loKeys[2048];
 static int g_loKeyN;
 
 // Store one "key=value" line as "<key>.<lang>" (unless that key is already there).

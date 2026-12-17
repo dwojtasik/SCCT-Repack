@@ -74,7 +74,7 @@ static struct {
     int    fishOff;              // the warp is DisableFishEyeVision's plain blit
     DofTwin twin[3];
     int    nTwin;
-    IDirect3DPixelShader9 *psFocus, *psDown, *psBlur, *psComp, *psCopy;
+    IDirect3DPixelShader9 *psFocus, *psDown, *psBlur, *psComp, *psCopy, *psBlurHq;
     IDirect3DSurface9* realDS;   // the game's depth-stencil replaced by z
     int    on;                   // this frame is drawn into twins and z
     int    done;                 // ... and the blur is drawn: the rest of the frame on the game's own
@@ -96,6 +96,11 @@ static struct {
     int    resolveChecked;       // ... found out for this device; its first resolve checked (DofCheckResolve)
     IDirect3DSurface9* msDS;     // this frame's multisampled depth-stencil of the screen's size (kept, resolved)
     IDirect3DSurface9* msRT;     // ... and a multisampled target of the screen's size (RESZ draws with it)
+    float  fx, fy;               // the focus point (screen 0..1): the reticle, or the screenshot mode's
+    float  radiusMul;            // the largest radius x this (DepthOfFieldStrength, or the screenshot mode's)
+    float  coc;                  // the circle of confusion x this (1, or the screenshot mode's aperture)
+    int    shot;                 // the screenshot mode's depth of field is drawn
+    float  shotFx, shotFy;       // ... its last focus point (a new one: the focus jumps there)
 } g_dof;
 
 // ---------------------------------------------------------------------------- multisampled depth
@@ -178,7 +183,7 @@ static const char* HLSL_DOF_FOCUS =
 
 static const char* HLSL_DOF_DOWN =
     // half size. s0 = scene colour (linear: one tap = the 2x2 block), s1 = depth (point), s2 = focus.
-    // c0.xy = full-size texel, c0.z = linearized depth's far plane. Alpha: the circle of confusion
+    // c0.xy = full-size texel, c0.z = linearized depth's far plane, c0.w = circle of confusion x this. Alpha: the circle of confusion
     // (0..1) of the nearest of the block: its linearized depth's distance from the focus'.
     "sampler2D s2 : register(s2);\n"
     "float L(float d) { return d / (c0.z - d * (c0.z - 1.0)); }\n"
@@ -188,7 +193,7 @@ static const char* HLSL_DOF_DOWN =
     "  float d = min(min(tex2D(s1, uv - t).r, tex2D(s1, uv + float2(t.x, -t.y)).r),\n"
     "                min(tex2D(s1, uv + float2(-t.x, t.y)).r, tex2D(s1, uv + t).r));\n"
     "  float df = 1.0 - exp2(tex2D(s2, float2(0.5, 0.5)).r);\n"
-    "  return float4(col, saturate(abs(L(d) - L(df))));\n"
+    "  return float4(col, saturate(abs(L(d) - L(df)) * c0.w));\n"
     "}\n";
 
 static const char* HLSL_DOF_BLUR =
@@ -213,10 +218,30 @@ static const char* HLSL_DOF_BLUR =
     "  return float4(acc / ws, cc.a);\n"
     "}\n";
 
+// The screenshot mode's (screenshot.inc) blur: as HLSL_DOF_BLUR with 24 taps a side (its wide
+// apertures: 10 taps over a large radius left visible steps), drawn twice at the radius / sqrt 2.
+static const char* HLSL_DOF_BLUR_HQ =
+    "float4 main(float2 uv : TEXCOORD0) : COLOR0 {\n"
+    "  float4 cc = tex2Dlod(s0, float4(uv, 0, 0));\n"
+    "  float R = c1.x * cc.a;\n"
+    "  [branch] if (R < 0.5) return cc;\n"
+    "  float sg = R * 0.45;\n"
+    "  float3 acc = cc.rgb; float ws = 1.0;\n"
+    "  for (int i = 1; i <= 24; i++) {\n"
+    "    float x = R * i / 24.0;\n"
+    "    float g = exp(-0.5 * (x / sg) * (x / sg));\n"
+    "    float4 a = tex2Dlod(s0, float4(uv + c0.xy * x, 0, 0)), b = tex2Dlod(s0, float4(uv - c0.xy * x, 0, 0));\n"
+    "    float ra = c1.x * a.a, rb = c1.x * b.a;\n"
+    "    float wa = g * saturate(ra - x + 1.0), wb = g * saturate(rb - x + 1.0);\n"
+    "    acc += a.rgb * wa + b.rgb * wb; ws += wa + wb;\n"
+    "  }\n"
+    "  return float4(acc / ws, cc.a);\n"
+    "}\n";
+
 static const char* HLSL_DOF_COMP =
     // full size, into the game's target. s0 = scene (point), s1 = blurred half size (linear),
     // s2 = depth (point), s3 = focus. c0.x = linearized depth's far plane, c0.y = largest radius
-    // (half-size texels). The blurred scene comes in from a radius of half a half-size texel, all of
+    // (half-size texels), c0.z = circle of confusion x this. The blurred scene comes in from a radius of half a half-size texel, all of
     // it from two: below that the half-size scene is hardly blurred and would only bring in its
     // coarser (aliased) edges.
     "sampler2D s2 : register(s2);\n"
@@ -225,7 +250,7 @@ static const char* HLSL_DOF_COMP =
     "float4 main(float2 uv : TEXCOORD0) : COLOR0 {\n"
     "  float4 sh = tex2D(s0, uv);\n"
     "  float df = 1.0 - exp2(tex2D(s3, float2(0.5, 0.5)).r);\n"
-    "  float coc = saturate(abs(L(tex2D(s2, uv).r) - L(df)));\n"
+    "  float coc = saturate(abs(L(tex2D(s2, uv).r) - L(df)) * c0.z);\n"
     "  float t = saturate((c0.y * coc - 0.5) / 1.5);\n"
     "  float3 bl = pow(max(tex2D(s1, uv).rgb, 0.0), 1.0 / 2.2);\n"
     "  return float4(lerp(sh.rgb, bl, t), sh.a);\n"
@@ -340,6 +365,7 @@ static bool DofShaders(IDirect3DDevice9* d) {
     const bool ok = MakePS(d, HLSL_DOF_FOCUS, &g_dof.psFocus) && MakePS(d, HLSL_DOF_DOWN, &g_dof.psDown) &&
                     MakePS(d, HLSL_DOF_BLUR, &g_dof.psBlur) && MakePS(d, HLSL_DOF_COPY, &g_dof.psCopy) &&
                     MakePS(d, HLSL_DOF_COMP, &g_dof.psComp);
+    if (ok && g_cfg.screenshotMode) MakePS(d, HLSL_DOF_BLUR_HQ, &g_dof.psBlurHq);   // (else the usual one)
     g_internal = was;
     if (!ok) { REL(g_dof.psFocus); REL(g_dof.psDown); REL(g_dof.psBlur); REL(g_dof.psCopy); REL(g_dof.psComp); }
     return ok;
@@ -398,6 +424,7 @@ static void Dof_Release(bool keepShaders) {
     if (!keepShaders) g_dof.resolveChecked = 0;
     if (!keepShaders) {
         REL(g_dof.psFocus); REL(g_dof.psDown); REL(g_dof.psBlur); REL(g_dof.psCopy); REL(g_dof.psComp);
+        REL(g_dof.psBlurHq);
         g_dof.failed = 0;
     }
 }
@@ -584,7 +611,8 @@ static HRESULT DofDraw(IDirect3DDevice9* d, IDirect3DSurface9* target, IDirect3D
     float c[12];
     // focus: the reticle's depth, eased
     DofSampler(d, 0, false); DofSampler(d, 1, false);
-    c[0] = 0.5f; c[1] = 0.5f; c[2] = 0.004f; c[3] = 0.004f * w / h;
+    if (!g_dof.shot) { g_dof.fx = g_dof.fy = 0.5f; g_dof.radiusMul = g_cfg.aimingDofStrength; g_dof.coc = 1.0f; }
+    c[0] = g_dof.fx; c[1] = g_dof.fy; c[2] = 0.004f; c[3] = 0.004f * w / h;
     c[4] = g_dof.snap ? 1.0f : 0.0f; c[5] = g_dof.dt; c[6] = g_cfg.aimingDofFocusMs * 0.001f;
     c[7] = (int)(g_dof.holdFocusUntil - GetTickCount()) > 0 ? 1.0f : 0.0f;
     c[8] = g_cfg.dofFocusStart; c[9] = g_cfg.dofFocusEnd; c[10] = DOF_LINEAR_FAR; c[11] = 0.0f;
@@ -595,21 +623,27 @@ static HRESULT DofDraw(IDirect3DDevice9* d, IDirect3DSurface9* target, IDirect3D
     // half size
     DofSampler(d, 0, true); DofSampler(d, 1, false); DofSampler(d, 2, false);
     d->SetTexture(2, g_dof.focus[cur].tex);
-    c[0] = 1.0f / w; c[1] = 1.0f / h; c[2] = DOF_LINEAR_FAR; c[3] = 0.0f;
+    c[0] = 1.0f / w; c[1] = 1.0f / h; c[2] = DOF_LINEAR_FAR; c[3] = g_dof.coc;
     hr[1] = Pass(g_dof.half[0].surf, hw, hh, g_dof.psDown, src, g_dof.z.tex, c, 1);
     // blur across, then down
-    const float radius = DOF_RADIUS * h * g_dof.strength * g_cfg.aimingDofStrength;
+    const float radius = DOF_RADIUS * h * g_dof.strength * g_dof.radiusMul;
+    // the screenshot mode: the finer blur, twice (two Gaussians of r / sqrt 2 make one of r)
+    const bool hq = g_dof.shot && g_dof.psBlurHq;
+    IDirect3DPixelShader9* blur = hq ? g_dof.psBlurHq : g_dof.psBlur;
     DofSampler(d, 0, true);
-    c[4] = radius; c[5] = c[6] = c[7] = 0.0f;
-    c[0] = 1.0f / hw; c[1] = 0.0f; c[2] = c[3] = 0.0f;
-    hr[2] = Pass(g_dof.half[1].surf, hw, hh, g_dof.psBlur, g_dof.half[0].tex, 0, c, 2);
-    c[0] = 0.0f; c[1] = 1.0f / hh;
-    hr[3] = Pass(g_dof.half[0].surf, hw, hh, g_dof.psBlur, g_dof.half[1].tex, 0, c, 2);
+    hr[2] = hr[3] = S_OK;
+    for (int it = 0; it < (hq ? 2 : 1); it++) {
+        c[4] = hq ? radius * 0.7071f : radius; c[5] = c[6] = c[7] = 0.0f;
+        c[0] = 1.0f / hw; c[1] = 0.0f; c[2] = c[3] = 0.0f;
+        if (FAILED(Pass(g_dof.half[1].surf, hw, hh, blur, g_dof.half[0].tex, 0, c, 2))) hr[2] = E_FAIL;
+        c[0] = 0.0f; c[1] = 1.0f / hh;
+        if (FAILED(Pass(g_dof.half[0].surf, hw, hh, blur, g_dof.half[1].tex, 0, c, 2))) hr[3] = E_FAIL;
+    }
     // into the game's target
     DofSampler(d, 0, false); DofSampler(d, 1, true); DofSampler(d, 2, false); DofSampler(d, 3, false);
     d->SetTexture(2, g_dof.z.tex);
     d->SetTexture(3, g_dof.focus[cur].tex);
-    c[0] = DOF_LINEAR_FAR; c[1] = radius; c[2] = c[3] = 0.0f;
+    c[0] = DOF_LINEAR_FAR; c[1] = radius; c[2] = g_dof.coc; c[3] = 0.0f;
     hr[4] = Pass(target, w, h, g_dof.psComp, src, g_dof.half[0].tex, c, 1);
     for (DWORD s = 0; s < 4; s++) d->SetTexture(s, 0);
     for (const HRESULT r : hr)
@@ -720,7 +754,7 @@ static void Dof_OnPresent(IDirect3DDevice9* d) {
 // H_FpCalcView site 0 (UGameEngine::Draw, after first_person.inc's FpCalcView): aiming, in a camera
 // view or in first person at Sam's eyes, or not.
 static void Dof_OnView(void* ctrl) {
-    if (!g_cfg.dofOn || !g_dof.dev) return;
+    if ((!g_cfg.dofOn && !Shot_Active()) || !g_dof.dev) return;
     static LARGE_INTEGER s_last, s_freq;
     LARGE_INTEGER now;
     QueryPerformanceCounter(&now);
@@ -745,8 +779,26 @@ static void Dof_OnView(void* ctrl) {
                         !_wcsicmp(g_fpState, L"s_OpticCable"));
     const int throwing = kind >= 0 && !_wcsicmp(g_fpState, L"s_Throw");   // aiming a throw
     const int firstPerson = kind >= 0 && g_cfg.dofFirstPerson && g_fpEyesView;
-    const int aiming = ((kind == 6 || throwing) && g_cfg.aimingDof && _wcsicmp(g_fpState, L"s_SwitchAttachment")) ||
-                       camera || firstPerson;
+    int aiming = ((kind == 6 || throwing) && g_cfg.aimingDof && _wcsicmp(g_fpState, L"s_SwitchAttachment")) ||
+                 camera || firstPerson;
+    // the screenshot mode (screenshot.inc): its own depth of field, on its focus point, or none
+    int shotWant = 0;
+    float sfx, sfy, srad, scoc;
+    g_dof.shot = Shot_Dof(&shotWant, &sfx, &sfy, &srad, &scoc);
+    if (g_dof.shot) {
+        aiming = shotWant && !vision && kind >= 0;
+        if (aiming && (sfx != g_dof.shotFx || sfy != g_dof.shotFy || g_dof.strength <= 0.0f)) g_dof.snap = 1;
+        g_dof.shotFx = g_dof.fx = sfx;
+        g_dof.shotFy = g_dof.fy = sfy;
+        g_dof.radiusMul = srad;
+        g_dof.coc = scoc;
+        g_dof.strength = aiming ? 1.0f : 0.0f;          // (the game held: at once)
+        g_dof.warpView = rm != DOF_RENDMAP_NORMAL;
+        if (g_dof.hold && aiming) { g_dof.hold = 0; g_dof.missed = 0; }
+        g_dof.viewSeen = 1;
+        if (aiming) g_dof.lastActive = GetTickCount();
+        return;
+    }
     g_dof.warpView = rm != DOF_RENDMAP_NORMAL || camera;
     static HcBool s_leftProp;                           // changing hands (Q): the focus is held meanwhile
     static int s_lastLeft = -1;
@@ -778,7 +830,7 @@ static void Dof_OnView(void* ctrl) {
 static void Dof_AfterPresent(IDirect3DDevice9* d) {
     if (!g_dof.viewSeen) g_dof.strength = 0.0f;           // no view drawn (a menu, a load)
     g_dof.viewSeen = 0;
-    if (g_cfg.dofOn && g_dof.strength > 0.0f) DofBegin(d);
+    if ((g_cfg.dofOn || g_dof.shot) && g_dof.strength > 0.0f) DofBegin(d);
 }
 
 // The goggles' fisheye warp is about to draw the scene (a texture of the screen's size on one of
@@ -853,12 +905,14 @@ static void __attribute__((thiscall)) H_DofScene(void* node, void* ri, int a, vo
     if (!g_dof.on && g_dof.hold) { g_dof.hold = 0; g_dof.missed = 0; }   // the 3D view is drawn again
     ((DofSceneFn)VA(DOF_FUNC_SCENE))(node, ri, a, b);
     DofSceneEnd();
+    Shot_SceneEnd();                    // screenshot mode: the scene copied (no HUD, menus, subtitles)
 }
 
 // The shaders compiled ahead, on a thread of their own (compiled at the first blurred frame, they
 // stalled it).
 static DWORD WINAPI DofShaderWarm(void*) {
     for (const char* h : {HLSL_DOF_FOCUS, HLSL_DOF_DOWN, HLSL_DOF_BLUR, HLSL_DOF_COPY, HLSL_DOF_COMP}) HlslCode(h, true);
+    if (g_cfg.screenshotMode) HlslCode(HLSL_DOF_BLUR_HQ, true);
     Smaa_Warm();
     return 0;
 }
@@ -867,11 +921,12 @@ static DWORD WINAPI DofShaderWarm(void*) {
 static int g_dofHooked;   // the hooks are in
 
 static void ApplyDofHooks() {
-    if (!g_cfg.dofOn || g_dofHooked) return;
+    if ((!g_cfg.dofOn && !g_cfg.screenshotMode) || g_dofHooked) return;
     const BYTE call[1] = {0xE8};
     if (!Check(DOF_SITE_SCENE, call, 1) || Rel32Target(DOF_SITE_SCENE) != VA(DOF_FUNC_SCENE)) {
-        RLog("depth of field: scene site not matching, off");
+        RLog("depth of field: scene site not matching, off (and the screenshot mode)");
         g_cfg.dofOn = 0;
+        g_cfg.screenshotMode = 0;
         return;
     }
     PatchRel32(DOF_SITE_SCENE, 0xE8, (void*)H_DofScene);
