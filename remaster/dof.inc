@@ -100,6 +100,8 @@ static struct {
     float  radiusMul;            // the largest radius x this (DepthOfFieldStrength, or the screenshot mode's)
     float  coc;                  // the circle of confusion x this (1, or the screenshot mode's aperture)
     int    shot;                 // the screenshot mode's depth of field is drawn
+    int    fppOnly;              // drawn only for first person (not aiming, not a camera view)
+    float  fppW;                 // ... eased 0..1: the strength x FPPDoFStrengthMultiplier
     float  shotFx, shotFy;       // ... its last focus point (a new one: the focus jumps there)
 } g_dof;
 
@@ -611,7 +613,11 @@ static HRESULT DofDraw(IDirect3DDevice9* d, IDirect3DSurface9* target, IDirect3D
     float c[12];
     // focus: the reticle's depth, eased
     DofSampler(d, 0, false); DofSampler(d, 1, false);
-    if (!g_dof.shot) { g_dof.fx = g_dof.fy = 0.5f; g_dof.radiusMul = g_cfg.aimingDofStrength; g_dof.coc = 1.0f; }
+    if (!g_dof.shot) {
+        g_dof.fx = g_dof.fy = 0.5f;
+        g_dof.coc = 1.0f;
+        g_dof.radiusMul = g_cfg.aimingDofStrength * (1.0f + (g_cfg.dofFppMult - 1.0f) * g_dof.fppW);
+    }
     c[0] = g_dof.fx; c[1] = g_dof.fy; c[2] = 0.004f; c[3] = 0.004f * w / h;
     c[4] = g_dof.snap ? 1.0f : 0.0f; c[5] = g_dof.dt; c[6] = g_cfg.aimingDofFocusMs * 0.001f;
     c[7] = (int)(g_dof.holdFocusUntil - GetTickCount()) > 0 ? 1.0f : 0.0f;
@@ -800,6 +806,11 @@ static void Dof_OnView(void* ctrl) {
         return;
     }
     g_dof.warpView = rm != DOF_RENDMAP_NORMAL || camera;
+    // first person alone (not aiming, no camera view): FPPDoFStrengthMultiplier, eased in and out
+    g_dof.fppOnly = firstPerson && !camera && !((kind == 6 || throwing) && g_cfg.aimingDof);
+    g_dof.fppW += g_dof.fppOnly ? dt / DOF_IN_TIME : -dt / DOF_IN_TIME;
+    if (g_dof.fppW > 1.0f || (g_dof.fppOnly && g_dof.strength <= 0.0f)) g_dof.fppW = g_dof.fppOnly ? 1.0f : 0.0f;
+    if (g_dof.fppW < 0.0f) g_dof.fppW = 0.0f;
     static HcBool s_leftProp;                           // changing hands (Q): the focus is held meanwhile
     static int s_lastLeft = -1;
     const int left = kind >= 0 ? HcBoolProp(ctrl, L"bLeftHandness", s_leftProp) : s_lastLeft;

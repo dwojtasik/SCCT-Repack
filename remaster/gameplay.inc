@@ -793,3 +793,34 @@ static bool ApplyGameplayHooks() {
         return false;
     return true;
 }
+
+// [Camera] FieldOfView. The game draws the player's view with the controller's FovAngle (UGameEngine::Draw,
+// controller +2BCh), which its cameras and zooms set from DefaultFOV (75, SplinterCell3User.ini) and from
+// values of their own (aiming sets it again: a changed DefaultFOV alone did not last). So the controller
+// is left as it is, and every scene drawn from the player's view (first_person.inc H_FpSceneNode, through
+// screenshot.inc Shot_SceneNode) gets its field of view widened or narrowed as FieldOfView is to the
+// game's DefaultFOV: tan(fov / 2) scaled, so zooms (binoculars, the sniper scope) keep their ratio.
+// The game's fields of view are horizontal at 4:3 (Enhanced SCCT widens them for wider screens, keeping
+// the vertical view); FieldOfView is the horizontal one at 16:9, as it is seen on such a screen with
+// Enhanced SCCT: the game's own 75 at 4:3 is 91 there (within half a degree of it: the game's as it is).
+static float g_fovBase = 75.0f;   // the game's DefaultFOV (read at every drawn view)
+
+static void Fov_Note(void* ctrl) {
+    if (!ctrl || !ObjPtrOk(ctrl)) return;
+    static void* s_cls;
+    static int s_def = -1;
+    void* cls = *(void**)((BYTE*)ctrl + 0x24);
+    if (cls != s_cls) { s_cls = cls; s_def = PropOffsetAny(ctrl, L"DefaultFOV", L"FloatProperty"); }
+    if (s_def <= 0) return;
+    const float d = *(float*)((BYTE*)ctrl + s_def);
+    if (d > 1.0f && d < 170.0f) g_fovBase = d;
+}
+
+static float Fov_Scale(float fov) {
+    if (g_cfg.fieldOfView <= 0 || !(fov > 0.5f && fov < 175.0f)) return fov;
+    const float k = 3.14159265f / 360.0f;               // degrees -> half angle in radians
+    const float f = atanf(tanf(g_cfg.fieldOfView * k) * 0.75f) / k, base = g_fovBase;   // (16:9 -> 4:3)
+    if (fabsf(f - base) < 0.5f) return fov;
+    const float out = atanf(tanf(fov * k) * tanf(f * k) / tanf(base * k)) / k;
+    return out > 1.0f && out < 170.0f ? out : fov;
+}

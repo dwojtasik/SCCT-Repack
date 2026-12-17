@@ -91,9 +91,10 @@ With use of SCCT-Repack I was able to prepare some quality improvements for Spli
 
 https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
 - Added depth of field that uses linearized depth to blur out-of-focus objects and supports autofocus feature - configurable in `Remaster.ini`.
-  - Always on in first person mode (`ApplyDoFToFirstPersonMode`).
+  - Always on in first person mode (`ApplyDoFToFirstPersonMode`), at half the strength by default (`FPPDoFStrengthMultiplier`; aiming keeps the full strength).
   - Can be enabled in TPP and FPP views while aiming (`ApplyDoFToAiming` in `Remaster.ini`) and in the camera views - EEV, sticky cameras and the optic cable (`ApplyDoFToCameras`).
   - With MSAA on, the scene keeps it: the game's multisampled depth is resolved for the blur (NvAPI on NVIDIA, RESZ on AMD / Intel). Where the driver cannot do that, the scene is drawn without MSAA while depth of field is on and [SMAA](https://github.com/iryoku/smaa) (1x, Ultra preset, edges found from both colour and depth) anti-aliases it instead.
+- Configurable field of view (`FieldOfView` in `Remaster.ini`: horizontal degrees on a 16:9 screen, 70 - 120, the game's own is 91 - 75 at 4:3, widened by Enhanced SCCT; also in the REMASTERED settings tab). Zooming (binoculars, sniper scope) still works.
 - Option to disable cargo ship camera sway (to do that set `DisableCargoShipSway=1` in `Remaster.ini`).
 - Option to disable the fish-eye warp effect (to do that set `DisableFishEyeVision=1` in `Remaster.ini`).
 - Option to modify pistol / rifle accuracy:
@@ -119,11 +120,12 @@ https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
   - Saves are mostly compatible between TPP and FPP ones. There could be initial camera cut to new perspective though.
 - Screenshot mode (`EnableScreenshotMode` in `Remaster.ini`): press F2 in a level to freeze the game and take pictures with a free camera.
   - The HUD, menus and subtitles are hidden; game input (pause menu, quick save / load, actions) is blocked until the mode ends.
-  - Camera: focal length (field of view), digital zoom, roll, vision mode (normal, night vision, thermal, EMF; the game's own vision keys work too), ISO (brightness and film grain), camera speed.
+  - Camera: focal length (field of view), digital zoom, roll, vision mode (normal, night vision, thermal, EMF; the game's own vision keys work too), the goggles' fish-eye effect (starting as the `DisableFishEyeVision` setting is), ISO (brightness and film grain), camera speed.
   - Depth of field: aperture (f/1.4 - f/22) and a focus point (click the picture, or the middle).
   - Color: filters (black & white, sepia, noir, cold, warm, vintage), exposure, contrast, saturation, temperature, tint, vignette.
   - Controls: right mouse + mouse to look, WASD to move, Q / E down / up, Shift / Ctrl faster / slower, wheel for the camera speed, Tab for the next tab, H to hide the panel, Enter for a screenshot, Esc or F2 to go back to the game.
   - Screenshots are saved as PNG (without the panel) in `System\Screenshots`.
+  - The panel opens in the bottom right corner (drag it by its title or its help text), keeps its size and place at any resolution and is translated for every supported language.
 - Added new difficulties (`EnableCustomDifficulties` in `Remaster.ini`), listed after the difficulties another mod adds (Enhanced SCCT's ELITE):
   - HARDCORE
     - based on EXPERT

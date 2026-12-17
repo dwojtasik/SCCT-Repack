@@ -47,6 +47,8 @@ struct Config {
     int   disableFishEye;   // 1 = no fisheye warp on NV / thermal / optic / cam goggles
     int   aimingDof;           // [Effects] ApplyDoFToAiming: depth of field while aiming
     float aimingDofStrength;   // ... DepthOfFieldStrength: blur radius x this
+    float dofFppMult;          // ... FPPDoFStrengthMultiplier: x this for the always-on first person blur (not aiming)
+    int   fieldOfView;         // [Camera] FieldOfView: the player's field of view (degrees, horizontal at 16:9)
     float aimingDofFocusMs;    // ... DepthOfFieldFocusTime: ms for the focus to move (0 = instant)
     float dofFocusStart;       // ... DepthOfFieldFocusStartDepth / EndDepth: depth steps (linearized, 0..1)
     float dofFocusEnd;         //     the focus time grows from (0 ms) / reaches DepthOfFieldFocusTime at
@@ -245,6 +247,9 @@ static void LoadConfig(const char* dir) {
     g_cfg.aimingDofStrength = IniF("Effects", "DepthOfFieldStrength", 1.0f, ini);
     if (!(g_cfg.aimingDofStrength >= 0.0f)) g_cfg.aimingDofStrength = 0.0f;
     if (g_cfg.aimingDofStrength > 4.0f) g_cfg.aimingDofStrength = 4.0f;
+    g_cfg.dofFppMult = IniF("Effects", "FPPDoFStrengthMultiplier", 0.5f, ini);
+    if (!(g_cfg.dofFppMult >= 0.0f)) g_cfg.dofFppMult = 0.0f;
+    if (g_cfg.dofFppMult > 4.0f) g_cfg.dofFppMult = 4.0f;
     g_cfg.aimingDofFocusMs  = IniF("Effects", "DepthOfFieldFocusTime", 350.0f, ini);
     if (!(g_cfg.aimingDofFocusMs >= 0.0f)) g_cfg.aimingDofFocusMs = 0.0f;
     g_cfg.dofFocusStart     = IniF("Effects", "DepthOfFieldFocusStartDepth", 0.0f, ini);
@@ -257,6 +262,9 @@ static void LoadConfig(const char* dir) {
     g_cfg.dofFirstPerson    = IniI("Effects", "ApplyDoFToFirstPersonMode", 1, ini) ? 1 : 0;
     g_cfg.dofOn = (g_cfg.aimingDof || g_cfg.dofCameras || g_cfg.dofFirstPerson) && g_cfg.aimingDofStrength > 0.0f;
     g_cfg.disableCargoSway  = IniI("Camera", "DisableCargoShipSway", 0, ini);
+    g_cfg.fieldOfView = IniI("Camera", "FieldOfView", 91, ini);
+    if (g_cfg.fieldOfView < 70) g_cfg.fieldOfView = 70;
+    if (g_cfg.fieldOfView > 120) g_cfg.fieldOfView = 120;
     g_cfg.disableFishEye    = IniI("Camera", "DisableFishEyeVision", 0, ini);
     g_cfg.pistolReticleSettleMult = IniF("Weapons", "PistolReticleSettleMult", 0.75f, ini);
     g_cfg.rifleReticleSettleMult  = IniF("Weapons", "RifleReticleSettleMult", 0.75f, ini);

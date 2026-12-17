@@ -19,10 +19,11 @@ read from ``Remaster.ini``:
     [Pyramid]   Size of the coarse glow pyramid (bloom and vision modes), ReduceThermalBlooming
     [Bloom]     glow fixes for every post-process path, modern HDR bloom
     [Effects]   DepthOfFieldStrength, DepthOfFieldFocusTime / FocusStartDepth / FocusEndDepth,
-                ApplyDoFToAiming / ApplyDoFToCameras / ApplyDoFToFirstPersonMode
+                ApplyDoFToAiming / ApplyDoFToCameras / ApplyDoFToFirstPersonMode,
+                FPPDoFStrengthMultiplier (the always-on FPP blur's strength)
                 (depth of field while aiming, in the camera views and in first person;
                 the game's MSAA kept where the driver can resolve its depth, else SMAA)
-    [Camera]    DisableCargoShipSway / DisableFishEyeVision
+    [Camera]    FieldOfView (player's field of view), DisableCargoShipSway / DisableFishEyeVision
     [Weapons]   Pistol/RifleAccuracyBase, Pistol/RifleMoveSpeedPenaltyMult,
                 Pistol/RifleReticleSettleMult
     [Fixes]     HighFpsForcedTickrate - hanging-lamp / cable / rope Tick Hz (0 = original),
@@ -206,10 +207,16 @@ ApplyDoFToCameras=1
 ; 1 = applies DoF to FPP mode (always ON)
 ; 0 = off
 ApplyDoFToFirstPersonMode=1
+; Strength of the always-on FPP depth of field: DepthOfFieldStrength x this
+; (aiming in FPP keeps the full DepthOfFieldStrength)
+FPPDoFStrengthMultiplier=0.5
 ; ----------------------------------------------------------------------------------------------------
 
 
 [Camera]
+; Horizontal field of view in degrees on a 16:9 screen (Enhanced SCCT keeps the same vertical
+; view on other screens). 70 - 120; the game's own is 91 (75 on a 4:3 screen)
+FieldOfView=91
 ; 0 = keep cargo-ship camera rocking (original)
 ; 1 = disable it (clears bCameraRocking on 02_CargoShip)
 DisableCargoShipSway=0
@@ -321,8 +328,9 @@ MinimalHUD=0
 EnableFirstPersonMode=0
 ; 1 = screenshot mode on F2 (in a level, outside the menus): the game freezes, the HUD and the
 ;     subtitles are hidden and a free camera comes up with a settings panel: focal length
-;     (field of view), zoom, roll, ISO, depth of field (aperture, focus point) and colour
-;     correction (filter, exposure, contrast, saturation, temperature, tint, vignette).
+;     (field of view), digital zoom, roll, vision mode, ISO, depth of field (aperture, focus
+;     point) and colour correction (filter, exposure, contrast, saturation, temperature, tint,
+;     vignette). The game's vision keys switch the vision mode too.
 ;     Right mouse + mouse: look, WASD: move, Q / E: down / up, Shift / Ctrl: faster / slower,
 ;     H: hide the panel, Enter: take a screenshot (PNG in System\\Screenshots), Esc / F2: back
 ;     to the game. F2 no longer does the game's ShowDebug.
@@ -395,11 +403,17 @@ ApplyDoFToCameras=1
 ; 1 = applies DoF to FPP mode (always ON)
 ; 0 = off
 ApplyDoFToFirstPersonMode=1
+; Strength of the always-on FPP depth of field: DepthOfFieldStrength x this
+; (aiming in FPP keeps the full DepthOfFieldStrength)
+FPPDoFStrengthMultiplier=0.5
 ; ----------------------------------------------------------------------------------------------------
 """
 
 CAMERA_PHYSICS_BLOCK = """
 [Camera]
+; Horizontal field of view in degrees on a 16:9 screen (Enhanced SCCT keeps the same vertical
+; view on other screens). 70 - 120; the game's own is 91 (75 on a 4:3 screen)
+FieldOfView=91
 ; 0 = keep cargo-ship camera rocking (original)
 ; 1 = disable it (clears bCameraRocking on 02_CargoShip)
 DisableCargoShipSway=0
@@ -508,8 +522,9 @@ MinimalHUD=0
 EnableFirstPersonMode=0
 ; 1 = screenshot mode on F2 (in a level, outside the menus): the game freezes, the HUD and the
 ;     subtitles are hidden and a free camera comes up with a settings panel: focal length
-;     (field of view), zoom, roll, ISO, depth of field (aperture, focus point) and colour
-;     correction (filter, exposure, contrast, saturation, temperature, tint, vignette).
+;     (field of view), digital zoom, roll, vision mode, ISO, depth of field (aperture, focus
+;     point) and colour correction (filter, exposure, contrast, saturation, temperature, tint,
+;     vignette). The game's vision keys switch the vision mode too.
 ;     Right mouse + mouse: look, WASD: move, Q / E: down / up, Shift / Ctrl: faster / slower,
 ;     H: hide the panel, Enter: take a screenshot (PNG in System\\Screenshots), Esc / F2: back
 ;     to the game. F2 no longer does the game's ShowDebug.
@@ -858,6 +873,20 @@ def _migrate_ini_keys(text: str) -> str:
                 text = text + "\n" + insert
             else:
                 text = text[: nl + 1] + insert + text[nl + 1 :]
+    if "FPPDoFStrengthMultiplier=" not in text:
+        m = re.search(r"(?m)^ApplyDoFToFirstPersonMode=.*\n", text)
+        if m is not None:
+            text = text[: m.end()] + """; Strength of the always-on FPP depth of field: DepthOfFieldStrength x this
+; (aiming in FPP keeps the full DepthOfFieldStrength)
+FPPDoFStrengthMultiplier=0.5
+""" + text[m.end():]
+    if "FieldOfView=" not in text:
+        m = re.search(r"(?im)^\[Camera\][ \t]*\n", text)
+        if m is not None:
+            text = text[: m.end()] + """; Horizontal field of view in degrees on a 16:9 screen (Enhanced SCCT keeps the same vertical
+; view on other screens). 70 - 120; the game's own is 91 (75 on a 4:3 screen)
+FieldOfView=91
+""" + text[m.end():]
     if "DisableFishEyeVision=" not in text:
         needle = "DisableCargoShipSway="
         i = text.find(needle)
@@ -1294,8 +1323,9 @@ EnableFirstPersonMode=0
         if m is not None:
             text = text[: m.end()] + """; 1 = screenshot mode on F2 (in a level, outside the menus): the game freezes, the HUD and the
 ;     subtitles are hidden and a free camera comes up with a settings panel: focal length
-;     (field of view), zoom, roll, ISO, depth of field (aperture, focus point) and colour
-;     correction (filter, exposure, contrast, saturation, temperature, tint, vignette).
+;     (field of view), digital zoom, roll, vision mode, ISO, depth of field (aperture, focus
+;     point) and colour correction (filter, exposure, contrast, saturation, temperature, tint,
+;     vignette). The game's vision keys switch the vision mode too.
 ;     Right mouse + mouse: look, WASD: move, Q / E: down / up, Shift / Ctrl: faster / slower,
 ;     H: hide the panel, Enter: take a screenshot (PNG in System\\Screenshots), Esc / F2: back
 ;     to the game. F2 no longer does the game's ShowDebug.

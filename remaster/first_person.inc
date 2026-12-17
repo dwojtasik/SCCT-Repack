@@ -3755,6 +3755,7 @@ static void __attribute__((thiscall)) H_FpCalcView(void* ctrl, void** viewActor,
     const DWORD ret = (DWORD)__builtin_return_address(0) - 5;
     int site = 0;
     while (site < 5 && VA(FP_CALCVIEW_SITES[site]) != ret) site++;
+    if (site == 0) Fov_Note(ctrl);   // [Camera] FieldOfView: the game's DefaultFOV (gameplay.inc)
     FpCalcView(site, ctrl, viewActor, loc, rot);
     Shot_OnCalcView(site, ctrl, viewActor, loc, rot);   // screenshot mode: its free camera
     if (site == 0) Dof_OnView(ctrl);   // aiming: the scene drawn for its depth of field
@@ -3873,11 +3874,11 @@ static void ApplyFirstPersonMode() {
         for (int k = 0; k < 5; k++)
             if (!Check(FP_CALCVIEW_SITES[k], call, 1) || Rel32Target(FP_CALCVIEW_SITES[k]) != VA(FP_FUNC_CALCVIEW)) return;
         for (int k = 0; k < 5; k++) PatchRel32(FP_CALCVIEW_SITES[k], 0xE8, (void*)H_FpCalcView);
-        if (!g_cfg.screenshotMode) return;
-        for (int k = 0; k < 8; k++)     // the screenshot mode's camera: the scenes drawn from it
+        for (int k = 0; k < 8; k++)     // the field of view and the screenshot mode's camera: the scenes drawn from it
             if (!Check(FP_SCENENODE_SITES[k], call, 1) || Rel32Target(FP_SCENENODE_SITES[k]) != VA(FP_FUNC_SCENENODE)) {
-                RLog("screenshot mode: scene site %d not matching (off)", k);
+                RLog("view: scene site %d not matching (FieldOfView and the screenshot mode off)", k);
                 g_cfg.screenshotMode = 0;
+                g_cfg.fieldOfView = 0;
                 return;
             }
         for (int k = 0; k < 8; k++) PatchRel32(FP_SCENENODE_SITES[k], 0xE8, (void*)H_FpSceneNode);

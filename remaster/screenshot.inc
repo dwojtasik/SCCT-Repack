@@ -16,8 +16,17 @@
 //
 // The camera: the view the game builds (eventPlayerCalcView, first_person.inc H_FpCalcView sites
 // 0 / 1: the drawn view and the sound listener) and every scene node built from the player's view
-// (H_FpSceneNode, sites 3-7: location, rotation, field of view) are given the free camera's. In
-// first person Sam's head is shown again while the mode is on.
+// (H_FpSceneNode, sites 3-7: location, rotation, field of view) are given the free camera's. It
+// starts at the game's view and field of view (the controller's FovAngle with [Camera] FieldOfView);
+// the focal length shown is the picture's on the screen (Enhanced SCCT's wide screen widening counted).
+// Started in first person, Sam's head stays hidden till the camera has left it, then it is drawn.
+//
+// The goggles' fish-eye warp: switched as the REMASTERED tab's NO FISH-EYE VISION does (settings_page.inc
+// RsSetFishEye), from that setting at the start; the setting is put back at the end (Remaster.ini kept).
+//
+// Vision modes: the controller's RendMap set at every drawn view (normal, night vision, thermal,
+// EMF; the game's own put back at the end), from the panel or from the keys the game binds to its
+// vision modes in SplinterCell3User.ini (SwitchHeadset -1 / 1 / 0: night vision / thermal / EMF).
 //
 // The picture: the 3D scene is copied at its end (dof.inc H_DofScene, after the depth of field),
 // before the HUD, the menus and the subtitles are drawn; at the present the copy is drawn over the
@@ -28,6 +37,11 @@
 //
 // Depth of field: dof.inc's blur, focused on the point picked (a click on the picture, or the
 // middle), its circle of confusion and radius from the aperture and the focal length.
+//
+// The panel: drawn with a font atlas of its own (GDI, the text language's characters), the same
+// size on the screen at any resolution, 75% opaque; it opens at the bottom right and can be dragged
+// by its title or its help (its place kept as a part of the screen). Its texts: Remastered.<lang>
+// [Screenshot].
 // ------------------------------------------------------------------------------------------------
 
 #include <wincodec.h>
@@ -36,9 +50,12 @@ static const DWORD SH_VP_VTBL_INPUT = 0x11130148;   // UWindowsViewport vtable +
 static const DWORD SH_FUNC_INPUT    = 0x10CC28B0;   // thiscall(key, action, delta) ret 0Ch
 static const DWORD SH_FUNC_PAUSE    = 0x10BC3170;   // EPlayerController eventPauseGame: thiscall(bool) ret 4
 static const DWORD SH_FUNC_PAUSED   = 0x10BC31C0;   // ... eventIsGamePaused: thiscall() -> bool
+static const int   SH_CTRL_FOV      = 0x2BC;        // PlayerController.FovAngle (the view's field of view)
+static const DWORD SH_SITE_HORPLUS  = 0x10AC29A7;   // FCameraSceneNode: its UpdateMatrices call (call rel32), where
+                                                    // Enhanced SCCT widens the field of view for wide screens
 
 enum { SH_IST_PRESS = 1, SH_IST_RELEASE = 3, SH_IST_AXIS = 4 };
-enum { SH_IK_LMB = 0x01, SH_IK_RMB = 0x02, SH_IK_MMB = 0x04, SH_IK_MOUSEX = 0xE4, SH_IK_MOUSEY = 0xE5,
+enum { SH_IK_LMB = 0x01, SH_IK_RMB = 0x02, SH_IK_MOUSEX = 0xE4, SH_IK_MOUSEY = 0xE5,
        SH_IK_WHEELUP = 0xEC, SH_IK_WHEELDOWN = 0xED };
 
 typedef int (__attribute__((thiscall)) *ShInputFn)(void*, int, int, float);
@@ -92,6 +109,7 @@ static struct {
     int   vision, startVision;  // kShRendMap[]: the vision mode shown, and the game's at the start
     int   rendOff;              // PlayerController.RendMap (the game's own value restored at the end)
     int   rendStart;
+    int   fishEye, fishStart;   // the goggles' fish-eye warp on (the REMASTERED setting at the start, put back at the end)
     BYTE  visKey[256];          // keys bound to the game's vision modes: 1 night vision, 2 thermal, 3 EMF
     int   startEyes;            // first person, the view at Sam's eyes at the start: his head hidden till the camera leaves it
     FILETIME visIniTime;
@@ -111,6 +129,7 @@ static struct {
     IDirect3DDevice9* dev;
     UINT  w, h;
     IDirect3DTexture9* scene;   IDirect3DSurface9* sceneSurf;   D3DFORMAT sceneFmt;
+    UINT  sceneW, sceneH;       // the 3D scene's size (the screen's), noted while the mode is off too
     IDirect3DTexture9* cap;     IDirect3DSurface9* capSurf;
     IDirect3DSurface9* capSys;
     IDirect3DPixelShader9* psGrade;
@@ -164,6 +183,26 @@ static void ShColorDefaults() {
     s.iso = 0;
 }
 
+// The game's fields of view are horizontal at 4:3; Enhanced SCCT (its FOV feature, a jump at the scene
+// node's UpdateMatrices call) widens them so a wider screen keeps 4:3's vertical view. The panel shows
+// the field of view (and the focal length) of the picture as it is on the screen.
+static bool ShHorPlus() { return *(const BYTE*)VA(SH_SITE_HORPLUS) == 0xE9; }
+
+static float ShAspectK() {   // the screen's aspect / 4:3 when the game's field of view is widened, else 1
+    if (!g_shot.sceneW || !g_shot.sceneH || !ShHorPlus()) return 1.0f;
+    return ((float)g_shot.sceneW / (float)g_shot.sceneH) / (4.0f / 3.0f);
+}
+
+static float ShShownFov(float gameFov) {
+    const float k = SH_PI / 360.0f;
+    return atanf(tanf(gameFov * k) * ShAspectK()) / k;
+}
+
+static float ShGameFov(float shownFov) {
+    const float k = SH_PI / 360.0f;
+    return atanf(tanf(shownFov * k) / ShAspectK()) / k;
+}
+
 // field of view (degrees, horizontal) <-> focal length (mm, 36 mm wide frame)
 static float ShFovOf(float focal) { return 2.0f * atanf(18.0f / focal) * 180.0f / SH_PI; }
 static float ShFocalOf(float fov) { return 18.0f / tanf(fov * 0.5f * SH_PI / 180.0f); }
@@ -186,8 +225,8 @@ static int ShCanStart() {
     const DWORD now = GetTickCount();
     if (!g_cfg.screenshotMode || g_shot.active) return 0;
     if (!g_shot.ctrl || now - g_shot.viewAt > 300 || now - g_shot.sceneAt > 300) return 0;   // no 3D view drawn
-    if (GameIsLoading() || VideoIsActive() || GameIsPaused()) return 0;
-    if (ShGamePaused()) return 0;                       // a menu up (pause, OPSAT...)
+    if (GameIsLoading() || VideoIsActive()) return 0;
+    if (GameIsPaused() || ShGamePaused()) return 0;     // a menu up (pause, OPSAT...)
     return 1;
 }
 
@@ -316,8 +355,15 @@ static void ShStart() {
     g_shot.yaw = (float)g_shot.viewRot[1];
     if (g_shot.pitch > 89.0f * SH_ROT) g_shot.pitch = 89.0f * SH_ROT;
     if (g_shot.pitch < -89.0f * SH_ROT) g_shot.pitch = -89.0f * SH_ROT;
-    const float fov = g_shot.viewFov > 1.0f && g_shot.viewFov < 170.0f ? g_shot.viewFov : 85.0f;
-    g_shot.set.focal = ShFocalOf(fov);
+    // the field of view the game draws with now: the controller's FovAngle (UGameEngine::Draw reads it,
+    // +2BCh) with [Camera] FieldOfView (gameplay.inc), else the one the last view was drawn with
+    float fov = g_shot.viewFov;
+    if (g_shot.ctrl && ObjPtrOk(g_shot.ctrl)) {
+        const float a = *(float*)((BYTE*)g_shot.ctrl + SH_CTRL_FOV);
+        if (a > 1.0f && a < 170.0f) fov = Fov_Scale(a);
+    }
+    if (!(fov > 1.0f && fov < 170.0f)) fov = 75.0f;
+    g_shot.set.focal = ShFocalOf(ShShownFov(fov));
     g_shot.set.zoom = 1.0f;
     g_shot.set.roll = 0.0f;
     memcpy(g_shot.startLoc, g_shot.loc, sizeof g_shot.loc);
@@ -343,12 +389,13 @@ static void ShStart() {
             if (kShRendMap[i] == *rm) g_shot.vision = i;
     }
     g_shot.startVision = g_shot.vision;
+    g_shot.fishEye = g_shot.fishStart = !g_cfg.disableFishEye;
     g_shot.startEyes = g_fpEyesView;                    // (the last drawn view's)
     ShReadVisionKeys();
     g_shot.active = 1;
     g_shot.paused = 0;
     if (!ShGamePaused()) { ShPauseGame(1); g_shot.paused = 1; }
-    RLog("screenshot mode: on (%s)", ShGamePaused() ? "game paused" : "game NOT paused, level ticks held");
+    RLog("screenshot mode: on (%s)", ShGamePaused() ? "game paused" : "the game's pause not set, the level held");
 }
 
 static void ShStop() {
@@ -356,6 +403,7 @@ static void ShStop() {
     g_shot.active = 0;
     if (g_shot.rendStart >= 0)
         if (int* rm = ShRendMap()) *rm = g_shot.rendStart;   // (the game's own vision mode back)
+    if (g_shot.fishEye != g_shot.fishStart) RsSetFishEye(!g_shot.fishStart);   // (settings_page.inc)
     if (g_shot.paused) ShPauseGame(0);
     g_shot.paused = 0;
     g_shot.drag = 0;
@@ -390,6 +438,7 @@ static int Shot_SceneNode(int site, void* actor, float* x, float* y, float* z, i
     if (site < 3 || !actor) return 0;
     const int own = actor == g_shot.ctrl || actor == g_shot.viewActor;
     if (!own) return 0;
+    *fov = Fov_Scale(*fov);                             // [Camera] FieldOfView (gameplay.inc)
     if (!g_shot.active) {
         if (site == 3) g_shot.viewFov = *fov;
         return 0;
@@ -398,7 +447,7 @@ static int Shot_SceneNode(int site, void* actor, float* x, float* y, float* z, i
     *pitch = (int)g_shot.pitch;
     *yaw = (int)g_shot.yaw;
     *roll = (int)(g_shot.set.roll * SH_ROT);
-    *fov = ShFovOf(g_shot.set.focal);
+    *fov = ShGameFov(ShFovOf(g_shot.set.focal));
     return 1;
 }
 
@@ -696,15 +745,27 @@ static bool ShEnsure(IDirect3DDevice9* d, UINT w, UINT h) {
 }
 
 // dof.inc H_DofScene: the 3D scene is done (after the depth of field); copied for the mode.
+// The target and the screen's size are asked of the device: after a device reset (alt-tab, a
+// minimized game) the game draws into the new back buffer without binding it (no SetRenderTarget
+// seen), and dof.inc's screen size is only known while its blur is on.
 static void Shot_SceneEnd() {
     if (!g_cfg.screenshotMode || g_internal) return;
-    IDirect3DDevice9* d = g_b.dev ? g_b.dev : g_dof.dev;
-    IDirect3DSurface9* target = g_curRT;
-    if (!d || !target) return;
-    if (DofTwin* t = DofTwinSurf(target)) target = t->real;
-    D3DSURFACE_DESC td;
-    if (!DofScreenSize(target, &td)) return;
+    IDirect3DDevice9* d = g_dof.dev ? g_dof.dev : g_b.dev;
+    if (!d) return;
+    IDirect3DSurface9 *rt = 0, *bb = 0;
+    D3DSURFACE_DESC td, bd;
+    const bool got = SUCCEEDED(d->GetRenderTarget(0, &rt)) && rt &&
+                     SUCCEEDED(d->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &bb)) && bb &&
+                     SUCCEEDED(bb->GetDesc(&bd));
+    REL(bb);
+    if (rt) rt->Release();                              // (the device keeps it alive)
+    if (!got) return;
+    IDirect3DSurface9* target = rt;
+    if (DofTwin* t = DofTwinSurf(target)) target = t->real;   // (a frame drawn into the blur's twins)
+    if (FAILED(target->GetDesc(&td)) || td.Width != bd.Width || td.Height != bd.Height) return;
     g_shot.sceneAt = GetTickCount();
+    g_shot.sceneW = td.Width;
+    g_shot.sceneH = td.Height;
     if (!g_shot.active) return;
     if (!ShEnsure(d, td.Width, td.Height)) return;
     bool wasInternal = g_internal;
@@ -783,13 +844,14 @@ static bool ShIn(float x0, float y0, float x1, float y1) {
 enum { SH_ROW_SLIDER, SH_ROW_LIST, SH_ROW_TOGGLE, SH_ROW_BUTTON };
 struct ShRow { int id; int kind; const char* key; const wchar_t* label; };
 enum {
-    SR_FOCAL = 1, SR_ZOOM, SR_ROLL, SR_SPEED, SR_ISO, SR_CAM_RESET, SR_VISION,
+    SR_FOCAL = 1, SR_ZOOM, SR_ROLL, SR_SPEED, SR_ISO, SR_CAM_RESET, SR_VISION, SR_FISHEYE,
     SR_DOF, SR_APERTURE, SR_FOCUS,
     SR_FILTER, SR_EXPOSURE, SR_CONTRAST, SR_SATURATION, SR_TEMP, SR_TINT, SR_VIGNETTE, SR_COLOR_RESET,
 };
 static const ShRow kShRows[3][9] = {
     {{SR_FOCAL, SH_ROW_SLIDER, "ShotFocal", L"FOCAL LENGTH"}, {SR_ZOOM, SH_ROW_SLIDER, "ShotZoom", L"DIGITAL ZOOM"},
      {SR_ROLL, SH_ROW_SLIDER, "ShotRoll", L"ROLL"}, {SR_VISION, SH_ROW_LIST, "ShotVision", L"VISION"},
+     {SR_FISHEYE, SH_ROW_TOGGLE, "ShotFishEye", L"FISH-EYE EFFECT"},
      {SR_ISO, SH_ROW_LIST, "ShotIso", L"ISO"},
      {SR_SPEED, SH_ROW_SLIDER, "ShotSpeed", L"CAMERA SPEED"},
      {SR_CAM_RESET, SH_ROW_BUTTON, "ShotResetCamera", L"RESET CAMERA"}},
@@ -847,6 +909,7 @@ static void ShValueText(int id, wchar_t* out, int n) {
             break;
         }
         case SR_DOF:        _snwprintf(out, n, L"%ls", s.dof ? ShT("ShotOn", L"ON") : ShT("ShotOff", L"OFF")); break;
+        case SR_FISHEYE:    _snwprintf(out, n, L"%ls", g_shot.fishEye ? ShT("ShotOn", L"ON") : ShT("ShotOff", L"OFF")); break;
         case SR_APERTURE:   _snwprintf(out, n, L"f/%g", kShAperture[s.aperture]); break;
         case SR_FOCUS:      _snwprintf(out, n, L"%ls", s.autofocus ? ShT("ShotFocusMiddle", L"MIDDLE") :
                                                        ShT("ShotFocusPoint", L"POINT CLICKED")); break;
@@ -871,6 +934,7 @@ static void ShStep(int id, int dir) {
         case SR_FILTER:   s.filter = (s.filter + dir + SH_N_FILTER) % SH_N_FILTER; return;
         case SR_FOCUS:    s.autofocus ^= 1; return;
         case SR_DOF:      s.dof ^= 1; return;
+        case SR_FISHEYE:  g_shot.fishEye ^= 1; RsSetFishEye(!g_shot.fishEye); return;
     }
     float lo, hi;
     int lg;
@@ -889,6 +953,7 @@ static void ShButton(int id) {
             g_shot.set.speed = 1.0f;
             g_shot.set.iso = 0;
             g_shot.vision = g_shot.startVision;
+            if (g_shot.fishEye != g_shot.fishStart) { g_shot.fishEye = g_shot.fishStart; RsSetFishEye(!g_shot.fishEye); }
             return;
         case SR_COLOR_RESET: ShColorDefaults(); return;
     }
@@ -1003,7 +1068,8 @@ static bool ShPanel() {
             if (hov && g_shot.wheel) { ShStep(row.id, g_shot.wheel > 0 ? 1 : -1); g_shot.wheel = 0; }
         } else {
             // a list / toggle: the value between two arrows; a click left of the middle goes back
-            const DWORD vc = disabled ? SH_DIM : (row.kind == SH_ROW_TOGGLE && g_shot.set.dof ? SH_ACCENT : SH_TEXT);
+            const bool on = row.id == SR_DOF ? g_shot.set.dof != 0 : row.id == SR_FISHEYE ? g_shot.fishEye != 0 : false;
+            const DWORD vc = disabled ? SH_DIM : (row.kind == SH_ROW_TOGGLE && on ? SH_ACCENT : SH_TEXT);
             const float mid = (rx0 + rx1) * 0.5f, vy = sy - lh * 0.5f, half = ShTextW(val, 0) * 0.5f + floorf(22 * s);
             ShText(mid, vy, val, vc, 0, 1);
             ShText(mid - half, vy, L"<", vc, 0, 2);

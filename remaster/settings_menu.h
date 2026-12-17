@@ -303,6 +303,7 @@ static const RsRowDef RS_ROWS[] = {
     {"RsVideoFont",      RS_SLIDER, "VIDEO SUBTITLE SIZE", 80, 0},
     {"RsHideSpeaker",    RS_CHECK,  "HIDE SPEAKER NAME", 0, 0},
     {"RsPyramidSize",    RS_LIST,   "PYRAMID SIZE", 5, 0},
+    {"RsFieldOfView",    RS_SLIDER, "FIELD OF VIEW", 120, 70},
     {"RsDofStrength",    RS_SLIDER, "DEPTH OF FIELD STRENGTH", 40, 1},
     {"RsDofFirstPerson", RS_CHECK,  "DOF IN FIRST PERSON", 0, 0},
     {"RsDofAiming",      RS_CHECK,  "DOF WHILE AIMING", 0, 0},

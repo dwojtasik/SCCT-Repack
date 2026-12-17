@@ -156,7 +156,7 @@ static const wchar_t* RsMenuRedirectW(const wchar_t* name) {
 // ---------------------------------------------------------------------------- settings
 enum {   // RS_ROWS' order (settings_menu.h)
     RS_TEXT_LANG, RS_AUDIO_LANG, RS_DIALOGS, RS_DIALOG_FONT, RS_VIDEO_DIALOGS, RS_VIDEO_FONT, RS_HIDE_SPEAKER,
-    RS_PYRAMID, RS_DOF_STRENGTH, RS_DOF_FP, RS_DOF_AIM, RS_DOF_CAM, RS_SHOULDER, RS_FISHEYE, RS_CARGO
+    RS_PYRAMID, RS_FOV, RS_DOF_STRENGTH, RS_DOF_FP, RS_DOF_AIM, RS_DOF_CAM, RS_SHOULDER, RS_FISHEYE, RS_CARGO
 };
 static const char* const RS_LANG_CODES[12] = {"", "int", "fra", "deu", "esp", "ita", "pol", "rus", "cze", "hun", "prt", "svk"};
 // Each language by its own name in plain letters (the menu font holds one language's letters).
@@ -192,6 +192,7 @@ static int RsCurrent(int row) {
         case RS_SHOULDER:      return g_cfg.reactiveShoulderLight ? 1 : 0;
         case RS_DIALOG_FONT:   return ClampI(g_cfg.dialogFontSize - RS_FONT_MIN, 0, 80);
         case RS_VIDEO_FONT:    return ClampI(g_cfg.dialogVideoFontSize - RS_FONT_MIN, 0, 80);
+        case RS_FOV:           return ClampI(g_cfg.fieldOfView, 70, 120);
         case RS_DOF_STRENGTH:  return ClampI((int)(g_cfg.aimingDofStrength * 10.0f + 0.5f), 1, 40);
         case RS_DOF_FP:        return g_cfg.dofFirstPerson ? 1 : 0;
         case RS_DOF_AIM:       return g_cfg.aimingDof ? 1 : 0;
@@ -210,6 +211,7 @@ static int RsDefault(int row) {
         case RS_DIALOGS: case RS_VIDEO_DIALOGS: case RS_SHOULDER: return 1;
         case RS_HIDE_SPEAKER: return 0;
         case RS_DIALOG_FONT: case RS_VIDEO_FONT: return 38 - RS_FONT_MIN;
+        case RS_FOV:          return 91;
         case RS_DOF_STRENGTH: return 10;
         case RS_DOF_FP: case RS_DOF_AIM: case RS_DOF_CAM: return 1;
         case RS_CARGO: case RS_FISHEYE: return 0;
@@ -325,6 +327,10 @@ static void RsApplyRow(int row, int v) {
             g_cfg.dialogVideoFontSize = RS_FONT_MIN + v;
             RsWriteInt("Localization", "DialogVideoFontSize", g_cfg.dialogVideoFontSize);
             Dialog_Release();
+            break;
+        case RS_FOV:                                 // (gameplay.inc Fov_Scale: from the next drawn frame)
+            g_cfg.fieldOfView = v;
+            RsWriteInt("Camera", "FieldOfView", v);
             break;
         case RS_DOF_STRENGTH: {
             g_cfg.aimingDofStrength = v / 10.0f;
@@ -462,6 +468,7 @@ static void RsItemText(int row, int i, wchar_t* out, int n) {
 
 static void RsSliderText(int row, int v, wchar_t* out, int n) {
     if (row == RS_DOF_STRENGTH) _snwprintf(out, n, L"%d.%d", v / 10, v % 10);
+    else if (row == RS_FOV) _snwprintf(out, n, L"%d", v);
     else _snwprintf(out, n, L"%d", RS_FONT_MIN + v);
     out[n - 1] = 0;
 }
