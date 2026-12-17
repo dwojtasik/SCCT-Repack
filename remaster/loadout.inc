@@ -61,7 +61,7 @@ static const int   LO_DIFF_ELITE        = 4;            // Enhanced SCCT's ELITE
 
 // Magma list fields
 static const int LIST_ITEMS_BEGIN = 0x6C, LIST_ITEMS_END = 0x70, LIST_ITEM_SIZE = 0x3C;
-static const int LIST_TOP = 0xA2, LIST_MAX_ROWS = 0xA6, LIST_SELECTED = 0xA8, LIST_HOVER = 0xAC;
+static const int LIST_MAX_ROWS = 0xA6, LIST_SELECTED = 0xA8, LIST_HOVER = 0xAC;
 static const int LIST_FLAGS = 0xB4, LIST_FLAG_HOVER = 0x02;   // track the row under the mouse
 
 static const int LO_TYPE_CUSTOM  = 7;   // unused ELOADOUTTYPE value

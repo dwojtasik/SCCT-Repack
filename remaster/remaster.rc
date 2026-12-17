@@ -43,3 +43,9 @@ REMASTERED_CZE RCDATA "scct/data/Localization/Remastered.cze"
 REMASTERED_HUN RCDATA "scct/data/Localization/Remastered.hun"
 REMASTERED_PRT RCDATA "scct/data/Localization/Remastered.prt"
 REMASTERED_SVK RCDATA "scct/data/Localization/Remastered.svk"
+
+// The COLOR CORRECTION settings page's pictures: the views (color_correction.inc).
+CC_NORMAL  RCDATA "remaster/res/cc_normal.jpg"
+CC_NIGHT   RCDATA "remaster/res/cc_night.jpg"
+CC_THERMAL RCDATA "remaster/res/cc_thermal.jpg"
+CC_EMF     RCDATA "remaster/res/cc_emf.jpg"

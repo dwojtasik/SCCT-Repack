@@ -75,8 +75,8 @@ With use of SCCT-Repack I was able to prepare some quality improvements for Spli
   <sup>2</sup> - Transcript from audio files with use of [Whisper](https://github.com/openai/whisper) AI<br>
   <sup>3</sup> - AI translated from english audio transcript as audio is not available for this language
 
-- REMASTERED tab in the settings menu (with Enhanced SCCT: second tab row, next to ENHANCED). SAVE writes `Remaster.ini` and applies the changes at once. Some settings stays in `Remaster.ini` only.
-- The remaster's own texts (new menu entries, the REMASTERED page) are translated for every supported language in `System\Localization\Remastered.<lang>` (UTF-8, `Key=Text`; a missing key falls back to `Remastered.int`).
+- REMASTERED tab in the game settings menu (with Enhanced SCCT: second tab row, next to ENHANCED). SAVE writes `Remaster.ini` and applies the changes at once. Some settings stay in `Remaster.ini` only.
+  - The remaster's own texts (new menu entries, the REMASTERED page) are translated for every supported language in `System\Localization\Remastered.<lang>` (UTF-8, `Key=Text`; a missing key falls back to `Remastered.int`).
 - Customizable dialog subtitles overlay for all supported languages (`DisplayDialogs=1` in `Remaster.ini`).
   - Conversation lines are displayed at the bottom of the screen, synced to the spoken audio.
   - Configurable speaker name display, text language, color, size, position and backdrop.
@@ -95,6 +95,7 @@ https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
   - Can be enabled in TPP and FPP views while aiming (`ApplyDoFToAiming` in `Remaster.ini`) and in the camera views - EEV, sticky cameras and the optic cable (`ApplyDoFToCameras`).
   - With MSAA on, the scene keeps it: the game's multisampled depth is resolved for the blur (NvAPI on NVIDIA, RESZ on AMD / Intel). Where the driver cannot do that, the scene is drawn without MSAA while depth of field is on and [SMAA](https://github.com/iryoku/smaa) (1x, Ultra preset, edges found from both colour and depth) anti-aliases it instead.
 - Configurable field of view (`FieldOfView` in `Remaster.ini`: horizontal degrees on a 16:9 screen, 70 - 120, the game's own is 91 - 75 at 4:3, widened by Enhanced SCCT; also in the REMASTERED settings tab). Zooming (binoculars, sniper scope) still works.
+- Colour correction of the 3D view (`[ColorCorrection]` in `Remaster.ini`, also on the REMASTERED settings tab): exposure, gamma, contrast, saturation and temperature, before the HUD, menus and subtitles. The normal view only by default; `ApplyToVisionModes=1` also corrects night vision, thermal, EMF and the goggles' camera views.
 - Option to disable cargo ship camera sway (to do that set `DisableCargoShipSway=1` in `Remaster.ini`).
 - Option to disable the fish-eye warp effect (to do that set `DisableFishEyeVision=1` in `Remaster.ini`).
 - Option to modify pistol / rifle accuracy:

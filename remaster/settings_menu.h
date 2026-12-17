@@ -8,8 +8,14 @@
 //     to it, both under lines as the first row; page content reaching up into the second row moves
 //     down below it;
 //   - P_RemasteredSettings, made from Enhanced's page (frame, title, tabs, SAVE / DEFAULT), the
-//     REMASTERED tab pressed, with the rows of RsRows: checkboxes (Enhanced's), sliders (the Sounds
-//     page's), dropdowns (the Display page's FPS limit: button, list, list scrollbar, catch-all).
+//     REMASTERED tab pressed: its rows of RS_ROWS, under them a wide button per category (RS_CATS)
+//     opening the category's page;
+//   - a page per category, the same frame with the category as its title, the category's rows:
+//     checkboxes (Enhanced's), sliders (the Sounds page's, also narrower in grids of three
+//     columns or half rows), dropdowns (the Display page's FPS limit: button, list, list scrollbar,
+//     catch-all), headers; its sub-categories' buttons under them; BACK in the Display page's
+//     ADVANCED row;
+//   - every page's content in the middle of its room, in a darker panel sized to it.
 // Plain C++ (no Windows): also built on its own to check the output.
 // ------------------------------------------------------------------------------------------------
 #include <string>
@@ -277,79 +283,299 @@ static const int RS_TAB_STEP = RS_TAB_W + 3;                         // (a 1-uni
 static const int RS_TAB_X1[3] = {52, 52 + RS_TAB_STEP, 52 + 2 * RS_TAB_STEP};   // DISPLAY, CONTROLS, SOUNDS
 static const int RS_TAB_X2[2] = {142, 142 + RS_TAB_STEP};            // ENHANCED, REMASTERED
 
-// Our page's rows: one column, scrolled (settings_page.inc) inside the view.
-static const int RS_VIEW_TOP    = 99;
-static const int RS_VIEW_BOTTOM = 409;
-static const int RS_SCROLL_X    = 572;   // scrollbar (the keyboard page's)
+// A category's button opens its page (as Display's ADVANCED does: the page in place of this one);
+// the page's BACK button opens its parent's page.
 static const int RS_VALUE_X     = 534;   // checkbox values; checkboxes at RS_VALUE_X - 30
 static const int RS_LIST_X      = 290;   // dropdown buttons (275 wide)
+static const int RS_ITEM_X      = 56;    // the categories' buttons: RS_ITEM_W wide
+static const int RS_ITEM_W      = 510;
+static const int RS_ITEM_STEP   = 30;
 
-enum RsKind { RS_CHECK, RS_SLIDER, RS_LIST };
+struct RsCatDef {
+    const char* key;     // its page P_<key>, its button B_<key>; without its "Rs": the label's key
+    const char* label;   // English label (its page's title, and its button's)
+    int parent;          // the category whose page has its button (-1: the REMASTERED page's, one
+                         // under another; else two in a row under that page's rows)
+    const char* bkey;    // its button's label, when it is on a category's page: key, English
+    const char* blabel;
+};
+static const RsCatDef RS_CATS[] = {
+    {"RsCatSubtitles",    "SUBTITLES", -1, 0, 0},
+    {"RsCatSubtitleFont", "SUBTITLES FONT", 0, "FontButton", "FONT"},
+    {"RsCatVideoFont",    "VIDEO SUBTITLES FONT", 0, "VideoFontButton", "VIDEO FONT"},
+    {"RsCatCamera",       "CAMERA", -1, 0, 0},
+    {"RsCatColor",        "COLOR CORRECTION", -1, 0, 0},
+};
+static const int RS_CAT_N = (int)(sizeof RS_CATS / sizeof RS_CATS[0]);
+static const int RS_PAGE_N = 1 + RS_CAT_N;     // 0: the REMASTERED page; 1 + category: its page
+
+// RS_HEADER: a label over the column of rows under it (col: one of three); RS_CELL: a slider in one
+// of three columns (its label before it, its value after it); RS_HSLIDER: a slider in a half row
+// (the colour page's left half: the right half its picture, settings_page.inc).
+enum RsKind { RS_CHECK, RS_SLIDER, RS_LIST, RS_HEADER, RS_CELL, RS_HSLIDER };
 struct RsRowDef {
-    const char* key;     // element names: L_<key>, L_<key>Value, B_<key> / S_<key> / B_<key> + Lst_<key> + Slider_<key>;
-                         // without its "Rs": the label's key in Localization\Remastered.<lang>
+    const char* key;     // element names: L_<key>, L_<key>Value, B_<key> / S_<key> / B_<key> + Lst_<key> + Slider_<key>
     RsKind kind;
-    const char* label;   // English label (the translations: settings_page.inc)
+    const char* label;   // English label (the translations: Localization\Remastered.<lang>)
     int rangeMax;        // sliders: rangeMin..rangeMax; lists: items shown at once
     int rangeMin;
+    int cat;             // RS_CATS; -1: the REMASTERED page itself (above the categories)
+    int col;             // 0: the whole row / its left half (first third); 1, 2: the right half (second,
+                         // third) of the row above
+    const char* lkey;    // the label's key in Remastered.<lang>; 0: key without its "Rs"; "": none
 };
 
 static const RsRowDef RS_ROWS[] = {
-    {"RsTextLanguage",   RS_LIST,   "TEXT LANGUAGE", 6, 0},
-    {"RsAudioLanguage",  RS_LIST,   "AUDIO LANGUAGE", 6, 0},
-    {"RsDialogs",        RS_CHECK,  "SUBTITLES", 0, 0},
-    {"RsDialogFont",     RS_SLIDER, "SUBTITLE SIZE", 80, 0},
-    {"RsVideoDialogs",   RS_CHECK,  "VIDEO SUBTITLES", 0, 0},
-    {"RsVideoFont",      RS_SLIDER, "VIDEO SUBTITLE SIZE", 80, 0},
-    {"RsHideSpeaker",    RS_CHECK,  "HIDE SPEAKER NAME", 0, 0},
-    {"RsPyramidSize",    RS_LIST,   "PYRAMID SIZE", 5, 0},
-    {"RsFieldOfView",    RS_SLIDER, "FIELD OF VIEW", 120, 70},
-    {"RsDofStrength",    RS_SLIDER, "DEPTH OF FIELD STRENGTH", 40, 1},
-    {"RsDofFirstPerson", RS_CHECK,  "DOF IN FIRST PERSON", 0, 0},
-    {"RsDofAiming",      RS_CHECK,  "DOF WHILE AIMING", 0, 0},
-    {"RsDofCameras",     RS_CHECK,  "DOF IN CAMERA VIEWS", 0, 0},
-    {"RsShoulderLight",  RS_CHECK,  "REACTIVE SHOULDER LIGHT", 0, 0},
-    {"RsFishEye",        RS_CHECK,  "NO FISH-EYE VISION", 0, 0},
-    {"RsCargoSway",      RS_CHECK,  "NO CARGO SHIP SWAY", 0, 0},
+    {"RsTextLanguage",     RS_LIST,   "TEXT LANGUAGE", 6, 0, -1, 0, 0},
+    {"RsAudioLanguage",    RS_LIST,   "AUDIO LANGUAGE", 6, 0, -1, 0, 0},
+    {"RsPyramidSize",      RS_LIST,   "PYRAMID SIZE", 5, 0, -1, 0, 0},
+    {"RsShoulderLight",    RS_CHECK,  "REACTIVE SHOULDER LIGHT", 0, 0, -1, 0, 0},
+    {"RsDialogs",          RS_CHECK,  "SUBTITLES", 0, 0, 0, 0, 0},
+    {"RsVideoDialogs",     RS_CHECK,  "VIDEO SUBTITLES", 0, 0, 0, 0, 0},
+    {"RsEchelonComms",     RS_CHECK,  "ECHELON COMMS", 0, 0, 0, 0, 0},
+    {"RsInterrogations",   RS_CHECK,  "INTERROGATIONS", 0, 0, 0, 0, 0},
+    {"RsBarks",            RS_CHECK,  "NPC CALLOUTS", 0, 0, 0, 0, 0},
+    {"RsOnlyNative",       RS_CHECK,  "NATIVE LANGUAGE LINES ONLY", 0, 0, 0, 0, 0},
+    {"RsMinimalHud",       RS_CHECK,  "WITH MINIMAL HUD", 0, 0, 0, 0, 0},
+    {"RsDialogFont",         RS_SLIDER, "TEXT SIZE", 80, 0, 1, 0, "TextSize"},
+    {"RsDialogOutline",      RS_SLIDER, "OUTLINE WIDTH", 8, 0, 1, 0, "OutlineWidth"},
+    {"RsDialogBold",         RS_CHECK,  "BOLD", 0, 0, 1, 0, "Bold"},
+    {"RsHideSpeaker",        RS_CHECK,  "HIDE SPEAKER", 0, 0, 1, 1, 0},
+    {"RsDialogColorHead",    RS_HEADER, "TEXT COLOR", 0, 0, 1, 0, "TextColor"},
+    {"RsDialogOutlineHead",  RS_HEADER, "OUTLINE", 0, 0, 1, 1, "Outline"},
+    {"RsDialogBackHead",     RS_HEADER, "BACKDROP", 0, 0, 1, 2, "Backdrop"},
+    {"RsDialogR",            RS_CELL,   "R", 255, 0, 1, 0, ""},
+    {"RsDialogOlR",          RS_CELL,   "R", 255, 0, 1, 1, ""},
+    {"RsDialogBgR",          RS_CELL,   "R", 255, 0, 1, 2, ""},
+    {"RsDialogG",            RS_CELL,   "G", 255, 0, 1, 0, ""},
+    {"RsDialogOlG",          RS_CELL,   "G", 255, 0, 1, 1, ""},
+    {"RsDialogBgG",          RS_CELL,   "G", 255, 0, 1, 2, ""},
+    {"RsDialogB",            RS_CELL,   "B", 255, 0, 1, 0, ""},
+    {"RsDialogOlB",          RS_CELL,   "B", 255, 0, 1, 1, ""},
+    {"RsDialogBgB",          RS_CELL,   "B", 255, 0, 1, 2, ""},
+    {"RsDialogA",            RS_CELL,   "A", 255, 0, 1, 0, ""},
+    {"RsDialogOlA",          RS_CELL,   "A", 255, 0, 1, 1, ""},
+    {"RsDialogBgA",          RS_CELL,   "A", 255, 0, 1, 2, ""},
+    {"RsVideoFont",         RS_SLIDER, "TEXT SIZE", 80, 0, 2, 0, "TextSize"},
+    {"RsVideoOutline",      RS_SLIDER, "OUTLINE WIDTH", 8, 0, 2, 0, "OutlineWidth"},
+    {"RsVideoBold",         RS_CHECK,  "BOLD", 0, 0, 2, 0, "Bold"},
+    {"RsVideoColorHead",    RS_HEADER, "TEXT COLOR", 0, 0, 2, 0, "TextColor"},
+    {"RsVideoOutlineHead",  RS_HEADER, "OUTLINE", 0, 0, 2, 1, "Outline"},
+    {"RsVideoBackHead",     RS_HEADER, "BACKDROP", 0, 0, 2, 2, "Backdrop"},
+    {"RsVideoR",            RS_CELL,   "R", 255, 0, 2, 0, ""},
+    {"RsVideoOlR",          RS_CELL,   "R", 255, 0, 2, 1, ""},
+    {"RsVideoBgR",          RS_CELL,   "R", 255, 0, 2, 2, ""},
+    {"RsVideoG",            RS_CELL,   "G", 255, 0, 2, 0, ""},
+    {"RsVideoOlG",          RS_CELL,   "G", 255, 0, 2, 1, ""},
+    {"RsVideoBgG",          RS_CELL,   "G", 255, 0, 2, 2, ""},
+    {"RsVideoB",            RS_CELL,   "B", 255, 0, 2, 0, ""},
+    {"RsVideoOlB",          RS_CELL,   "B", 255, 0, 2, 1, ""},
+    {"RsVideoBgB",          RS_CELL,   "B", 255, 0, 2, 2, ""},
+    {"RsVideoA",            RS_CELL,   "A", 255, 0, 2, 0, ""},
+    {"RsVideoOlA",          RS_CELL,   "A", 255, 0, 2, 1, ""},
+    {"RsVideoBgA",          RS_CELL,   "A", 255, 0, 2, 2, ""},
+    {"RsFieldOfView",      RS_SLIDER, "FIELD OF VIEW", 120, 70, 3, 0, 0},
+    {"RsDofStrength",      RS_SLIDER, "DEPTH OF FIELD STRENGTH", 40, 1, 3, 0, 0},
+    {"RsDofFocusTime",     RS_SLIDER, "DOF FOCUS TIME (MS)", 100, 0, 3, 0, 0},           // (x 10 ms)
+    {"RsDofFirstPerson",   RS_CHECK,  "FPP DOF", 0, 0, 3, 0, 0},
+    {"RsDofFppMult",       RS_HSLIDER, "MULTIPLIER", 20, 1, 3, 1, 0},                     // (x 0.1)
+    {"RsDofAiming",        RS_CHECK,  "DOF WHILE AIMING", 0, 0, 3, 0, 0},
+    {"RsDofCameras",       RS_CHECK,  "DOF IN CAMERA VIEWS", 0, 0, 3, 0, 0},
+    {"RsFishEye",          RS_CHECK,  "NO FISH-EYE VISION", 0, 0, 3, 0, 0},
+    {"RsCargoSway",        RS_CHECK,  "NO CARGO SHIP SWAY", 0, 0, 3, 0, 0},
+    {"RsColorVisionModes", RS_CHECK,  "APPLY TO VISION MODES", 0, 0, 4, 0, 0},
+    {"RsShotExposure",     RS_HSLIDER, "EXPOSURE", 40, 0, 4, 0, 0},      // (the screenshot mode's labels)
+    {"RsGamma",            RS_HSLIDER, "GAMMA", 20, 0, 4, 0, 0},
+    {"RsShotContrast",     RS_HSLIDER, "CONTRAST", 150, 50, 4, 0, 0},
+    {"RsShotSaturation",   RS_HSLIDER, "SATURATION", 200, 0, 4, 0, 0},
+    {"RsShotTemperature",  RS_HSLIDER, "TEMPERATURE", 200, 0, 4, 0, 0},
 };
 static const int RS_ROW_N = (int)(sizeof RS_ROWS / sizeof RS_ROWS[0]);
 
-static int RsRowHeight(int row) { return RS_ROWS[row].kind == RS_SLIDER ? 40 : 28; }
+static bool RsIsList(RsKind k) { return k == RS_LIST; }
+static bool RsIsSlider(RsKind k) { return k == RS_SLIDER || k == RS_CELL || k == RS_HSLIDER; }
 
-// The row's top with the view scrolled to its start.
+// A row's height (the rows of its other columns: none of their own; the tallest of them its).
+static int RsKindHeight(RsKind k) {
+    switch (k) {
+        case RS_SLIDER: case RS_HSLIDER: return 40;
+        case RS_HEADER: case RS_CELL: return 24;
+        default: return 28;
+    }
+}
+static int RsRowHeight(int row) {
+    if (RS_ROWS[row].col) return 0;
+    int h = RsKindHeight(RS_ROWS[row].kind);
+    for (int i = row + 1; i < (int)(sizeof RS_ROWS / sizeof RS_ROWS[0]) && RS_ROWS[i].col; i++)
+        if (RsKindHeight(RS_ROWS[i].kind) > h) h = RsKindHeight(RS_ROWS[i].kind);
+    return h;
+}
+
+// What a row's elements take of its height.
+static int RsRowContent(int row) {
+    switch (RS_ROWS[row].kind) {
+        case RS_SLIDER: case RS_HSLIDER: return 36;
+        case RS_CHECK: case RS_HEADER: return 24;
+        case RS_CELL: return 20;
+        default: return 28;
+    }
+}
+
+// A page's content (rows, buttons of its categories, a subtitle font page's preview under them) is
+// in the middle of its room, in a darker panel around it (as the DISPLAY tab's): the room from the
+// tab rows down to the SAVE row's line (the REMASTERED page) or to the BACK row's (a category's page,
+// BACK where the DISPLAY tab has ADVANCED). The content: from the first row's text (3 under its
+// top) to the last row's elements' / button's bottom (18 under its top) and the preview's room.
+static const int RS_MAIN_BOTTOM = 419;   // the SAVE row's line
+static const int RS_BAR_TOP     = 400;   // a category page's BACK row's line
+static const int RS_PANEL_PAD   = 6;     // the panel around the content
+static const int RS_PREVIEW_H   = 44;    // a subtitle font page's preview (settings_page.inc)
+
+static bool RsHasPreview(int cat) {
+    return cat >= 0 && (!strcmp(RS_CATS[cat].key, "RsCatSubtitleFont") || !strcmp(RS_CATS[cat].key, "RsCatVideoFont"));
+}
+
+// The content's height (its top: the first row's top + 3).
+static int RsContentHeight(int cat) {
+    int y = 0, top = 0, bottom = 0, buttons = 0;
+    for (int i = 0; i < (int)(sizeof RS_ROWS / sizeof RS_ROWS[0]); i++) {
+        if (RS_ROWS[i].cat != cat) continue;
+        if (!RS_ROWS[i].col) top = y;
+        if (top + RsRowContent(i) > bottom) bottom = top + RsRowContent(i);
+        y += RsRowHeight(i);
+    }
+    for (int c = 0; c < (int)(sizeof RS_CATS / sizeof RS_CATS[0]); c++) buttons += RS_CATS[c].parent == cat;
+    if (buttons) {
+        const int rows = cat < 0 ? buttons : (buttons + 1) / 2;
+        if (y + 4 + (rows - 1) * RS_ITEM_STEP + 18 > bottom) bottom = y + 4 + (rows - 1) * RS_ITEM_STEP + 18;
+    }
+    if (RsHasPreview(cat)) bottom += RS_PREVIEW_H;
+    return bottom - 3;
+}
+
+static int RsRoomBottom(int cat) { return cat < 0 ? RS_MAIN_BOTTOM : RS_BAR_TOP; }
+
+static int RsRowsTop(int cat) {
+    return (RS_CONTENT_Y + RsRoomBottom(cat) - RsContentHeight(cat)) / 2 - 3;
+}
+
+// The panel's top and bottom on a page (cat -1: the REMASTERED page).
+static void RsPanel(int cat, int& top, int& bottom) {
+    top = RsRowsTop(cat) + 3 - RS_PANEL_PAD;
+    bottom = RsRowsTop(cat) + 3 + RsContentHeight(cat) + RS_PANEL_PAD;
+}
+
+// A subtitle font page's preview: its room's top and bottom (under the rows, down to the panel's
+// bottom).
+static void RsPreviewRoom(int cat, int& top, int& bottom) {
+    bottom = RsRowsTop(cat) + 3 + RsContentHeight(cat);
+    top = bottom - RS_PREVIEW_H;
+    bottom += RS_PANEL_PAD;
+}
+
+// The row's top on its page (a right column's: its row's).
 static int RsRowTop(int row) {
-    int y = RS_VIEW_TOP;
-    for (int i = 0; i < row; i++) y += RsRowHeight(i);
+    int y = RsRowsTop(RS_ROWS[row].cat), top = y;
+    for (int i = 0; i <= row; i++) {
+        if (RS_ROWS[i].cat != RS_ROWS[row].cat) continue;
+        if (!RS_ROWS[i].col) top = y;
+        y += RsRowHeight(i);
+    }
+    return top;
+}
+
+// The bottom of a page's rows (cat -1: the REMASTERED page's).
+static int RsRowsEnd(int cat) {
+    int y = RsRowsTop(cat);
+    for (int i = 0; i < (int)(sizeof RS_ROWS / sizeof RS_ROWS[0]); i++)
+        if (RS_ROWS[i].cat == cat) y += RsRowHeight(i);
     return y;
 }
 
-// The last first row there is: from it on, every row fits the view.
-static int RsMaxFirst() {
-    int h = 0, f = RS_ROW_N;
-    while (f > 0 && h + RsRowHeight(f - 1) <= RS_VIEW_BOTTOM - RS_VIEW_TOP) h += RsRowHeight(--f);
-    return f;
+// A category's button: on the REMASTERED page under its rows, one under another; on a category's
+// page under its rows, two in a row (half wide).
+static const int RS_HALF_W = 255;   // a column of a row split in two
+static const int RS_ITEM_HALF_W = RS_HALF_W - 5;
+static void RsCatPlace(int c, int& x, int& y) {
+    const int parent = RS_CATS[c].parent;
+    int n = 0;
+    for (int i = 0; i < c; i++) n += RS_CATS[i].parent == parent;
+    x = RS_ITEM_X + (parent < 0 ? 0 : (n & 1) * RS_HALF_W);
+    y = RsRowsEnd(parent) + 4 + (parent < 0 ? n : n / 2) * RS_ITEM_STEP;
 }
 
 static std::string RsName(const char* prefix, const char* key, const char* suffix = "") {
     return std::string(prefix) + key + suffix;
 }
 
-// A row's elements where they are with the view scrolled to its start: TEXT (rect: left, top,
-// right, bottom) or placed (x, y); popups: the dropdown's list and its scrollbar.
+static std::string RsPageName(int page) {
+    return page ? RsName("P_", RS_CATS[page - 1].key) : std::string("P_RemasteredSettings");
+}
+
+// The focusable control of a row ("": none).
+static std::string RsControl(int row) {
+    if (RS_ROWS[row].kind == RS_HEADER) return "";
+    return RsName(RsIsSlider(RS_ROWS[row].kind) ? "S_" : "B_", RS_ROWS[row].key);
+}
+
+// The COLOR CORRECTION page's picture (settings_page.inc RsColorPreview): the right half, from its
+// first half row's slider down (16 : 9); under it its view between two arrows.
+static const char* const RS_PICTURE_CAT = "RsCatColor";
+static const int RS_PIC_L = 311, RS_PIC_R = 566;
+
+// The picture's top and bottom on its page (cat: its category): the picture and its arrows' row
+// under it in the middle of the half rows' height; false: no half rows there.
+static const int RS_PIC_ARROWS = 8 + 9;    // the picture's bottom to its arrows' bottom (as drawn)
+static bool RsPictureRect(int cat, int& top, int& bottom) {
+    int first = -1, last = -1;
+    for (int i = 0; i < (int)(sizeof RS_ROWS / sizeof RS_ROWS[0]); i++)
+        if (RS_ROWS[i].cat == cat && RS_ROWS[i].kind == RS_HSLIDER) {
+            if (first < 0) first = RsRowTop(i) + 8;               // (its label's letters' top)
+            last = RsRowTop(i) + 34;                              // (its track's bottom)
+        }
+    if (first < 0) return false;
+    const int height = (RS_PIC_R - RS_PIC_L) * 9 / 16;
+    top = (first + last - height - RS_PIC_ARROWS) / 2;
+    bottom = top + height;
+    return true;
+}
+
+// A row's elements: TEXT (rect: left, top, right, bottom) or placed (x, y); popups: the dropdown's
+// list and its scrollbar.
 enum RsElemRole { RS_E_LABEL, RS_E_VALUE, RS_E_CONTROL, RS_E_POPUP };
 struct RsElem { std::string name; RsElemRole role; bool rect; int v[4]; };
+
+static const int RS_THIRD_W  = 179;   // a column of a row split in three (its cells 152 wide: the three
+                                      // from the rows' left edge to their right one, 27 apart)
+static const int RS_TRACK_W  = 74;    // a grid cell's slider track (the whole row's: 475)
+static const int RS_HTRACK_W = 210;   // a half row's slider track
 
 static void RsRowElems(int row, std::vector<RsElem>& out) {
     const RsRowDef& r = RS_ROWS[row];
     const int t = RsRowTop(row);
+    const bool thirds = r.kind == RS_CELL || r.kind == RS_HEADER;
+    const int x0 = 56 + r.col * (thirds ? RS_THIRD_W : RS_HALF_W);
+    const bool half = r.col || (row + 1 < RS_ROW_N && RS_ROWS[row + 1].col);
     if (r.kind == RS_CHECK) {
-        out.push_back({RsName("L_", r.key), RS_E_LABEL, true, {56, t + 4, RS_VALUE_X - 44, t + 24}});
-        out.push_back({RsName("L_", r.key, "Value"), RS_E_VALUE, true, {RS_VALUE_X, t + 7, RS_VALUE_X + 26, t + 28}});
-        out.push_back({RsName("B_", r.key), RS_E_CONTROL, false, {RS_VALUE_X - 30, t + 11, 0, 0}});
+        const int vx = half ? x0 + RS_HALF_W - 33 : RS_VALUE_X;    // (the right column's: RS_VALUE_X)
+        out.push_back({RsName("L_", r.key), RS_E_LABEL, true, {x0, t + 4, vx - 44, t + 24}});
+        out.push_back({RsName("L_", r.key, "Value"), RS_E_VALUE, true, {vx, t + 7, vx + 26, t + 28}});
+        out.push_back({RsName("B_", r.key), RS_E_CONTROL, false, {vx - 30, t + 11, 0, 0}});
     } else if (r.kind == RS_SLIDER) {
         out.push_back({RsName("L_", r.key), RS_E_LABEL, true, {56, t + 3, 500, t + 23}});
         out.push_back({RsName("L_", r.key, "Value"), RS_E_VALUE, true, {530, t + 5, 566, t + 25}});
         out.push_back({RsName("S_", r.key), RS_E_CONTROL, false, {54, t + 24, 0, 0}});
+    } else if (r.kind == RS_HSLIDER) {
+        out.push_back({RsName("L_", r.key), RS_E_LABEL, true, {x0, t + 3, x0 + 198, t + 23}});
+        out.push_back({RsName("L_", r.key, "Value"), RS_E_VALUE, true, {x0 + 202, t + 5, x0 + 238, t + 25}});
+        out.push_back({RsName("S_", r.key), RS_E_CONTROL, false, {x0 - 2, t + 24, 0, 0}});
+    } else if (r.kind == RS_CELL) {               // R [<=====>] 255
+        out.push_back({RsName("L_", r.key), RS_E_LABEL, true, {x0, t + 1, x0 + 18, t + 21}});
+        out.push_back({RsName("S_", r.key), RS_E_CONTROL, false, {x0 + 18, t + 5, 0, 0}});
+        out.push_back({RsName("L_", r.key, "Value"), RS_E_VALUE, true, {x0 + RS_TRACK_W + 56, t + 1,
+                                                                          x0 + RS_TRACK_W + 92, t + 21}});
+    } else if (r.kind == RS_HEADER) {
+        out.push_back({RsName("L_", r.key), RS_E_LABEL, true, {x0, t + 4, x0 + RS_THIRD_W - 5 < 566 ? x0 + RS_THIRD_W - 5 : 566, t + 24}});
     } else {
         out.push_back({RsName("L_", r.key), RS_E_LABEL, true, {56, t + 4, RS_LIST_X - 10, t + 24}});
         out.push_back({RsName("B_", r.key), RS_E_CONTROL, false, {RS_LIST_X, t + 5, 0, 0}});
@@ -457,17 +683,6 @@ static MgNode RsWiden(const MgNode& n, const char* name, int extra) {
     return w;
 }
 
-// A copy of an Area with its images' bottoms at height (the scrollbar's track).
-static MgNode RsTall(const MgNode& n, const char* name, int height) {
-    MgNode w = n;
-    MgRename(w, name);
-    if (MgNode* c = MgGet(w, "CHILDREN"))
-        for (MgNode& k : c->kids)
-            for (MgNode* f : MgKeyframes(k))
-                if (MgNode* v = MgGet(*f, "BOTTOM")) v->val = std::to_string(height);
-    return w;
-}
-
 static MgNode* RsFindPage(MgNode& pkg, const char* name) {
     for (MgNode* k : MgChildren(pkg))
         if (k->tag == "Page" && MgVal(*k, "NAME") == name) return k;
@@ -486,6 +701,7 @@ struct RsTemplates {
     MgNode sliderLabel, slider, sliderValue;            // Sounds page: L_Music, S_Music, L_MusicValue
     MgNode listLabel, listButton, list, listSlider;     // Display page: L_FPSLimit, B_FPSLimit, Lst_FPSLimit, Slider_FPSLimit
     MgNode catchAll;                                    // Display page: B_EmptyCatchAllButton
+    MgNode item;                                        // Sounds page: B_VoiceOptions, wide, opening a page
 };
 
 static void RsAddRow(MgNode& page, const RsTemplates& t, int row, std::vector<MgNode>& popups) {
@@ -495,7 +711,8 @@ static void RsAddRow(MgNode& page, const RsTemplates& t, int row, std::vector<Mg
     for (const RsElem& e : els) {
         const MgNode* tmpl = 0;
         if (r.kind == RS_CHECK) tmpl = e.role == RS_E_LABEL ? &t.checkLabel : e.role == RS_E_VALUE ? &t.checkValue : &t.check;
-        else if (r.kind == RS_SLIDER) tmpl = e.role == RS_E_LABEL ? &t.sliderLabel : e.role == RS_E_VALUE ? &t.sliderValue : &t.slider;
+        else if (RsIsSlider(r.kind)) tmpl = e.role == RS_E_LABEL ? &t.sliderLabel : e.role == RS_E_VALUE ? &t.sliderValue : &t.slider;
+        else if (r.kind == RS_HEADER) tmpl = &t.checkLabel;
         else tmpl = e.role == RS_E_LABEL ? &t.listLabel : e.role == RS_E_CONTROL ? &t.listButton
                     : e.name[1] == 's' ? &t.list : &t.listSlider;
         MgNode n = *tmpl;
@@ -503,9 +720,12 @@ static void RsAddRow(MgNode& page, const RsTemplates& t, int row, std::vector<Mg
         if (e.rect) MgRect(n, e.v[0], e.v[1], e.v[2], e.v[3]);
         else MgPos(n, e.v[0], e.v[1]);
         if (e.role == RS_E_LABEL) MgSet(n, "STRING", r.label);
-        if (r.kind == RS_SLIDER && e.role == RS_E_CONTROL) {
+        if (RsIsSlider(r.kind) && e.role == RS_E_CONTROL) {
             MgSet(n, "RANGEMIN", std::to_string(r.rangeMin));
             MgSet(n, "RANGEMAX", std::to_string(r.rangeMax));
+            if (r.kind == RS_CELL || r.kind == RS_HSLIDER)       // its narrow track
+                if (MgNode* track = MgGet(n, "TRACKLINK"))
+                    MgSet(*track, "AREA", std::to_string(MgCrc(r.kind == RS_CELL ? "A_RsTrackNarrow" : "A_RsTrackHalf")));
         }
         if (e.role == RS_E_POPUP && e.name[1] == 's') {           // the list: its rows, its scrollbar
             MgSet(n, "BUTTONCOUNT", std::to_string(r.rangeMax));
@@ -516,26 +736,39 @@ static void RsAddRow(MgNode& page, const RsTemplates& t, int row, std::vector<Mg
     }
 }
 
-// Keyboard / pad order: the rows top to bottom; above the first the tabs, below the last SAVE.
-static void RsLinkRows(MgNode& page, unsigned tabUp) {
+// A category's wide button at x, y, opening its page; half: half as wide.
+static MgNode RsItem(const RsTemplates& t, const std::string& name, const char* label, int x, int y, unsigned page,
+                     bool half = false) {
+    MgNode n = t.item;
+    MgRename(n, name);
+    MgSet(n, "LABEL", label);
+    MgPos(n, x, y);
+    MgTabTarget(n, page);
+    if (half) MgSetLink(n, MgCrc("B_RsItemHalf"));
+    return n;
+}
+
+// Keyboard / pad order: the controls top to bottom; above the first the tabs (each tab's DOWN
+// leads to the first), below the last SAVE / DEFAULT.
+static void RsLinkChain(MgNode& page, const std::vector<std::string>& names, unsigned tabUp) {
     std::vector<std::pair<unsigned, MgNode*>> items;
-    for (const RsRowDef& r : RS_ROWS) {
-        const std::string name = RsName(r.kind == RS_SLIDER ? "S_" : "B_", r.key);
+    for (const std::string& name : names)
         if (MgNode* n = MgChild(page, name.c_str())) items.push_back({MgCrc(name.c_str()), n});
-    }
+    if (items.empty()) return;
     MgNode* save = MgChild(page, "B_Save");
     const unsigned saveId = save ? (unsigned)strtoul(MgVal(*save, "ID").c_str(), 0, 10) : 0;
     for (size_t i = 0; i < items.size(); i++)
         MgNeighbors(*items[i].second, i ? items[i - 1].first : tabUp, i + 1 < items.size() ? items[i + 1].first : saveId, 0, 0);
-    if (save && !items.empty()) {
-        if (MgNode* nb = MgGet(*save, "NEIGHBORS")) MgSet(*nb, "UP", std::to_string(items.back().first));
-        if (MgNode* reset = MgChild(page, "B_Reset"))
-            if (MgNode* nb = MgGet(*reset, "NEIGHBORS")) MgSet(*nb, "UP", std::to_string(items.back().first));
-    }
+    for (const char* bottom : {"B_Save", "B_Reset"})
+        if (MgNode* b = MgChild(page, bottom))
+            if (MgNode* nb = MgGet(*b, "NEIGHBORS")) MgSet(*nb, "UP", std::to_string(items.back().first));
+    for (const char* tab : {"B_Display", "B_Controls", "B_Sounds", "B_Enhanced"})
+        if (MgNode* n = MgChild(page, tab))
+            if (MgNode* nb = MgGet(*n, "NEIGHBORS")) MgSet(*nb, "DOWN", std::to_string(items[0].first));
 }
 
-// in: Enhanced's options_PC.mgm; out: with the second tab row and P_RemasteredSettings. false:
-// not the expected menu (out untouched).
+// in: Enhanced's options_PC.mgm; out: with the second tab row, P_RemasteredSettings and the
+// categories' pages. false: not the expected menu (out untouched).
 static bool RsBuildOptionsMenu(const std::string& in, std::string& out, std::string& why) {
     MgNode root;
     if (!MgParse(in, root)) { why = "not readable"; return false; }
@@ -546,32 +779,45 @@ static bool RsBuildOptionsMenu(const std::string& in, std::string& out, std::str
     MgNode* sounds = RsFindPage(*pkg, "P_SoundSettings");
     if (!enhanced || !display || !sounds) { why = "settings pages missing"; return false; }
     if (RsFindPage(*pkg, "P_RemasteredSettings")) { why = "already there"; return false; }
+    for (int p = 0; p < RS_PAGE_N; p++) {
+        int top, bottom;
+        RsPanel(p - 1, top, bottom);
+        if (top < RS_CONTENT_Y + 1 || bottom > RsRoomBottom(p - 1) - 1) { why = "no room on " + RsPageName(p); return false; }
+    }
     RsTemplates t;
     const char* need[] = {"L_SkipIntro", "L_SkipIntroValue", "B_SkipIntro"};
-    MgNode* keyboard = RsFindPage(*pkg, "P_Controls_keyboard");
-    MgNode* src[17] = {MgChild(*enhanced, need[0]), MgChild(*enhanced, need[1]), MgChild(*enhanced, need[2]),
-                       MgChild(*sounds, "L_Music"), MgChild(*sounds, "S_Music"), MgChild(*sounds, "L_MusicValue"),
-                       MgChild(*display, "L_FPSLimit"), MgChild(*display, "B_FPSLimit"),
-                       MgChild(*display, "Lst_FPSLimit"), MgChild(*display, "Slider_FPSLimit"),
-                       MgChild(*display, "B_EmptyCatchAllButton"), MgChild(*sounds, "B_Enhanced"),
-                       MgChild(*enhanced, "A_PressBouton"), keyboard ? MgChild(*keyboard, "Slider_control") : 0,
-                       RsFindTop(*pkg, "Area", "A_scrollbar_keyboard"), RsFindTop(*pkg, "Button", "B_TabItem"),
-                       RsFindTop(*pkg, "Area", "A_TabPress")};
-    for (int i = 0; i < 17; i++)
+    enum { N = 18 };
+    MgNode* src[N] = {MgChild(*enhanced, need[0]), MgChild(*enhanced, need[1]), MgChild(*enhanced, need[2]),
+                      MgChild(*sounds, "L_Music"), MgChild(*sounds, "S_Music"), MgChild(*sounds, "L_MusicValue"),
+                      MgChild(*display, "L_FPSLimit"), MgChild(*display, "B_FPSLimit"),
+                      MgChild(*display, "Lst_FPSLimit"), MgChild(*display, "Slider_FPSLimit"),
+                      MgChild(*display, "B_EmptyCatchAllButton"), MgChild(*sounds, "B_Enhanced"),
+                      RsFindTop(*pkg, "Area", "A_surface"), MgChild(*sounds, "B_VoiceOptions"), MgChild(*display, "B_Advanced"),
+                      RsFindTop(*pkg, "Button", "B_TabItem"), RsFindTop(*pkg, "Area", "A_TabPress"),
+                      RsFindTop(*pkg, "Button", "B_MainItem7")};
+    for (int i = 0; i < N; i++)
         if (!src[i]) { why = "template " + std::to_string(i) + " missing"; return false; }
+    if (!MgGet(*src[14], "EVENTHANDLERS")) { why = "ADVANCED opens no page"; return false; }
     t.checkLabel = *src[0]; t.checkValue = *src[1]; t.check = *src[2];
     t.sliderLabel = *src[3]; t.slider = *src[4]; t.sliderValue = *src[5];
     t.listLabel = *src[6]; t.listButton = *src[7]; t.list = *src[8]; t.listSlider = *src[9];
     t.catchAll = *src[10];
+    // the wide button: VOICE OPTIONS' (its template made wide), opening a page as ADVANCED does
+    MgNode wideItem = RsWiden(*src[17], "B_RsItemWide", RS_ITEM_W - 229);
+    MgNode halfItem = RsWiden(*src[17], "B_RsItemHalf", RS_ITEM_HALF_W - 229);
+    t.item = *src[13];
+    MgSetLink(t.item, MgCrc("B_RsItemWide"));
+    if (MgNode* eh = MgGet(t.item, "EVENTHANDLERS")) *eh = *MgGet(*src[14], "EVENTHANDLERS");
+    else t.item.kids.push_back(*MgGet(*src[14], "EVENTHANDLERS"));
     MgNode enhancedTab = *src[11];                         // a page's ENHANCED tab button (before it moves)
-    MgNode ours = *enhanced;                               // our page, before Enhanced's changes
-    const unsigned oursId = MgCrc("P_RemasteredSettings");
+    MgNode frame = *enhanced;                              // our pages, before Enhanced's changes
+    const unsigned mainId = MgCrc("P_RemasteredSettings");
 
     // REMASTERED tab button: the ENHANCED one, to our page
     MgNode remTab = enhancedTab;
     MgRename(remTab, "B_Remastered");
     MgSet(remTab, "LABEL", "REMASTERED");
-    MgTabTarget(remTab, oursId);
+    MgTabTarget(remTab, mainId);
     MgPlace(remTab, RS_TAB_X2[1], RS_ROW2_Y);
     const unsigned enhId = MgCrc("B_Enhanced"), remId = MgCrc("B_Remastered");
     int pages = 0;
@@ -589,9 +835,8 @@ static bool RsBuildOptionsMenu(const std::string& in, std::string& out, std::str
         pages++;
     }
 
-    // our page: Enhanced's frame without its rows
-    MgRename(ours, "P_RemasteredSettings");
-    if (MgNode* c = MgGet(ours, "CHILDREN")) {
+    // our pages' frame: Enhanced's without its rows
+    if (MgNode* c = MgGet(frame, "CHILDREN")) {
         std::vector<MgNode> keep;
         for (MgNode& k : c->kids) {
             const std::string name = MgVal(k, "NAME");
@@ -600,50 +845,115 @@ static bool RsBuildOptionsMenu(const std::string& in, std::string& out, std::str
         }
         c->kids = keep;
     }
-    MgNode enhOnOurs = enhancedTab;                       // ENHANCED as a button on our page
+    MgNode enhOnOurs = enhancedTab;                       // ENHANCED as a button on our pages
     MgNeighbors(enhOnOurs, MgCrc("B_Display"), 0, 0, 0);
-    MgAdd(ours, enhOnOurs);
-    if (!RsSecondRow(ours, 0, "REMASTERED")) { why = "no tab line on our page"; return false; }
-    // its darker panel and lines around the rows: the whole content area
-    if (MgNode* black = MgChild(ours, "black")) {
-        std::vector<MgNode*> ks = MgKeyframes(*black);
-        if (!ks.empty()) {
-            MgSet(*ks.back(), "TOP", std::to_string(RS_CONTENT_Y));
-            MgSet(*ks.back(), "BOTTOM", std::to_string(RS_CONTENT_END + 12));
+    MgAdd(frame, enhOnOurs);
+    if (!RsSecondRow(frame, 0, "REMASTERED")) { why = "no tab line on our page"; return false; }
+    // the REMASTERED page: its rows, the categories under them; a category's page: its title, its
+    // rows, BACK under them (Display's ADVANCED row: its button, line and side fills)
+    MgNode* barLine = MgChild(*display, "stroke11");
+    MgNode* barLeft = MgChild(*display, "stroke12");
+    MgNode* barRight = MgChild(*display, "stroke13");
+    if (!barLine || !barLeft || !barRight) { why = "no ADVANCED row"; return false; }
+    std::vector<MgNode> ours(RS_PAGE_N, frame);
+    for (int p = 0; p < RS_PAGE_N; p++) {
+        MgNode& page = ours[p];
+        MgRename(page, RsPageName(p));
+        int panelTop, panelBottom;                        // its darker panel and lines around the content
+        RsPanel(p - 1, panelTop, panelBottom);
+        const int mid = (panelTop + panelBottom) / 2;     // (they open from the middle)
+        for (const char* name : {"black", "stroke10", "stroke1"})
+            if (MgNode* n = MgChild(page, name)) {
+                std::vector<MgNode*> ks = MgKeyframes(*n);
+                if (ks.empty()) continue;
+                MgSet(*ks.front(), "TOP", std::to_string(mid));
+                MgSet(*ks.front(), "BOTTOM", std::to_string(mid + 1));
+                const int t0 = name[0] == 'b' ? panelTop : !strcmp(name, "stroke10") ? panelTop - 1 : panelBottom;
+                const int t1 = name[0] == 'b' ? panelBottom : t0 + 1;
+                MgSet(*ks.back(), "TOP", std::to_string(t0));
+                MgSet(*ks.back(), "BOTTOM", std::to_string(t1));
+            }
+        std::vector<std::string> chain;
+        if (p) {
+            if (MgNode* title = MgChild(page, "L_Title")) MgSet(*title, "STRING", RS_CATS[p - 1].label);
+            for (MgNode* n : {barLine, barLeft, barRight}) MgAdd(page, *n);
+        }
+        std::vector<MgNode> popups;
+        for (int row = 0; row < RS_ROW_N; row++) {
+            if (RS_ROWS[row].cat != p - 1) continue;
+            RsAddRow(page, t, row, popups);
+            if (!RsControl(row).empty()) chain.push_back(RsControl(row));
+        }
+        for (int c = 0; c < RS_CAT_N; c++) {                 // the categories under this page
+            if (RS_CATS[c].parent != p - 1) continue;
+            int x, y;
+            RsCatPlace(c, x, y);
+            MgAdd(page, RsItem(t, RsName("B_", RS_CATS[c].key), p ? RS_CATS[c].blabel : RS_CATS[c].label, x, y,
+                               MgCrc(RsPageName(c + 1).c_str()), p != 0));
+            chain.push_back(RsName("B_", RS_CATS[c].key));
+        }
+        int picTop, picBottom;
+        if (p && !strcmp(RS_CATS[p - 1].key, RS_PICTURE_CAT) && RsPictureRect(p - 1, picTop, picBottom)) {
+            // the picture's view: < NORMAL > (the arrows: the sliders' own buttons)
+            const int y = picBottom + 8;
+            for (int side = 0; side < 2; side++) {
+                MgNode n = t.listButton;
+                MgRename(n, side ? "B_RsViewNext" : "B_RsViewPrev");
+                MgSetLink(n, MgCrc(side ? "B_ListFooter" : "B_ListHeader"));
+                MgPos(n, side ? RS_PIC_R - 16 : RS_PIC_L, side ? y - 2 : y);   // (the right arrow's image: 7 lower, turned)
+                MgAdd(page, n);
+                chain.push_back(side ? "B_RsViewNext" : "B_RsViewPrev");
+            }
+            MgNode label = t.sliderValue;
+            MgRename(label, "L_RsViewName");
+            MgRect(label, RS_PIC_L + 20, y - 6, RS_PIC_R - 20, y + 14);
+            MgSet(label, "STRING", "NORMAL");
+            for (size_t i = 0; i < label.kids.size(); i++)          // centred, after its font
+                if (label.kids[i].tag == "FONTLINK") {
+                    MgNode a;
+                    a.tag = "ALIGNMENT";
+                    a.val = "CENTER";
+                    a.leaf = true;
+                    label.kids.insert(label.kids.begin() + i + 1, a);
+                    break;
+                }
+            MgAdd(page, label);
+        }
+        if (p) {                                           // BACK: to its parent's page, last
+            MgNode back = *src[14];
+            MgRename(back, "B_RsBack");
+            MgSet(back, "LABEL", "BACK");
+            MgTabTarget(back, MgCrc(RsPageName(RS_CATS[p - 1].parent + 1).c_str()));
+            MgAdd(page, back);
+            chain.push_back("B_RsBack");
+        }
+        MgAdd(page, t.catchAll);
+        for (const MgNode& n : popups) MgAdd(page, n);    // (drawn over the rest)
+        RsLinkChain(page, chain, MgCrc("B_Enhanced"));
+        if (MgNode* a = MgChild(page, "B_RsViewPrev"))      // the view's arrows: left / right of each other
+            if (MgNode* b = MgChild(page, "B_RsViewNext")) {
+                if (MgNode* n = MgGet(*a, "NEIGHBORS")) MgSet(*n, "RIGHT", std::to_string(MgCrc("B_RsViewNext")));
+                if (MgNode* n = MgGet(*b, "NEIGHBORS")) MgSet(*n, "LEFT", std::to_string(MgCrc("B_RsViewPrev")));
+            }
+        int prev = -1;                                     // two in a row: also left / right of each other
+        for (int c = 0; c < RS_CAT_N; c++) {
+            if (!p || RS_CATS[c].parent != p - 1) continue;
+            if (prev >= 0) {
+                const std::string a = RsName("B_", RS_CATS[prev].key), b = RsName("B_", RS_CATS[c].key);
+                MgNode* na = MgChild(page, a.c_str());
+                MgNode* nb = MgChild(page, b.c_str());
+                if (MgNode* n = na ? MgGet(*na, "NEIGHBORS") : 0) MgSet(*n, "RIGHT", std::to_string(MgCrc(b.c_str())));
+                if (MgNode* n = nb ? MgGet(*nb, "NEIGHBORS") : 0) MgSet(*n, "LEFT", std::to_string(MgCrc(a.c_str())));
+                prev = -1;
+            } else {
+                prev = c;
+            }
         }
     }
-    if (MgNode* s = MgChild(ours, "stroke10")) {
-        std::vector<MgNode*> ks = MgKeyframes(*s);
-        if (!ks.empty()) { MgSet(*ks.back(), "TOP", std::to_string(RS_CONTENT_Y - 1)); MgSet(*ks.back(), "BOTTOM", std::to_string(RS_CONTENT_Y)); }
-    }
-    if (MgNode* s = MgChild(ours, "stroke1")) {
-        std::vector<MgNode*> ks = MgKeyframes(*s);
-        if (!ks.empty()) { MgSet(*ks.back(), "TOP", std::to_string(RS_CONTENT_END + 12)); MgSet(*ks.back(), "BOTTOM", std::to_string(RS_CONTENT_END + 13)); }
-    }
-    std::vector<MgNode> popups;
-    for (int row = 0; row < RS_ROW_N; row++) RsAddRow(ours, t, row, popups);
-    // the view's scrollbar: the keyboard page's, its track as tall as the view
-    const int trackH = RS_VIEW_BOTTOM - RS_VIEW_TOP - 24;               // (12-unit arrows above and below)
-    MgNode track = RsTall(*src[14], "A_scrollbar_remastered", trackH);
-    MgNode bar = *src[13];
-    MgRename(bar, "S_RsScroll");
-    MgPos(bar, RS_SCROLL_X, RS_VIEW_TOP);
-    MgSet(bar, "RANGEMIN", "0");
-    MgSet(bar, "RANGEMAX", std::to_string(RsMaxFirst()));
-    MgSet(bar, "ORIENTATION", "Vertical");
-    MgSet(bar, "ORDER", "Descending");                                  // (0 at the top)
-    if (MgNode* tl = MgGet(bar, "TRACKLINK")) MgSet(*tl, "AREA", MgVal(track, "ID"));
-    MgAdd(ours, bar);
-    MgNode catchAll = t.catchAll;
-    MgAdd(ours, catchAll);
-    for (const MgNode& p : popups) MgAdd(ours, p);
-    RsLinkRows(ours, MgCrc("B_Enhanced"));
-    // the tabs lead into the rows
-    const unsigned first = MgCrc((std::string(RS_ROWS[0].kind == RS_SLIDER ? "S_" : "B_") + RS_ROWS[0].key).c_str());
-    for (const char* tab : {"B_Display", "B_Controls", "B_Sounds", "B_Enhanced"})
-        if (MgNode* n = MgChild(ours, tab))
-            if (MgNode* nb = MgGet(*n, "NEIGHBORS")) MgSet(*nb, "DOWN", std::to_string(first));
-    MgRecount(ours);
+
+    // the grid cells' slider track: the sliders' one, narrow
+    MgNode narrowTrack = RsWiden(*src[12], "A_RsTrackNarrow", RS_TRACK_W - 475);
+    MgNode halfTrack = RsWiden(*src[12], "A_RsTrackHalf", RS_HTRACK_W - 475);
 
     // wide tabs everywhere
     MgNode wideTab = RsWiden(*src[15], "B_TabItemWide", RS_TAB_W - 131);
@@ -652,16 +962,20 @@ static bool RsBuildOptionsMenu(const std::string& in, std::string& out, std::str
     const unsigned wideTabId = MgCrc("B_TabItemWide"), widePressId = MgCrc("A_TabPressWide");
     for (const char* name : RS_TAB_PAGES)
         if (MgNode* page = RsFindPage(*pkg, name)) RsWideTabs(*page, tabId, pressId, wideTabId, widePressId);
-    RsWideTabs(ours, tabId, pressId, wideTabId, widePressId);
+    for (MgNode& page : ours) {
+        RsWideTabs(page, tabId, pressId, wideTabId, widePressId);
+        MgRecount(page);
+    }
 
     // after Enhanced's page
     MgNode* children = MgGet(*pkg, "CHILDREN");
     size_t at = 0;
     for (size_t i = 0; i < children->kids.size(); i++)
         if (&children->kids[i] == enhanced) at = i + 1;
-    children->kids.insert(children->kids.begin() + at, ours);
-    for (const MgNode* add : {&wideTab, &widePress, &track}) {      // the new templates after the ones they copy
-        const std::string of = add == &wideTab ? "B_TabItem" : add == &widePress ? "A_TabPress" : "A_scrollbar_keyboard";
+    children->kids.insert(children->kids.begin() + at, ours.begin(), ours.end());
+    for (const MgNode* add : {&wideTab, &widePress, &wideItem, &halfItem, &narrowTrack, &halfTrack}) {   // the new templates after the ones they copy
+        const std::string of = add == &wideTab ? "B_TabItem" : add == &widePress ? "A_TabPress"
+                               : add == &wideItem || add == &halfItem ? "B_MainItem7" : "A_surface";   // (tracks)
         for (size_t i = 0; i < children->kids.size(); i++)
             if (children->kids[i].tag != "Page" && MgVal(children->kids[i], "NAME") == of) {
                 children->kids.insert(children->kids.begin() + i + 1, *add);
@@ -671,6 +985,6 @@ static bool RsBuildOptionsMenu(const std::string& in, std::string& out, std::str
     MgRecount(*pkg);
     out.clear();
     MgWrite(root, out);
-    why = std::to_string(pages) + " tab pages";
+    why = std::to_string(pages) + " tab pages, " + std::to_string(RS_CAT_N) + " categories";
     return true;
 }

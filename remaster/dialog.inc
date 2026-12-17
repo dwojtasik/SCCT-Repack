@@ -112,7 +112,7 @@ static int      g_dlgFromLocalize;
 static IDirect3DTexture9* g_dlgTex;
 static UINT     g_dlgTexW, g_dlgTexH;         // content size inside the texture
 static UINT     g_dlgTexCapW, g_dlgTexCapH;   // allocated texture size (grows, power of two)
-static int      g_dlgTexOwner;                // 1 = dialog line, 2 = video transcript, 0 = none
+static int      g_dlgTexOwner;                // 1 = dialog line, 2 = video transcript, 3 = the settings' preview, 0 = none
 static unsigned* g_dlgScratch;                // BuildDialogBitmap tmp + out buffers (reused)
 static size_t   g_dlgScratchN;
 static IDirect3DDevice9*  g_dlgDev;
@@ -436,6 +436,7 @@ static void LoadDialogConfig(const char* ini) {
     g_cfg.dialogOutlinePx = IniILoc("DialogOutlinePixels", 1, ini);
     IniStrLoc("DialogOutlineColor", "000000", col, sizeof col, ini);
     g_cfg.dialogOutlineColor = ParseHexColor(col, 0x000000);
+    g_cfg.dialogOutlineAlpha = IniILoc("DialogOutlineAlpha", 255, ini);
     IniStrLoc("DialogBackgroundColor", "000000", col, sizeof col, ini);
     g_cfg.dialogBgColor = ParseHexColor(col, 0x000000);
     g_cfg.dialogBgAlpha = IniILoc("DialogBackgroundAlpha", 0, ini);
@@ -447,6 +448,7 @@ static void LoadDialogConfig(const char* ini) {
     g_cfg.dialogVideoOutlinePx = IniILoc("DialogVideoOutlinePixels", g_cfg.dialogOutlinePx, ini);
     IniStrLoc("DialogVideoOutlineColor", "000000", col, sizeof col, ini);
     g_cfg.dialogVideoOutlineColor = ParseHexColor(col, g_cfg.dialogOutlineColor);
+    g_cfg.dialogVideoOutlineAlpha = IniILoc("DialogVideoOutlineAlpha", 255, ini);
     IniStrLoc("DialogVideoBackgroundColor", "000000", col, sizeof col, ini);
     g_cfg.dialogVideoBgColor = ParseHexColor(col, g_cfg.dialogBgColor);
     g_cfg.dialogVideoBgAlpha = IniILoc("DialogVideoBackgroundAlpha", 128, ini);
@@ -467,6 +469,8 @@ static void LoadDialogConfig(const char* ini) {
     g_cfg.dialogAlpha = ClampI(g_cfg.dialogAlpha, 0, 255);
     g_cfg.dialogVideoBgAlpha = ClampI(g_cfg.dialogVideoBgAlpha, 0, 255);
     g_cfg.dialogVideoAlpha = ClampI(g_cfg.dialogVideoAlpha, 0, 255);
+    g_cfg.dialogOutlineAlpha = ClampI(g_cfg.dialogOutlineAlpha, 0, 255);
+    g_cfg.dialogVideoOutlineAlpha = ClampI(g_cfg.dialogVideoOutlineAlpha, 0, 255);
     g_cfg.dialogOutlinePx = ClampI(g_cfg.dialogOutlinePx, 0, 8);
     g_cfg.dialogVideoOutlinePx = ClampI(g_cfg.dialogVideoOutlinePx, 0, 8);
 }
@@ -3244,14 +3248,14 @@ static void BlendCovOnto(unsigned* dst, const unsigned* src, int count, DWORD rg
 
 static void PaintGlyph(HDC hdc, unsigned* bits, unsigned* tmp, unsigned* out, int count,
                        RECT* r, const wchar_t* s, int fmt, int outlinePx,
-                       DWORD outlineRgb, DWORD fillRgb, unsigned masterA) {
+                       DWORD outlineRgb, DWORD fillRgb, unsigned masterA, unsigned outlineA) {
     if (outlinePx > 0) {
         memset(bits, 0, (size_t)count * 4);
         DrawWhiteOutline(hdc, r, s, fmt, outlinePx);
         memcpy(tmp, bits, (size_t)count * 4);
         memset(bits, 0, (size_t)count * 4);
         DrawWhiteText(hdc, r, s, fmt);
-        BlendCovOnto(out, tmp, count, outlineRgb, masterA);
+        BlendCovOnto(out, tmp, count, outlineRgb, masterA * outlineA / 255);
         BlendCovOnto(out, bits, count, fillRgb, masterA);
     } else {
         memset(bits, 0, (size_t)count * 4);
@@ -3270,6 +3274,7 @@ static int BuildDialogBitmap(IDirect3DDevice9* d, const wchar_t* full, const wch
     int bgAlpha = video ? g_cfg.dialogVideoBgAlpha : g_cfg.dialogBgAlpha;
     int outlinePx = video ? g_cfg.dialogVideoOutlinePx : g_cfg.dialogOutlinePx;
     DWORD outlineColor = video ? g_cfg.dialogVideoOutlineColor : g_cfg.dialogOutlineColor;
+    const unsigned outlineA = (unsigned)(video ? g_cfg.dialogVideoOutlineAlpha : g_cfg.dialogOutlineAlpha);
     if (!font) return 0;
     if (!full) return 0;
     int maxW = (int)(sw * g_cfg.dialogMaxWidthPct / 100);
@@ -3401,23 +3406,23 @@ static int BuildDialogBitmap(IDirect3DDevice9* d, const wchar_t* full, const wch
     if (!split) {
         RECT rc = {padX, padY, boxW - padX, boxH - padY};
         PaintGlyph(hdc, px, tmp, out, count, &rc, draw, DT_WORDBREAK | DT_CENTER | DT_NOPREFIX,
-                   outlinePx, outlineColor, bodyRgb, textA);
+                   outlinePx, outlineColor, bodyRgb, textA, outlineA);
     } else if (!wrap) {
         int x = (boxW - (hs.cx + bs.cx)) / 2;
         if (x < padX) x = padX;
         RECT nr = {x, padY, x + hs.cx + 2, boxH - padY};
         RECT brc = {x + hs.cx, padY, boxW - padX, boxH - padY};
         PaintGlyph(hdc, px, tmp, out, count, &nr, head, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX,
-                   outlinePx, outlineColor, nameRgb, textA);
+                   outlinePx, outlineColor, nameRgb, textA, outlineA);
         PaintGlyph(hdc, px, tmp, out, count, &brc, bodyStr, DT_WORDBREAK | DT_LEFT | DT_NOPREFIX,
-                   outlinePx, outlineColor, bodyRgb, textA);
+                   outlinePx, outlineColor, bodyRgb, textA, outlineA);
     } else {
         RECT nr = {padX, padY, boxW - padX, padY + hs.cy + 2};
         RECT brc = {padX, padY + hs.cy + 4, boxW - padX, boxH - padY};
         PaintGlyph(hdc, px, tmp, out, count, &nr, head, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX,
-                   outlinePx, outlineColor, nameRgb, textA);
+                   outlinePx, outlineColor, nameRgb, textA, outlineA);
         PaintGlyph(hdc, px, tmp, out, count, &brc, bodyStr, DT_WORDBREAK | DT_CENTER | DT_NOPREFIX,
-                   outlinePx, outlineColor, bodyRgb, textA);
+                   outlinePx, outlineColor, bodyRgb, textA, outlineA);
     }
 
     unsigned bgA = (unsigned)bgAlpha;
@@ -3504,7 +3509,8 @@ static int DlgBackSize(IDirect3DDevice9* d, UINT* sw, UINT* sh) {
     return 1;
 }
 
-static void DrawDialogQuad(IDirect3DDevice9* d, UINT sw, UINT sh) {
+// atX >= 0: centred on x = atX, its top at atY (settings_page.inc's preview); else at the bottom.
+static void DrawDialogQuad(IDirect3DDevice9* d, UINT sw, UINT sh, int atX = -1, int atY = 0) {
     if (!g_dlgTex || !g_dlgTexCapW || !g_dlgTexCapH) return;   // before any Get* AddRef
     DWORD zEn, zWr, ab, src, dst, at, cull, lit, fog, sten, scis, cwe, srgb;
     DWORD cop, ca1, ca2, aop, aa1, aa2, smin, smag, smip, fvf;
@@ -3551,6 +3557,10 @@ static void DrawDialogQuad(IDirect3DDevice9* d, UINT sw, UINT sh) {
     // Whole-pixel position and the D3D9 -0.5 texel offset: 1:1 texels, no bilinear blur.
     float x0 = (float)(((int)sw - (int)g_dlgTexW) / 2) - 0.5f;
     float y1 = (float)((int)sh - pad) - 0.5f;
+    if (atX >= 0) {
+        x0 = (float)(atX - (int)g_dlgTexW / 2) - 0.5f;
+        y1 = (float)(atY + (int)g_dlgTexH) - 0.5f;
+    }
     float y0 = y1 - (float)g_dlgTexH;
     float x1 = x0 + (float)g_dlgTexW;
     float u1 = (float)g_dlgTexW / (float)g_dlgTexCapW;

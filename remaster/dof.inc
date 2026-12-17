@@ -916,6 +916,7 @@ static void __attribute__((thiscall)) H_DofScene(void* node, void* ri, int a, vo
     if (!g_dof.on && g_dof.hold) { g_dof.hold = 0; g_dof.missed = 0; }   // the 3D view is drawn again
     ((DofSceneFn)VA(DOF_FUNC_SCENE))(node, ri, a, b);
     DofSceneEnd();
+    Cc_SceneEnd();                      // colour correction (before the screenshot mode's copy)
     Shot_SceneEnd();                    // screenshot mode: the scene copied (no HUD, menus, subtitles)
 }
 
@@ -928,14 +929,14 @@ static DWORD WINAPI DofShaderWarm(void*) {
     return 0;
 }
 
-// At start-up, or later when the settings page turns depth of field on (settings_page.inc).
+// At start-up (also for the colour correction and the screenshot mode: the scene's end).
 static int g_dofHooked;   // the hooks are in
 
 static void ApplyDofHooks() {
-    if ((!g_cfg.dofOn && !g_cfg.screenshotMode) || g_dofHooked) return;
+    if (g_dofHooked) return;                     // (always: the colour correction's scene end)
     const BYTE call[1] = {0xE8};
     if (!Check(DOF_SITE_SCENE, call, 1) || Rel32Target(DOF_SITE_SCENE) != VA(DOF_FUNC_SCENE)) {
-        RLog("depth of field: scene site not matching, off (and the screenshot mode)");
+        RLog("depth of field: scene site not matching, off (and the screenshot mode, the colour correction)");
         g_cfg.dofOn = 0;
         g_cfg.screenshotMode = 0;
         return;

@@ -56,6 +56,8 @@ static const DWORD UR_PAGE_DTOR          = 0x10D32AB0;   // slot 0: thiscall(fla
 static const DWORD UR_SITE_TEX_NAME      = 0x10B14675;   // font glyph pages: push L"%s -%i-" (their names)
 static const DWORD UR_TEX_NAME_STOCK     = 0x110DE460;
 static const DWORD UR_FUNC_LOCALIZE      = 0x10CCC4B0;   // cdecl(section, key, package, lang, optional, path)
+static const DWORD UR_FUNC_LIST_ADD      = 0x10D2FC80;   // list element: thiscall(wchar*, data) - an item
+static const BYTE  UR_LIST_ADD_STOCK[7]  = {0x8B, 0x44, 0x24, 0x08, 0x83, 0xEC, 0x3C};
 static const int   UR_PACKAGE_NAME       = 0x44;         // package: std::string (VC7.1)
 static const int   UR_CONTAINER_KIDS     = 0x08;         // package: areas; area / page: children (begin, end)
 
@@ -71,6 +73,11 @@ static std::map<BYTE*, UrFont> g_urFonts;
 static std::map<std::pair<BYTE*, DWORD>, UrText> g_urTexts;
 static std::map<std::wstring, UrAsked> g_urAsked;       // every Localize asked: section/key/package -> text
 static std::set<std::string> g_urPackages;             // names of the packages seen loading
+// The keys an element's text (a list's item: its index; a text or label: -1) was last made from, as
+// it was put: the next change takes that text from them again, also when the same text stands for
+// keys that translate differently (Russian "ДОПОЛНИТЕЛЬНО" for EXTRAS and another key).
+struct UrOrigin { std::set<std::wstring> ids; std::wstring text; };
+static std::map<std::pair<BYTE*, int>, UrOrigin> g_urOrigin;
 static int  g_urFontDepth;
 static bool g_urReplaying;
 static bool g_urFontsReady, g_urCodeReady;
@@ -78,8 +85,9 @@ static wchar_t g_urTexName[32];   // the glyph pages' name format after a change
 static int g_urChanges;
 
 extern "C" {
-    DWORD g_urSetLocCont;
+    DWORD g_urSetLocCont, g_urListAddCont;
     char __cdecl UrSetLocalizedTramp(BYTE*, DWORD, const wchar_t*, const wchar_t*, const wchar_t*, int);
+    void UrListAddTramp();
 }
 asm(
     ".text\n"
@@ -88,7 +96,18 @@ asm(
     "    movl 4(%esp), %ecx\n"
     "    subl $0x48, %esp\n"
     "    jmp *_g_urSetLocCont\n"
+    ".globl _UrListAddTramp\n"
+    "_UrListAddTramp:\n"                 // (list add: the same)
+    "    movl 8(%esp), %eax\n"
+    "    subl $0x3C, %esp\n"
+    "    jmp *_g_urListAddCont\n"
 );
+typedef int (__attribute__((thiscall)) *UrListAddFn)(void*, const wchar_t*, int);   // -> the item's index
+
+// The text Localize returned last (as it returned it), and what it was asked: a list item added
+// with it is known to come from that key.
+static const wchar_t* g_urLastText;
+static std::wstring   g_urLastId;
 typedef void (__attribute__((thiscall)) *UrSetTextFn)(void*, const wchar_t*);
 typedef void (__attribute__((thiscall)) *UrAssignFn)(void*, const wchar_t*, size_t);
 
@@ -99,6 +118,8 @@ static void UrNoteLocalized(const wchar_t* sec, const wchar_t* key, const wchar_
     std::wstring id(sec);
     id += L'\x1'; id += key; id += L'\x1'; if (pkg) id += pkg;
     id += L'\x1'; id += (wchar_t)(L'0' + (optional & 7)); id += (wchar_t)(L'0' + (path & 7));
+    g_urLastText = text;
+    g_urLastId = id;
     UrAsked& a = g_urAsked[id];
     if (a.text == text) return;
     if (a.key.empty()) { a.sec = sec; a.key = key; a.pkg = pkg ? pkg : L""; a.hasPkg = pkg != 0; a.optional = optional; a.path = path; }
@@ -228,6 +249,19 @@ extern "C" char __cdecl H_UrSetLocalized(BYTE* page, DWORD id, const wchar_t* se
     return r;
 }
 
+// A list's item added: from the text Localize just returned, its key kept as the item's origin.
+// (What it returns goes back as it is: the callers set the item's other columns by it.)
+static int __fastcall H_UrListAdd(BYTE* list, void*, const wchar_t* text, int data) {
+    const int idx = (int)((RsField<BYTE*>(list, UR_LIST_END) - RsField<BYTE*>(list, UR_LIST_BEGIN)) / UR_LIST_ITEM);
+    const int r = ((UrListAddFn)(void*)UrListAddTramp)(list, text, data);
+    if (text && !g_urReplaying) {
+        if (text == g_urLastText && !g_urLastId.empty()) g_urOrigin[{list, idx}] = {{g_urLastId}, text};
+        else g_urOrigin.erase({list, idx});
+        g_urLastText = 0;
+    }
+    return r;
+}
+
 static std::string UrPackageName(const BYTE* package) {
     const BYTE* base = package + UR_PACKAGE_NAME;
     const DWORD size = *(const DWORD*)(base + 0x10), cap = *(const DWORD*)(base + 0x14);
@@ -316,7 +350,9 @@ static void UiReloadLanguage(void* menus, const char* oldLang) {
         // becomes different texts, or stays itself for any key, is not swapped.
         UrSwap sw;
         std::map<std::wstring, std::set<std::wstring>> cand;
-        auto note = [&cand](const std::wstring& was, const std::wstring& now) {
+        struct UrCand { std::wstring id, now; };
+        std::map<std::wstring, std::vector<UrCand>> byWas;   // a whole old text: its keys' new texts
+        auto note = [&cand, &byWas](const std::wstring& id, const std::wstring& was, const std::wstring& now) {
             bool letter = false;
             for (wchar_t c : was) letter = letter || UrLetter(c);
             if (!letter) return;
@@ -324,7 +360,8 @@ static void UiReloadLanguage(void* menus, const char* oldLang) {
             CharUpperBuffW(&oldUp[0], (DWORD)oldUp.size());
             CharUpperBuffW(&nowUp[0], (DWORD)nowUp.size());
             cand[was].insert(now);
-            if (oldUp != was || nowUp != now) cand[oldUp].insert(nowUp);
+            byWas[was].push_back({id, now});
+            if (oldUp != was || nowUp != now) { cand[oldUp].insert(nowUp); byWas[oldUp].push_back({id, nowUp}); }
         };
         g_urReplaying = true;                                // (Localize below: not noted as asked)
         for (auto& a : g_urAsked) {
@@ -335,7 +372,7 @@ static void UiReloadLanguage(void* menus, const char* oldLang) {
             const std::wstring now(s);
             const std::wstring was = r.text;
             r.text = now;                                    // (the next change starts from this language)
-            note(was, now);
+            note(a.first, was, now);
         }
         // the remaster's own texts (Remastered.<lang>), in capitals in the menu font's cells
         char newLang[8] = {};
@@ -356,7 +393,7 @@ static void UiReloadLanguage(void* menus, const char* oldLang) {
             CharUpperBuffW(wb, (DWORD)wcslen(wb));
             LoToMagmaCellsIn(ob, 128, oldLang);
             LoToMagmaCellsIn(wb, 128, newLang);
-            note(ob, wb);
+            note(L"R\x1" + std::wstring(n.begin(), n.end()), ob, wb);
         }
         std::map<std::wstring, std::wstring> parts;
         for (auto& c : cand) {
@@ -384,15 +421,42 @@ static void UiReloadLanguage(void* menus, const char* oldLang) {
             texts++;
         }
         // the elements of the pages loaded, by kind: as the settings page's own (settings_page.inc)
-        DWORD textVt = 0, buttonVt = 0, listVt = 0;
-        for (int i = 0; i < g_rsElN; i++) {
-            const DWORD vt = *(DWORD*)g_rsEls[i].type;
-            if (g_rsEls[i].rect) textVt = vt;
-            else if (g_rsEls[i].popup && g_rsEls[i].name[1] == 's') listVt = vt;
-            else if (RS_ROWS[g_rsEls[i].row].kind == RS_LIST && !g_rsEls[i].popup) buttonVt = vt;
-        }
+        DWORD textVt, buttonVt, listVt;
+        RsElementKinds(textVt, buttonVt, listVt);
         std::set<BYTE*> live;
         UrLiveElements(menus, live);
+        // An element's whole text: the new text of the keys it was made from (as far as known);
+        // else its parts.
+        auto translate = [&](BYTE* el, int idx, const wchar_t* t, std::wstring& out) -> bool {
+            const std::wstring in(t);
+            auto w = byWas.find(in);
+            if (w != byWas.end()) {
+                std::vector<UrCand> c = w->second;
+                auto o = g_urOrigin.find({el, idx});
+                if (o != g_urOrigin.end() && o->second.text == in) {
+                    std::vector<UrCand> mine;
+                    for (const UrCand& x : c)
+                        if (o->second.ids.count(x.id)) mine.push_back(x);
+                    if (!mine.empty()) c = mine;
+                }
+                std::set<std::wstring> nows;
+                for (const UrCand& x : c) nows.insert(x.now);
+                if (nows.size() == 1) {
+                    UrOrigin& r = g_urOrigin[{el, idx}];
+                    r.ids.clear();
+                    for (const UrCand& x : c) r.ids.insert(x.id);
+                    r.text = *nows.begin();
+                    if (r.text == in) return false;
+                    out = r.text;
+                    return true;
+                }
+            }
+            if (!UrTranslate(sw, in, out)) return false;
+            g_urOrigin.erase({el, idx});
+            return true;
+        };
+        for (auto o = g_urOrigin.begin(); o != g_urOrigin.end();)   // (elements gone with their pages)
+            o = live.count(o->first.first) ? std::next(o) : g_urOrigin.erase(o);
         std::wstring now;
         for (BYTE* el : live) {
             if (!UrReadable(el, 4)) continue;
@@ -401,15 +465,15 @@ static void UiReloadLanguage(void* menus, const char* oldLang) {
                 BYTE* item = RsField<BYTE*>(el, UR_LIST_BEGIN);
                 BYTE* end = RsField<BYTE*>(el, UR_LIST_END);
                 int done = 0;
-                for (; item && item < end; item += UR_LIST_ITEM) {
+                for (int idx = 0; item && item < end; item += UR_LIST_ITEM, idx++) {
                     const wchar_t* t = UrWstr(item);
-                    if (t && UrTranslate(sw, t, now)) { ((UrAssignFn)VA(UR_FUNC_WSTR_ASSIGN))(item, now.c_str(), now.size()); done++; }
+                    if (t && translate(el, idx, t, now)) { ((UrAssignFn)VA(UR_FUNC_WSTR_ASSIGN))(item, now.c_str(), now.size()); done++; }
                 }
                 if (done) { ((RsCtrlVoidFn)VA(UR_FUNC_LIST_LAYOUT))(el); items += done; lists++; }
             } else if (vt && (vt == textVt || vt == buttonVt)) {
                 const bool label = vt == buttonVt;
                 const wchar_t* t = UrWstr(el + (label ? 0x28 : 0x38));
-                if (t && UrTranslate(sw, t, now)) {
+                if (t && translate(el, -1, t, now)) {
                     ((UrSetTextFn)VA(label ? UR_FUNC_SET_LABEL : UR_FUNC_SET_TEXT))(el, now.c_str());
                     sets++;
                 }
@@ -462,6 +526,12 @@ static void ApplyUiReloadCodeHooks() {
     }
     g_urSetLocCont = VA(UR_FUNC_SET_LOCALIZED + 7);
     UrJump(UR_FUNC_SET_LOCALIZED, (void*)H_UrSetLocalized, 7);
+    if (Check(UR_FUNC_LIST_ADD, UR_LIST_ADD_STOCK, 7)) {   // (else the lists' items: by their texts only)
+        g_urListAddCont = VA(UR_FUNC_LIST_ADD + 7);
+        UrJump(UR_FUNC_LIST_ADD, (void*)H_UrListAdd, 7);
+    } else {
+        RLog("ui reload: list add changed by another mod, items with a text of several keys may stay");
+    }
     for (DWORD s : UR_SITE_LOAD_PACKAGE) PatchRel32(s, 0xE8, (void*)H_UrLoadPackage);
     g_urCodeReady = true;
 }

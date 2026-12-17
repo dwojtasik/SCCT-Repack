@@ -3761,6 +3761,7 @@ static void __attribute__((thiscall)) H_FpCalcView(void* ctrl, void** viewActor,
     if (site == 0) Dof_OnView(ctrl);   // aiming: the scene drawn for its depth of field
     if (site == 0) Moon_OnView(ctrl);  // Seoul 2's moon in night vision (seoul_moon.inc)
     if (site == 0) Smoke_OnView(ctrl); // smoke over the glow of lights (particle_sort.inc)
+    if (site == 0) Cc_OnView(ctrl);    // colour correction: the normal view or a vision mode
     if (site == 0 && loc) {
         memcpy(g_viewLoc, loc, sizeof(g_viewLoc));
         g_viewLocAt = GetTickCount() | 1;

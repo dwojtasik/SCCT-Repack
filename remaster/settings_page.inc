@@ -6,13 +6,15 @@
 // RsMenuRedirect*), it gets a copy with the second tab row and P_RemasteredSettings
 // (settings_menu.h), written once per run to %TEMP%\SCCT-Remaster\options_PC.mgm.
 //
-// The page: as Enhanced SCCT's own page (its EnhancedSettings), a settings handler of the game's
-// (the base class of the stock pages, 0x10B64560) with our slots: Bind finds our page; OnEvent
-// takes the clicks on our rows (checkboxes, sliders, dropdown buttons and lists); Refresh / Apply /
-// Defaults show, save and reset them. The options controller walks its stock handlers only: its
-// load, unload, refresh, save and "anything modified" calls are wrapped at their call sites (Enhanced
-// SCCT's hooks on the functions themselves stay in place) so our handler goes with them. SAVE writes
-// Remaster.ini and applies every changed row at once.
+// The pages: the REMASTERED page (its categories' buttons, which open their pages as Magma actions)
+// and a page per category. Each has, as Enhanced SCCT's own page (its EnhancedSettings), a settings
+// handler of the game's (the base class of the stock pages, 0x10B64560) with our slots: Bind finds
+// its page; OnEvent takes the clicks on its rows (checkboxes, sliders, dropdown buttons and lists);
+// Refresh / Defaults show and reset them. The rows' values being changed (g_rsPending) are one set
+// for all the pages: SAVE on any of them writes Remaster.ini and applies every changed row at once.
+// The options controller walks its stock handlers only: its load, unload, refresh, save and
+// "anything modified" calls are wrapped at their call sites (Enhanced SCCT's hooks on the functions
+// themselves stay in place) so our handlers go with them.
 // ------------------------------------------------------------------------------------------------
 #include "settings_menu.h"
 #include <map>
@@ -155,9 +157,21 @@ static const wchar_t* RsMenuRedirectW(const wchar_t* name) {
 
 // ---------------------------------------------------------------------------- settings
 enum {   // RS_ROWS' order (settings_menu.h)
-    RS_TEXT_LANG, RS_AUDIO_LANG, RS_DIALOGS, RS_DIALOG_FONT, RS_VIDEO_DIALOGS, RS_VIDEO_FONT, RS_HIDE_SPEAKER,
-    RS_PYRAMID, RS_FOV, RS_DOF_STRENGTH, RS_DOF_FP, RS_DOF_AIM, RS_DOF_CAM, RS_SHOULDER, RS_FISHEYE, RS_CARGO
+    RS_TEXT_LANG, RS_AUDIO_LANG, RS_PYRAMID, RS_SHOULDER,
+    RS_DIALOGS, RS_VIDEO_DIALOGS, RS_COMMS, RS_INTERROGATIONS, RS_BARKS, RS_ONLY_NATIVE, RS_MINIMAL_HUD,
+    RS_DIALOG_FONT, RS_DIALOG_OUTLINE, RS_DIALOG_BOLD, RS_HIDE_SPEAKER,
+    RS_DIALOG_COLOR_HEAD, RS_DIALOG_OL_HEAD, RS_DIALOG_BACK_HEAD,
+    RS_DIALOG_R, RS_DIALOG_OL_R, RS_DIALOG_BG_R, RS_DIALOG_G, RS_DIALOG_OL_G, RS_DIALOG_BG_G,
+    RS_DIALOG_B, RS_DIALOG_OL_B, RS_DIALOG_BG_B, RS_DIALOG_A, RS_DIALOG_OL_A, RS_DIALOG_BG_A,
+    RS_VIDEO_FONT, RS_VIDEO_OUTLINE, RS_VIDEO_BOLD,
+    RS_VIDEO_COLOR_HEAD, RS_VIDEO_OL_HEAD, RS_VIDEO_BACK_HEAD,
+    RS_VIDEO_R, RS_VIDEO_OL_R, RS_VIDEO_BG_R, RS_VIDEO_G, RS_VIDEO_OL_G, RS_VIDEO_BG_G,
+    RS_VIDEO_B, RS_VIDEO_OL_B, RS_VIDEO_BG_B, RS_VIDEO_A, RS_VIDEO_OL_A, RS_VIDEO_BG_A,
+    RS_FOV, RS_DOF_STRENGTH, RS_DOF_FOCUS, RS_DOF_FP, RS_DOF_FPP_MULT, RS_DOF_AIM, RS_DOF_CAM, RS_FISHEYE, RS_CARGO,
+    RS_CC_VISION, RS_CC_EXPOSURE, RS_CC_GAMMA, RS_CC_CONTRAST, RS_CC_SATURATION, RS_CC_TEMPERATURE
 };
+static_assert(RS_CC_TEMPERATURE + 1 == RS_ROW_N, "RS_ROWS and its names differ");
+static int g_rsPending[RS_ROW_N];   // the rows' values being set (all the pages')
 static const char* const RS_LANG_CODES[12] = {"", "int", "fra", "deu", "esp", "ita", "pol", "rus", "cze", "hun", "prt", "svk"};
 // Each language by its own name in plain letters (the menu font holds one language's letters).
 static const wchar_t* const RS_LANG_PLAIN[12] = {L"", L"ENGLISH", L"FRANCAIS", L"DEUTSCH", L"ESPANOL", L"ITALIANO",
@@ -175,6 +189,66 @@ static int RsItemCount(int row) {
     return row == RS_PYRAMID ? 5 : (row == RS_TEXT_LANG || row == RS_AUDIO_LANG) ? 12 : 0;
 }
 
+// The subtitle colours' R, G, B, A rows: 6 groups (in-game text, its backdrop, video text, its
+// backdrop, in-game outline, video outline), in columns of the pages' grids.
+static const int RS_COLOR_GROUPS = 6;
+static const int RS_COLOR_ROWS[RS_COLOR_GROUPS][4] = {
+    {RS_DIALOG_R, RS_DIALOG_G, RS_DIALOG_B, RS_DIALOG_A}, {RS_DIALOG_BG_R, RS_DIALOG_BG_G, RS_DIALOG_BG_B, RS_DIALOG_BG_A},
+    {RS_VIDEO_R, RS_VIDEO_G, RS_VIDEO_B, RS_VIDEO_A}, {RS_VIDEO_BG_R, RS_VIDEO_BG_G, RS_VIDEO_BG_B, RS_VIDEO_BG_A},
+    {RS_DIALOG_OL_R, RS_DIALOG_OL_G, RS_DIALOG_OL_B, RS_DIALOG_OL_A},
+    {RS_VIDEO_OL_R, RS_VIDEO_OL_G, RS_VIDEO_OL_B, RS_VIDEO_OL_A}};
+static const char* const RS_COLOR_KEY[RS_COLOR_GROUPS] = {"DialogColor", "DialogBackgroundColor", "DialogVideoColor",
+                                                          "DialogVideoBackgroundColor", "DialogOutlineColor",
+                                                          "DialogVideoOutlineColor"};
+static const char* const RS_ALPHA_KEY[RS_COLOR_GROUPS] = {"DialogAlpha", "DialogBackgroundAlpha", "DialogVideoAlpha",
+                                                          "DialogVideoBackgroundAlpha", "DialogOutlineAlpha",
+                                                          "DialogVideoOutlineAlpha"};
+
+// A row's colour group (-1: none) and its component (0..3: R, G, B, A).
+static int RsColorGroup(int row, int& comp) {
+    for (int g = 0; g < RS_COLOR_GROUPS; g++)
+        for (int k = 0; k < 4; k++)
+            if (RS_COLOR_ROWS[g][k] == row) { comp = k; return g; }
+    return -1;
+}
+
+static DWORD& RsGroupColor(Config& c, int g) {
+    switch (g) {
+        case 0: return c.dialogColor;
+        case 1: return c.dialogBgColor;
+        case 2: return c.dialogVideoColor;
+        case 3: return c.dialogVideoBgColor;
+        case 4: return c.dialogOutlineColor;
+        default: return c.dialogVideoOutlineColor;
+    }
+}
+
+static int& RsGroupAlpha(Config& c, int g) {
+    switch (g) {
+        case 0: return c.dialogAlpha;
+        case 1: return c.dialogBgAlpha;
+        case 2: return c.dialogVideoAlpha;
+        case 3: return c.dialogVideoBgAlpha;
+        case 4: return c.dialogOutlineAlpha;
+        default: return c.dialogVideoOutlineAlpha;
+    }
+}
+
+// A group's colour and alpha as its rows have them (pending: g_rsPending).
+static void RsGroupFromRows(Config& c, int g, const int* rows) {
+    const int* r = RS_COLOR_ROWS[g];
+    RsGroupColor(c, g) = (DWORD)(ClampI(rows[r[0]], 0, 255) << 16 | ClampI(rows[r[1]], 0, 255) << 8 | ClampI(rows[r[2]], 0, 255));
+    RsGroupAlpha(c, g) = ClampI(rows[r[3]], 0, 255);
+}
+
+// The subtitle line kinds (DisplayOnlyNativeDialogs: none of the others), as dialog.inc loads them.
+static void RsDialogKinds() {
+    g_cfg.dialogOnlyNative = IniILoc("DisplayOnlyNativeDialogs", 0, g_iniPath) ? 1 : 0;
+    g_cfg.dialogShowEchelonComms = !g_cfg.dialogOnlyNative && IniILoc("DialogShowEchelonComms", 0, g_iniPath);
+    g_cfg.dialogShowInterrogations = !g_cfg.dialogOnlyNative && IniILoc("DialogShowInterrogations", 1, g_iniPath);
+    g_cfg.dialogShowBarks = !g_cfg.dialogOnlyNative && IniILoc("DialogShowBarks", 1, g_iniPath);
+}
+
 // The value in effect, as the row shows it (list index, 0 / 1, slider position).
 static int RsCurrent(int row) {
     switch (row) {
@@ -188,17 +262,40 @@ static int RsCurrent(int row) {
         }
         case RS_DIALOGS:       return g_cfg.displayDialogs ? 1 : 0;
         case RS_VIDEO_DIALOGS: return g_cfg.dialogShowVideos ? 1 : 0;
+        case RS_COMMS:         return IniILoc("DialogShowEchelonComms", 0, g_iniPath) ? 1 : 0;   // (as set, also
+        case RS_INTERROGATIONS: return IniILoc("DialogShowInterrogations", 1, g_iniPath) ? 1 : 0; // when only the
+        case RS_BARKS:         return IniILoc("DialogShowBarks", 1, g_iniPath) ? 1 : 0;           // native lines are)
+        case RS_ONLY_NATIVE:   return g_cfg.dialogOnlyNative ? 1 : 0;
+        case RS_MINIMAL_HUD:   return g_cfg.dialogOnMinimalHud ? 1 : 0;
         case RS_HIDE_SPEAKER:  return g_cfg.hideSpeakerName ? 1 : 0;
+        case RS_DIALOG_BOLD:   return g_cfg.dialogBold ? 1 : 0;
+        case RS_VIDEO_BOLD:    return g_cfg.dialogVideoBold ? 1 : 0;
+        case RS_DIALOG_OUTLINE: return ClampI(g_cfg.dialogOutlinePx, 0, 8);
+        case RS_VIDEO_OUTLINE: return ClampI(g_cfg.dialogVideoOutlinePx, 0, 8);
         case RS_SHOULDER:      return g_cfg.reactiveShoulderLight ? 1 : 0;
         case RS_DIALOG_FONT:   return ClampI(g_cfg.dialogFontSize - RS_FONT_MIN, 0, 80);
         case RS_VIDEO_FONT:    return ClampI(g_cfg.dialogVideoFontSize - RS_FONT_MIN, 0, 80);
         case RS_FOV:           return ClampI(g_cfg.fieldOfView, 70, 120);
         case RS_DOF_STRENGTH:  return ClampI((int)(g_cfg.aimingDofStrength * 10.0f + 0.5f), 1, 40);
+        case RS_DOF_FOCUS:     return ClampI((int)(g_cfg.aimingDofFocusMs / 10.0f + 0.5f), 0, 100);
+        case RS_DOF_FPP_MULT:  return ClampI((int)(g_cfg.dofFppMult * 10.0f + 0.5f), 1, 20);
         case RS_DOF_FP:        return g_cfg.dofFirstPerson ? 1 : 0;
         case RS_DOF_AIM:       return g_cfg.aimingDof ? 1 : 0;
         case RS_DOF_CAM:       return g_cfg.dofCameras ? 1 : 0;
         case RS_CARGO:         return g_cfg.disableCargoSway ? 1 : 0;
         case RS_FISHEYE:       return g_cfg.disableFishEye ? 1 : 0;
+        case RS_CC_VISION:     return g_cfg.ccVision;
+        case RS_CC_EXPOSURE:   return g_cfg.ccExposure + 20;
+        case RS_CC_GAMMA:      return g_cfg.ccGamma + 10;
+        case RS_CC_CONTRAST:   return g_cfg.ccContrast;
+        case RS_CC_SATURATION: return g_cfg.ccSaturation;
+        case RS_CC_TEMPERATURE: return g_cfg.ccTemperature + 100;
+    }
+    int comp;
+    const int g = RsColorGroup(row, comp);
+    if (g >= 0) {
+        Config& c = g_cfg;
+        return comp < 3 ? (int)(RsGroupColor(c, g) >> (16 - 8 * comp) & 255) : ClampI(RsGroupAlpha(c, g), 0, 255);
     }
     return 0;
 }
@@ -209,12 +306,28 @@ static int RsDefault(int row) {
         case RS_TEXT_LANG: case RS_AUDIO_LANG: return 0;
         case RS_PYRAMID:      return 1;
         case RS_DIALOGS: case RS_VIDEO_DIALOGS: case RS_SHOULDER: return 1;
-        case RS_HIDE_SPEAKER: return 0;
+        case RS_HIDE_SPEAKER: case RS_COMMS: case RS_ONLY_NATIVE: case RS_MINIMAL_HUD: return 0;
+        case RS_INTERROGATIONS: case RS_BARKS: return 1;
+        case RS_DIALOG_BOLD: case RS_VIDEO_BOLD: case RS_DIALOG_OUTLINE: case RS_VIDEO_OUTLINE: return 1;
+        case RS_DIALOG_OL_R: case RS_DIALOG_OL_G: case RS_DIALOG_OL_B: return 0;   // (black)
+        case RS_VIDEO_OL_R: case RS_VIDEO_OL_G: case RS_VIDEO_OL_B: return 0;
+        case RS_DIALOG_OL_A: case RS_VIDEO_OL_A: return 255;
+        case RS_DIALOG_R: case RS_DIALOG_G: case RS_DIALOG_B: case RS_DIALOG_A: return 255;   // (white)
+        case RS_VIDEO_R: case RS_VIDEO_G: case RS_VIDEO_B: case RS_VIDEO_A: return 255;
+        case RS_DIALOG_BG_R: case RS_DIALOG_BG_G: case RS_DIALOG_BG_B: case RS_DIALOG_BG_A: return 0;   // (none)
+        case RS_VIDEO_BG_R: case RS_VIDEO_BG_G: case RS_VIDEO_BG_B: return 0;
+        case RS_VIDEO_BG_A: return 128;
         case RS_DIALOG_FONT: case RS_VIDEO_FONT: return 38 - RS_FONT_MIN;
         case RS_FOV:          return 91;
         case RS_DOF_STRENGTH: return 10;
+        case RS_DOF_FOCUS:    return 35;
+        case RS_DOF_FPP_MULT: return 5;
         case RS_DOF_FP: case RS_DOF_AIM: case RS_DOF_CAM: return 1;
         case RS_CARGO: case RS_FISHEYE: return 0;
+        case RS_CC_VISION:     return 0;
+        case RS_CC_EXPOSURE:   return 20;
+        case RS_CC_GAMMA:      return 10;
+        case RS_CC_CONTRAST: case RS_CC_SATURATION: case RS_CC_TEMPERATURE: return 100;
     }
     return 0;
 }
@@ -284,6 +397,17 @@ static void RsPyramidLive(int size) {
 
 // A changed row put in effect and written to Remaster.ini.
 static void RsApplyRow(int row, int v) {
+    int comp;
+    const int g = RsColorGroup(row, comp);
+    if (g >= 0) {                                    // the group's colour and alpha (from all its rows)
+        RsGroupFromRows(g_cfg, g, g_rsPending);
+        char b[8];
+        snprintf(b, sizeof b, "%06X", (unsigned)RsGroupColor(g_cfg, g));
+        WritePrivateProfileStringA("Localization", RS_COLOR_KEY[g], b, g_iniPath);
+        RsWriteInt("Localization", RS_ALPHA_KEY[g], RsGroupAlpha(g_cfg, g));
+        Dialog_Release();
+        return;
+    }
     switch (row) {
         case RS_TEXT_LANG:
             snprintf(g_cfg.textLangOverride, sizeof g_cfg.textLangOverride, "%s", RS_LANG_CODES[v]);
@@ -312,6 +436,32 @@ static void RsApplyRow(int row, int v) {
             RsWriteInt("Localization", "HideSpeakerName", v);
             Dialog_Release();                        // (the line on screen drawn again)
             break;
+        case RS_COMMS:
+        case RS_INTERROGATIONS:
+        case RS_BARKS:
+        case RS_ONLY_NATIVE:
+            RsWriteInt("Localization", row == RS_COMMS ? "DialogShowEchelonComms" : row == RS_INTERROGATIONS
+                       ? "DialogShowInterrogations" : row == RS_BARKS ? "DialogShowBarks" : "DisplayOnlyNativeDialogs", v);
+            RsDialogKinds();
+            break;
+        case RS_MINIMAL_HUD:
+            g_cfg.dialogOnMinimalHud = v;
+            RsWriteInt("Localization", "AllowInGameSubtitlesOnMinimalHud", v);
+            break;
+        case RS_DIALOG_BOLD:
+        case RS_VIDEO_BOLD:
+            (row == RS_VIDEO_BOLD ? g_cfg.dialogVideoBold : g_cfg.dialogBold) = v;
+            RsWriteInt("Localization", row == RS_VIDEO_BOLD ? "DialogVideoBold" : "DialogBold", v);
+            Dialog_Release();
+            break;
+        case RS_DIALOG_OUTLINE:
+        case RS_VIDEO_OUTLINE: {
+            const bool video = row == RS_VIDEO_OUTLINE;
+            (video ? g_cfg.dialogVideoOutlinePx : g_cfg.dialogOutlinePx) = v;
+            RsWriteInt("Localization", video ? "DialogVideoOutlinePixels" : "DialogOutlinePixels", v);
+            Dialog_Release();
+            break;
+        }
         case RS_SHOULDER:
             g_cfg.reactiveShoulderLight = v;
             RsWriteInt("Gameplay", "EnableReactiveShoulderLight", v);
@@ -340,6 +490,17 @@ static void RsApplyRow(int row, int v) {
             RsDofRecheck();
             break;
         }
+        case RS_DOF_FOCUS:                           // (dof.inc: from the next drawn frame)
+            g_cfg.aimingDofFocusMs = v * 10.0f;
+            RsWriteInt("Effects", "DepthOfFieldFocusTime", v * 10);
+            break;
+        case RS_DOF_FPP_MULT: {
+            g_cfg.dofFppMult = v / 10.0f;
+            char b[16];
+            snprintf(b, sizeof b, "%.1f", g_cfg.dofFppMult);
+            WritePrivateProfileStringA("Effects", "FPPDoFStrengthMultiplier", b, g_iniPath);
+            break;
+        }
         case RS_DOF_FP:
             g_cfg.dofFirstPerson = v;
             RsWriteInt("Effects", "ApplyDoFToFirstPersonMode", v);
@@ -363,6 +524,36 @@ static void RsApplyRow(int row, int v) {
         case RS_FISHEYE:
             RsWriteInt("Camera", "DisableFishEyeVision", v);
             RsSetFishEye(v);
+            break;
+        case RS_CC_VISION:                           // (color_correction.inc: from the next drawn frame)
+            g_cfg.ccVision = v;
+            RsWriteInt("ColorCorrection", "ApplyToVisionModes", v);
+            break;
+        case RS_CC_EXPOSURE: {
+            g_cfg.ccExposure = v - 20;
+            char b[16];
+            snprintf(b, sizeof b, "%.1f", g_cfg.ccExposure / 10.0f);
+            WritePrivateProfileStringA("ColorCorrection", "Exposure", b, g_iniPath);
+            break;
+        }
+        case RS_CC_GAMMA: {
+            g_cfg.ccGamma = v - 10;
+            char b[16];
+            snprintf(b, sizeof b, "%.1f", g_cfg.ccGamma / 10.0f);
+            WritePrivateProfileStringA("ColorCorrection", "Gamma", b, g_iniPath);
+            break;
+        }
+        case RS_CC_CONTRAST:
+            g_cfg.ccContrast = v;
+            RsWriteInt("ColorCorrection", "Contrast", v);
+            break;
+        case RS_CC_SATURATION:
+            g_cfg.ccSaturation = v;
+            RsWriteInt("ColorCorrection", "Saturation", v);
+            break;
+        case RS_CC_TEMPERATURE:
+            g_cfg.ccTemperature = v - 100;
+            RsWriteInt("ColorCorrection", "Temperature", v - 100);
             break;
     }
 }
@@ -400,7 +591,10 @@ static void RsMenuText(const char* key, const char* english, wchar_t* out, int n
 
 static const wchar_t* RsLabel(int row) {
     static wchar_t label[RS_ROW_N][64];
-    RsMenuText(RS_ROWS[row].key + 2, RS_ROWS[row].label, label[row], 64);
+    const RsRowDef& r = RS_ROWS[row];
+    if (r.lkey && !r.lkey[0]) _snwprintf(label[row], 63, L"%hs", r.label);   // (not translated: R, G, B, A)
+    else RsMenuText(r.lkey ? r.lkey : r.key + 2, r.label, label[row], 64);
+    label[row][63] = 0;
     return label[row];
 }
 
@@ -410,15 +604,31 @@ static void RsLangName(int i, wchar_t* out, int n) {
     out[n - 1] = 0;
 }
 
-// ---------------------------------------------------------------------------- the handler
-struct RsHandler { void* menus; BYTE* obj; };
+// ---------------------------------------------------------------------------- the handlers
+// One per page (RS_PAGE_N) and options controller; the rows' values being changed: one set.
+struct RsHandler { void* menus; BYTE* obj[RS_PAGE_N]; };
 static std::map<void*, RsHandler> g_rsHandlers;   // per options controller
+static std::map<BYTE*, int> g_rsPageOf;           // handler -> its page
 static DWORD g_rsVtbl[RS_SLOTS];
 static DWORD g_rsBase[RS_SLOTS];
-static int   g_rsPending[RS_ROW_N];
 static DWORD g_rsCatchAll;
 
 template <class T> static T& RsField(void* o, int off) { return *(T*)((BYTE*)o + off); }
+
+static int RsPageOf(BYTE* h) {
+    auto it = g_rsPageOf.find(h);
+    return it == g_rsPageOf.end() ? -1 : it->second;
+}
+
+// The rows a page shows (the REMASTERED page: none).
+static bool RsRowOn(BYTE* h, int row) { return RS_ROWS[row].cat + 1 == RsPageOf(h); }
+
+// Our handlers set up (with their pages), of every options controller.
+template <class F> static void RsEachHandler(F f) {
+    for (auto& c : g_rsHandlers)
+        for (BYTE* o : c.second.obj)
+            if (o && RsField<bool>(o, RS_H_INIT)) f(o);
+}
 
 static BYTE* RsChild(BYTE* h, const std::string& name) {
     void* page = RsField<void*>(h, RS_H_PAGE);
@@ -435,6 +645,10 @@ static void RsShow(BYTE* child, bool on) {
 
 static void RsText(BYTE* child, const wchar_t* t) {
     if (BYTE* e = RsElement(child)) ((RsTextFn)VA(RS_FUNC_SET_TEXT))(e, t);
+}
+
+static void RsButtonText(BYTE* child, const wchar_t* t) {
+    if (BYTE* e = RsElement(child)) ((RsTextFn)VA(RS_FUNC_SET_LABEL))(e, t);
 }
 
 static const wchar_t* RsGameText(const wchar_t* key) {
@@ -467,8 +681,16 @@ static void RsItemText(int row, int i, wchar_t* out, int n) {
 }
 
 static void RsSliderText(int row, int v, wchar_t* out, int n) {
-    if (row == RS_DOF_STRENGTH) _snwprintf(out, n, L"%d.%d", v / 10, v % 10);
-    else if (row == RS_FOV) _snwprintf(out, n, L"%d", v);
+    if (row == RS_DOF_STRENGTH || row == RS_DOF_FPP_MULT) _snwprintf(out, n, L"%d.%d", v / 10, v % 10);
+    else if (row == RS_DOF_FOCUS) _snwprintf(out, n, L"%d", v * 10);
+    else if (row == RS_DIALOG_OUTLINE || row == RS_VIDEO_OUTLINE) _snwprintf(out, n, L"%d", v);
+    else if (row == RS_CC_EXPOSURE || row == RS_CC_GAMMA) {
+        const int x = v - (row == RS_CC_GAMMA ? 10 : 20);
+        _snwprintf(out, n, L"%ls%d.%d", x < 0 ? L"-" : L"", abs(x) / 10, abs(x) % 10);
+    }
+    else if (row == RS_CC_TEMPERATURE) _snwprintf(out, n, L"%d", v - 100);
+    else if (row == RS_CC_CONTRAST || row == RS_CC_SATURATION) _snwprintf(out, n, L"%d", v);
+    else if (row == RS_FOV || RS_ROWS[row].kind == RS_CELL) _snwprintf(out, n, L"%d", v);
     else _snwprintf(out, n, L"%d", RS_FONT_MIN + v);
     out[n - 1] = 0;
 }
@@ -483,7 +705,8 @@ static void RsShowRow(BYTE* h, int row) {
         RsText(RsChild(h, RsName("L_", r.key, "Value")), RsOnOff(v != 0));
         return;
     }
-    if (r.kind == RS_SLIDER) {
+    if (r.kind == RS_HEADER) return;
+    if (RsIsSlider(r.kind)) {
         if (BYTE* e = RsElement(RsChild(h, RsName("S_", r.key)))) ((RsSliderSetFn)VA(RS_FUNC_SLIDER_SET))(e, v);
         wchar_t t[16];
         RsSliderText(row, v, t, 16);
@@ -492,12 +715,14 @@ static void RsShowRow(BYTE* h, int row) {
     }
     wchar_t t[64];
     RsItemText(row, v, t, 64);
-    if (BYTE* b = RsElement(RsChild(h, RsName("B_", r.key)))) ((RsTextFn)VA(RS_FUNC_SET_LABEL))(b, t);
-    if (BYTE* l = RsElement(RsChild(h, RsName("Lst_", r.key)))) ((RsListSelectFn)VA(RS_FUNC_LIST_SELECT))(l, v, 0, 0);
+    RsButtonText(RsChild(h, RsName("B_", r.key)), t);
+    if (v < RsItemCount(row))
+        if (BYTE* l = RsElement(RsChild(h, RsName("Lst_", r.key)))) ((RsListSelectFn)VA(RS_FUNC_LIST_SELECT))(l, v, 0, 0);
 }
 
 static void RsShowAll(BYTE* h) {
-    for (int i = 0; i < RS_ROW_N; i++) RsShowRow(h, i);
+    for (int i = 0; i < RS_ROW_N; i++)
+        if (RsRowOn(h, i)) RsShowRow(h, i);
 }
 
 static bool RsPendingDiffers() {
@@ -506,11 +731,17 @@ static bool RsPendingDiffers() {
     return false;
 }
 
+// Every page of ours modified or not as the rows now are (SAVE on any one saves them all).
+static void RsSetModified() {
+    const bool m = RsPendingDiffers();
+    RsEachHandler([m](BYTE* o) { RsField<bool>(o, RS_H_MODIFIED) = m; });
+}
+
 static void RsCloseLists(BYTE* h) {
-    for (const RsRowDef& r : RS_ROWS)
-        if (r.kind == RS_LIST) {
-            RsShow(RsChild(h, RsName("Lst_", r.key)), false);
-            RsShow(RsChild(h, RsName("Slider_", r.key)), false);
+    for (int row = 0; row < RS_ROW_N; row++)
+        if (RsRowOn(h, row) && RsIsList(RS_ROWS[row].kind)) {
+            RsShow(RsChild(h, RsName("Lst_", RS_ROWS[row].key)), false);
+            RsShow(RsChild(h, RsName("Slider_", RS_ROWS[row].key)), false);
         }
     RsShow(RsChild(h, "B_EmptyCatchAllButton"), false);
 }
@@ -523,279 +754,38 @@ static void RsFocus(BYTE* h, BYTE* child) {
     if (child) ((RsFocusFn)VA(RS_FUNC_SET_FOCUS))(RsField<void*>(h, RS_H_PAGE), child);
 }
 
-// ---------------------------------------------------------------------------- scrolling
-// The rows stand in one column taller than the view (settings_menu.h). Scrolling moves each row
-// element's current frame (the element's type object +4: frame; +8: int16 x, y or left, right,
-// top, bottom) by the rows above the first one shown, and hides the rows not wholly in the view.
-// An element sets its current frame from its keyframes as it is drawn, before its type draws it;
-// so the frame is moved in the type's draw (vtable slot 2, wrapped for the types of our rows),
-// where it stays until the next draw (what the mouse is tested against). Each element's frame
-// is checked against the layout the first time: not as expected, the page stays unscrolled.
-struct RsScrollEl {
-    BYTE* child; BYTE* type; int row; bool rect, popup, checked; short v[4], wrote; char name[32];
-};
-static RsScrollEl g_rsEls[RS_ROW_N * 4];
-static int   g_rsElN;
-static BYTE* g_rsScrollH;                  // our handler, while its page is bound
-static BYTE* g_rsScrollPage;
-static int   g_rsFirst;                    // the first row shown
-static int   g_rsScrollOk;                 // 1: scrolls; 0: a frame was not as expected
-static BYTE* g_rsLastFocus;
-static DWORD g_rsScrollId;                 // S_RsScroll
-struct RsDrawSlot { DWORD* vtbl; DWORD orig; };
-static RsDrawSlot g_rsDraws[8];            // the row types' draws, wrapped
-static int g_rsDrawN;
+// The COLOR CORRECTION page's picture: its view (0..3: normal, night vision, thermal, EMF).
+static int g_rsCcView;
+static const char* const RS_VIEW_KEYS[4] = {"ViewNormal", "ViewNight", "ViewThermal", "ViewEmf"};
+static const char* const RS_VIEW_LABELS[4] = {"NORMAL", "NIGHT VISION", "THERMAL VISION", "EMF VISION"};
 
-static const int RS_PAGE_FOCUS = 0x24;     // page: the child with the focus
-static const int RS_TYPE_FRAME = 0x04, RS_FRAME_PLACE = 0x08, RS_TYPE_DRAW = 2;
-
-static short* RsPlace(BYTE* type) {
-    if (!type || IsBadReadPtr(type, 8)) return 0;
-    BYTE* frame = RsField<BYTE*>(type, RS_TYPE_FRAME);
-    if (!frame || IsBadWritePtr(frame + RS_FRAME_PLACE, 8)) return 0;
-    return (short*)(frame + RS_FRAME_PLACE);
+static void RsShowView(BYTE* h) {
+    wchar_t t[64];
+    RsMenuText(RS_VIEW_KEYS[g_rsCcView], RS_VIEW_LABELS[g_rsCcView], t, 64);
+    RsText(RsChild(h, "L_RsViewName"), t);
 }
-
-static int RsScrollOffset() { return RsRowTop(g_rsFirst) - RsRowTop(0); }
-
-static bool RsRowInView(int row) {
-    const int top = RsRowTop(row) - RsScrollOffset();
-    return top >= RS_VIEW_TOP && top + RsRowHeight(row) <= RS_VIEW_BOTTOM + 1;
-}
-
-// A row element's type draws it: its frame moved first.
-static void RsBeforeTypeDraw(BYTE* type) {
-    for (int i = 0; i < g_rsElN; i++) {
-        RsScrollEl& x = g_rsEls[i];
-        if (x.type != type) continue;
-        short* p = RsPlace(type);
-        if (!p) return;
-        const int at = x.rect ? 2 : 1;
-        if (!x.checked) {                                   // as the keyframes have it, or as we left it
-            if (p[0] != x.v[0] || (p[at] != x.v[1] && (x.wrote < 0 || p[at] != x.v[1] - x.wrote))) {
-                if (g_rsScrollOk)
-                    RLog("settings page: %s frame %d %d %d %d, expected %d %d: the page does not scroll", x.name,
-                         p[0], p[1], p[2], p[3], x.v[0], x.v[1]);
-                g_rsScrollOk = 0;
-                g_rsFirst = 0;
-                return;
-            }
-            x.checked = true;
-        }
-        const short off = (short)RsScrollOffset();
-        if (x.rect) { p[2] = x.v[1] - off; p[3] = x.v[3] - off; }
-        else p[1] = x.v[1] - off;
-        x.wrote = off;
-        return;
-    }
-}
-
-static void __fastcall RsTypeDraw(BYTE* type, void*) {
-    if (g_rsElN) RsBeforeTypeDraw(type);
-    const DWORD* vt = *(const DWORD**)type;
-    for (int i = 0; i < g_rsDrawN; i++)
-        if (g_rsDraws[i].vtbl == vt) { ((RsCtrlVoidFn)g_rsDraws[i].orig)(type); return; }
-}
-
-static void RsWrapDraw(BYTE* type) {
-    DWORD* vt = type ? *(DWORD**)type : 0;
-    if (!vt) return;
-    for (int i = 0; i < g_rsDrawN; i++)
-        if (g_rsDraws[i].vtbl == vt) return;
-    if (g_rsDrawN == 8 || vt[RS_TYPE_DRAW] == (DWORD)(void*)RsTypeDraw) return;
-    g_rsDraws[g_rsDrawN++] = {vt, vt[RS_TYPE_DRAW]};
-    const DWORD fn = (DWORD)(void*)RsTypeDraw;
-    WriteMem((DWORD)&vt[RS_TYPE_DRAW], &fn, 4);
-}
-
-static void RsScrollBind(BYTE* h) {
-    g_rsElN = 0;
-    g_rsScrollH = h;
-    g_rsScrollPage = RsField<BYTE*>(h, RS_H_PAGE);
-    g_rsFirst = 0;
-    g_rsScrollOk = 1;
-    g_rsLastFocus = 0;
-    std::vector<RsElem> els;
-    for (int row = 0; row < RS_ROW_N; row++) {
-        els.clear();
-        RsRowElems(row, els);
-        for (const RsElem& e : els) {
-            BYTE* c = RsChild(h, e.name);
-            if (!c || !RsElement(c)) { RLog("settings page: %s missing, no scrolling", e.name.c_str()); g_rsScrollOk = 0; continue; }
-            RsScrollEl& x = g_rsEls[g_rsElN];
-            x.child = c;
-            x.type = RsElement(c);
-            x.row = row;
-            x.rect = e.rect;
-            x.popup = e.role == RS_E_POPUP;
-            x.checked = false;
-            x.wrote = -1;
-            for (int i = 0; i < 4; i++) x.v[i] = (short)e.v[i];
-            snprintf(x.name, sizeof x.name, "%s", e.name.c_str());
-            RsWrapDraw(x.type);
-            g_rsElN++;
-        }
-    }
-    static int s_logged;
-    if (!s_logged++) RLog("settings page: %d row elements of %d types scroll", g_rsElN, g_rsDrawN);
-}
-
-// What is shown, as g_rsFirst says (the frames follow as they are drawn).
-static void RsScrollPut() {
-    for (int i = 0; i < g_rsElN; i++)
-        if (!g_rsEls[i].popup) RsShow(g_rsEls[i].child, RsRowInView(g_rsEls[i].row));
-}
-
-static bool RsAnyListOpen() {
-    for (int i = 0; i < g_rsElN; i++)
-        if (g_rsEls[i].popup && RsShown(g_rsEls[i].child)) return true;
-    return false;
-}
-
-static void RsScrollTo(int first, bool fromBar) {
-    first = ClampI(first, 0, RsMaxFirst());
-    if (first == g_rsFirst || !g_rsScrollOk) return;
-    g_rsFirst = first;
-    if (g_rsScrollH) RsCloseLists(g_rsScrollH);
-    RsScrollPut();
-    if (!fromBar && g_rsScrollH)
-        if (BYTE* e = RsElement(RsChild(g_rsScrollH, "S_RsScroll"))) ((RsSliderSetFn)VA(RS_FUNC_SLIDER_SET))(e, first);
-}
-
-static void RsScrollShowRow(int row) {
-    int f = g_rsFirst;
-    if (row < f) f = row;
-    while (f < row && RsRowTop(row) + RsRowHeight(row) - (RsRowTop(f) - RsRowTop(0)) > RS_VIEW_BOTTOM + 1) f++;
-    RsScrollTo(f, false);
-}
-
-// The row of a control (or its open list) with the focus; -1: none of ours.
-static int RsRowOf(BYTE* child) {
-    for (int i = 0; child && i < g_rsElN; i++)
-        if (g_rsEls[i].child == child && !g_rsEls[i].rect) return g_rsEls[i].row;
-    return -1;
-}
-
-static void RsScrollUnbind() {
-    for (int i = 0; i < g_rsElN; i++) {                    // the frames as the layout has them
-        const RsScrollEl& x = g_rsEls[i];
-        if (x.wrote <= 0) continue;
-        if (short* p = RsPlace(x.type)) {
-            if (x.rect) { p[2] = x.v[1]; p[3] = x.v[3]; }
-            else p[1] = x.v[1];
-        }
-    }
-    g_rsScrollH = 0;
-    g_rsScrollPage = 0;
-    g_rsElN = 0;
-}
-
-// Draw hook: the page's children are about to be drawn (container: the page; element: the one now).
-extern "C" void RsBeforeDrawElement(BYTE* container, BYTE* element) {
-    if (!g_rsScrollPage || container != g_rsScrollPage) return;
-    BYTE** kids = RsField<BYTE**>(container, 0x08);
-    if (!kids || element != kids[0]) return;               // (once a draw: at the first child)
-    BYTE* focus = RsField<BYTE*>(container, RS_PAGE_FOCUS);
-    if (focus != g_rsLastFocus) {                          // the focus went to a row out of the view
-        g_rsLastFocus = focus;
-        const int row = RsRowOf(focus);
-        if (row >= 0 && !RsRowInView(row)) RsScrollShowRow(row);
-    }
-    RsScrollPut();
-}
-
-// Key hook: a key the menus have taken (context: the menus' input context; key: menu key, then
-// the engine's key as a word at +4), before it goes to the page on top.
-extern "C" void RsKeyConverted(void* context, BYTE* key) {
-    if (!g_rsScrollPage || !context || !key) return;
-    typedef BYTE* (__attribute__((thiscall)) *TopPageFn)(void*, int);
-    if (((TopPageFn)VA(RS_FUNC_TOP_PAGE))(context, 0) != g_rsScrollPage) return;
-    const int menuKey = RsField<int>(key, 0), engineKey = RsField<WORD>(key, 4);
-    if (engineKey == RS_IK_WHEEL_UP || engineKey == RS_IK_WHEEL_DOWN) {
-        if (RsAnyListOpen()) return;                       // (the open list's own)
-        RsScrollTo(g_rsFirst + (engineKey == RS_IK_WHEEL_UP ? -1 : 1), false);
-        // not for the page as well (a slider under the mouse would move): no menu key, and no
-        // binding, which the press handler then drops
-        static const DWORD s_noBinding[2] = {0, 0};
-        RsField<int>(key, 0) = -1;
-        RsField<const DWORD*>(key, 0x0C) = s_noBinding;
-        return;
-    }
-    if (menuKey != VK_UP && menuKey != VK_DOWN) return;
-    BYTE* focus = RsField<BYTE*>(g_rsScrollPage, RS_PAGE_FOCUS);
-    const DWORD id = focus ? RsField<DWORD>(focus, 4) : 0;
-    const int row = RsRowOf(focus);
-    if (row >= 0) {                                        // the row it moves to is shown first
-        for (int i = 0; i < g_rsElN; i++)
-            if (g_rsEls[i].child == focus && g_rsEls[i].popup) return;   // (in an open list)
-        const int to = row + (menuKey == VK_UP ? -1 : 1);
-        if (to >= 0 && to < RS_ROW_N) RsScrollShowRow(to);
-        return;
-    }
-    if (menuKey == VK_DOWN && (id == MgCrc("B_Display") || id == MgCrc("B_Controls") || id == MgCrc("B_Sounds") ||
-                               id == MgCrc("B_Enhanced")))
-        RsScrollTo(0, false);
-    else if (menuKey == VK_UP && (id == MgCrc("B_Save") || id == MgCrc("B_Reset")))
-        RsScrollShowRow(RS_ROW_N - 1);
-}
-
-extern "C" DWORD g_rsDrawElementFn, g_rsKeyConvertFn, g_rsPageId;
-DWORD g_rsDrawElementFn, g_rsKeyConvertFn;
-DWORD g_rsPageId;                          // P_RemasteredSettings (the draw hook's quick test)
-extern "C" void H_RsDrawElement();
-extern "C" void H_RsKeyConvert();
-
-// At the page's draw loop's "mov ecx,[esi]; call DrawElement" (edi: the container).
-asm(
-    ".text\n"
-    ".globl _H_RsDrawElement\n"
-    "_H_RsDrawElement:\n"
-    "    movl _g_rsPageId, %eax\n"
-    "    cmpl %eax, 0x14(%edi)\n"
-    "    jne 1f\n"
-    "    pushl %ecx\n"
-    "    pushl %ecx\n"
-    "    pushl %edi\n"
-    "    call _RsBeforeDrawElement\n"
-    "    addl $8, %esp\n"
-    "    popl %ecx\n"
-    "1:  jmp *_g_rsDrawElementFn\n"
-    // At the key press handler's "lea ecx,[esp+24h]; call ConvertKey" (thiscall, 2 args;
-    // ebx: the menus' input context).
-    ".globl _H_RsKeyConvert\n"
-    "_H_RsKeyConvert:\n"
-    "    pushl 8(%esp)\n"
-    "    pushl 8(%esp)\n"
-    "    call *_g_rsKeyConvertFn\n"
-    "    pushl %eax\n"
-    "    pushl %eax\n"
-    "    pushl %ebx\n"
-    "    call _RsKeyConverted\n"
-    "    addl $8, %esp\n"
-    "    popl %eax\n"
-    "    ret $8\n"
-);
 
 static bool __fastcall RsOnEvent(BYTE* self, void*, BYTE* event) {
     const DWORD id = RsField<DWORD>(event, 4);
-    if (id == g_rsScrollId) {                                       // the view's scrollbar
-        if (BYTE* e = RsElement(RsChild(self, "S_RsScroll")))
-            if (self == g_rsScrollH) RsScrollTo((int)(RsField<float>(e, RS_SLIDER_VALUE) + 0.5f), true);
-        RsHandled(self, false);
-        return false;
+    if (id == MgCrc("B_RsViewPrev") || id == MgCrc("B_RsViewNext")) {   // the picture's view
+        g_rsCcView = (g_rsCcView + (id == MgCrc("B_RsViewNext") ? 1 : 3)) % 4;
+        RsShowView(self);
+        RsHandled(self, true);
+        return true;
     }
     for (int row = 0; row < RS_ROW_N; row++) {
+        if (!RsRowOn(self, row)) continue;
         const RsRowDef& r = RS_ROWS[row];
         if (r.kind == RS_CHECK && id == MgCrc(RsName("B_", r.key).c_str())) {
             if (BYTE* c = RsChild(self, RsName("B_", r.key))) {
                 g_rsPending[row] = c[RS_C_CHECKED] ? 1 : 0;
                 RsShowRow(self, row);
-                RsField<bool>(self, RS_H_MODIFIED) = RsPendingDiffers();
+                RsSetModified();
             }
             RsHandled(self, true);
             return true;
         }
-        if (r.kind == RS_SLIDER && id == MgCrc(RsName("S_", r.key).c_str())) {
+        if (RsIsSlider(r.kind) && id == MgCrc(RsName("S_", r.key).c_str())) {
             if (BYTE* e = RsElement(RsChild(self, RsName("S_", r.key)))) {
                 const int v = ClampI((int)(RsField<float>(e, RS_SLIDER_VALUE) + 0.5f), r.rangeMin, r.rangeMax);
                 if (v != g_rsPending[row]) {
@@ -803,13 +793,13 @@ static bool __fastcall RsOnEvent(BYTE* self, void*, BYTE* event) {
                     wchar_t t[16];
                     RsSliderText(row, v, t, 16);
                     RsText(RsChild(self, RsName("L_", r.key, "Value")), t);
-                    RsField<bool>(self, RS_H_MODIFIED) = RsPendingDiffers();
+                    RsSetModified();
                 }
             }
             RsHandled(self, false);
             return false;
         }
-        if (r.kind != RS_LIST) continue;
+        if (!RsIsList(r.kind)) continue;
         BYTE* list = RsChild(self, RsName("Lst_", r.key));
         if (id == MgCrc(RsName("B_", r.key).c_str())) {           // the dropdown opened / closed
             const bool open = !RsShown(list);
@@ -829,7 +819,7 @@ static bool __fastcall RsOnEvent(BYTE* self, void*, BYTE* event) {
                 if (i >= 0 && i < RsItemCount(row)) {
                     g_rsPending[row] = i;
                     RsShowRow(self, row);
-                    RsField<bool>(self, RS_H_MODIFIED) = RsPendingDiffers();
+                    RsSetModified();
                 }
             }
             RsHandled(self, false);
@@ -844,14 +834,231 @@ static bool __fastcall RsOnEvent(BYTE* self, void*, BYTE* event) {
     return ((RsEventFn)g_rsBase[RS_SLOT_ONEVENT])(self, event);
 }
 
+// Key hook: a key the menus have taken (context: the menus' input context; key: menu key, then
+// the engine's key as a word at +4), before it goes to the page on top. The mouse wheel on our
+// pages: not for the page (a slider under the mouse would move), unless a dropdown's list is open
+// (the list's own).
+extern "C" void RsKeyConverted(void* context, BYTE* key) {
+    if (!context || !key) return;
+    const int engineKey = RsField<WORD>(key, 4);
+    if (engineKey != RS_IK_WHEEL_UP && engineKey != RS_IK_WHEEL_DOWN) return;
+    typedef BYTE* (__attribute__((thiscall)) *TopPageFn)(void*, int);
+    BYTE* top = ((TopPageFn)VA(RS_FUNC_TOP_PAGE))(context, 0);
+    BYTE* h = 0;
+    RsEachHandler([&](BYTE* o) { if (RsField<BYTE*>(o, RS_H_PAGE) == top) h = o; });
+    if (!h) return;
+    for (int row = 0; row < RS_ROW_N; row++)
+        if (RsRowOn(h, row) && RsIsList(RS_ROWS[row].kind) && RsShown(RsChild(h, RsName("Lst_", RS_ROWS[row].key))))
+            return;
+    // no menu key, and no binding, which the press handler then drops
+    static const DWORD s_noBinding[2] = {0, 0};
+    RsField<int>(key, 0) = -1;
+    RsField<const DWORD*>(key, 0x0C) = s_noBinding;
+}
+
+extern "C" DWORD g_rsKeyConvertFn;
+DWORD g_rsKeyConvertFn;
+extern "C" void H_RsKeyConvert();
+
+// At the key press handler's "lea ecx,[esp+24h]; call ConvertKey" (thiscall, 2 args; ebx: the
+// menus' input context).
+asm(
+    ".text\n"
+    ".globl _H_RsKeyConvert\n"
+    "_H_RsKeyConvert:\n"
+    "    pushl 8(%esp)\n"
+    "    pushl 8(%esp)\n"
+    "    call *_g_rsKeyConvertFn\n"
+    "    pushl %eax\n"
+    "    pushl %eax\n"
+    "    pushl %ebx\n"
+    "    call _RsKeyConverted\n"
+    "    addl $8, %esp\n"
+    "    popl %eax\n"
+    "    ret $8\n"
+);
+
+// ---------------------------------------------------------------------------- subtitle preview
+// The SUBTITLES FONT and VIDEO SUBTITLES FONT pages show a subtitle ("SPEAKER: Example text line",
+// a video's without its speaker, in the text language: Remastered.<lang> PreviewSpeaker /
+// PreviewText) drawn as dialog.inc draws
+// them, with the page's settings as they are being changed (not yet saved): under its rows, at
+// the size it has on the screen. The page is seen drawn (the draw hook below: its first child), and
+// the preview is drawn right after its last child: over the page, under whatever the menus draw
+// after it (a message box, the mouse cursor); if that was not seen, over the frame at its present
+// (glow_fix.inc H_Present). Not while one of the page's dropdowns is open. Its texture is
+// dialog.inc's (owner 3: the game's lines build theirs again).
+// The COLOR CORRECTION page shows a picture of the game the same way, through the colour pass with
+// its values as they are being set (color_correction.inc Cc_DrawPreview), right of its sliders.
+static const int RS_CAT_SUB_FONT = 1, RS_CAT_VIDEO_FONT = 2, RS_CAT_COLOR = 4;   // RS_CATS
+extern "C" DWORD g_rsDrawElementFn, g_rsPreviewIds[3];
+DWORD g_rsDrawElementFn, g_rsPreviewIds[3];       // P_RsCatSubtitleFont, P_RsCatVideoFont, P_RsCatColor
+static BYTE* g_rsPreviewPage;                       // one of them drawn this frame
+static bool  g_rsPreviewDrawn;                      // its preview drawn this frame
+static IDirect3DDevice9* g_rsDev;                   // the device presenting (the last frame's)
+
+static void RsPreviewDraw(IDirect3DDevice9* d);
+
+// Draw hook: a child of one of the pages is about to be drawn (container: the page).
+extern "C" void RsBeforeDrawElement(BYTE* container, BYTE* element) {
+    BYTE** kids = RsField<BYTE**>(container, 0x08);
+    if (kids && element == kids[0]) g_rsPreviewPage = container;
+}
+
+// ... and its last child has been drawn.
+extern "C" void RsAfterPageDrawn(BYTE* container) {
+    if (g_rsPreviewPage == container && !g_rsPreviewDrawn && g_rsDev) {
+        g_rsPreviewDrawn = true;
+        RsPreviewDraw(g_rsDev);
+    }
+}
+
+extern "C" void H_RsDrawElement();
+// At the page's draw loop's "mov ecx,[esi]; call DrawElement" (edi: the container, esi: the child's slot):
+// the page's last child drawn here, then its preview, and back to the loop.
+asm(
+    ".text\n"
+    ".globl _H_RsDrawElement\n"
+    "_H_RsDrawElement:\n"
+    "    movl 0x14(%edi), %eax\n"
+    "    cmpl _g_rsPreviewIds, %eax\n"
+    "    je 2f\n"
+    "    cmpl _g_rsPreviewIds+4, %eax\n"
+    "    je 2f\n"
+    "    cmpl _g_rsPreviewIds+8, %eax\n"
+    "    jne 1f\n"
+    "2:  pushl %ecx\n"
+    "    pushl %ecx\n"
+    "    pushl %edi\n"
+    "    call _RsBeforeDrawElement\n"
+    "    addl $8, %esp\n"
+    "    popl %ecx\n"
+    "    leal 4(%esi), %eax\n"            // (esi: the child's slot; the page's last child?)
+    "    cmpl 0x0C(%edi), %eax\n"
+    "    jne 1f\n"
+    "    call *_g_rsDrawElementFn\n"      // drawn, then the preview over it
+    "    pushl %edi\n"
+    "    call _RsAfterPageDrawn\n"
+    "    addl $4, %esp\n"
+    "    ret\n"
+    "1:  jmp *_g_rsDrawElementFn\n"
+);
+
+// The page's 640 x 480 on the screen: as large as it fits, in the middle.
+static void RsPageToScreen(UINT sw, UINT sh, float& scale, float& ox, float& oy) {
+    scale = (float)sw / 640.0f < (float)sh / 480.0f ? (float)sw / 640.0f : (float)sh / 480.0f;
+    ox = ((float)sw - 640.0f * scale) / 2.0f;
+    oy = ((float)sh - 480.0f * scale) / 2.0f;
+}
+
+// The COLOR CORRECTION page's picture (settings_menu.h RsPictureRect) in the view its arrows chose:
+// the vision modes' corrected only with APPLY TO VISION MODES, as in the game.
+static void RsColorPreview(IDirect3DDevice9* d, BYTE* h) {
+    int top, bottom;
+    if (!RsPictureRect(RsPageOf(h) - 1, top, bottom)) return;
+    UINT sw = 0, sh = 0;
+    if (!DlgBackSize(d, &sw, &sh)) return;
+    float scale, ox, oy;
+    RsPageToScreen(sw, sh, scale, ox, oy);
+    static int s_shown = -1;                        // (its name on the page: when the view changed)
+    if (s_shown != g_rsCcView) { s_shown = g_rsCcView; RsShowView(h); }
+    const bool on = !g_rsCcView || g_rsPending[RS_CC_VISION];
+    Cc_DrawPreview(d, sw, sh, g_rsCcView, ox + RS_PIC_L * scale, oy + top * scale, ox + RS_PIC_R * scale,
+                   oy + bottom * scale,
+                   on ? g_rsPending[RS_CC_EXPOSURE] - 20 : 0, on ? g_rsPending[RS_CC_GAMMA] - 10 : 0,
+                   on ? g_rsPending[RS_CC_CONTRAST] : 100, on ? g_rsPending[RS_CC_SATURATION] : 100,
+                   on ? g_rsPending[RS_CC_TEMPERATURE] - 100 : 0);
+}
+
+// The frame's present: the preview drawn now if the cursor's drawing did not (no cursor shown).
+static void RsPreview_OnPresent(IDirect3DDevice9* d) {
+    g_rsDev = d;
+    if (g_rsPreviewPage && !g_rsPreviewDrawn) RsPreviewDraw(d);
+    static bool s_colorShown;                       // (the COLOR CORRECTION page opened: its normal view)
+    const bool color = g_rsPreviewPage && RsField<DWORD>(g_rsPreviewPage, 0x14) == g_rsPreviewIds[2];
+    if (!color && s_colorShown) g_rsCcView = 0;
+    s_colorShown = color;
+    g_rsPreviewPage = 0;
+    g_rsPreviewDrawn = false;
+}
+
+static void RsPreviewDraw(IDirect3DDevice9* d) {
+    BYTE* page = g_rsPreviewPage;
+    if (!page || !d) return;
+    BYTE* h = 0;
+    RsEachHandler([&](BYTE* o) { if (RsField<BYTE*>(o, RS_H_PAGE) == page) h = o; });
+    if (!h) return;
+    const int cat = RsPageOf(h) - 1;
+    if (cat == RS_CAT_COLOR) { RsColorPreview(d, h); return; }
+    const bool video = cat == RS_CAT_VIDEO_FONT;
+    if (cat != RS_CAT_SUB_FONT && !video) return;
+    for (int row = 0; row < RS_ROW_N; row++)
+        if (RsRowOn(h, row) && RsIsList(RS_ROWS[row].kind) && RsShown(RsChild(h, RsName("Lst_", RS_ROWS[row].key))))
+            return;
+    int roomTop, roomBottom;                          // (settings_menu.h: under the rows, in the panel)
+    RsPreviewRoom(cat, roomTop, roomBottom);
+    UINT sw = 0, sh = 0;
+    if (!DlgBackSize(d, &sw, &sh)) return;
+
+    // the settings as the page has them
+    Config c = g_cfg;
+    for (int g = 0; g < RS_COLOR_GROUPS; g++) RsGroupFromRows(c, g, g_rsPending);
+    if (video) {
+        c.dialogVideoFontSize = RS_FONT_MIN + g_rsPending[RS_VIDEO_FONT];
+        c.dialogVideoBold = g_rsPending[RS_VIDEO_BOLD];
+        c.dialogVideoOutlinePx = g_rsPending[RS_VIDEO_OUTLINE];
+    } else {
+        c.dialogFontSize = RS_FONT_MIN + g_rsPending[RS_DIALOG_FONT];
+        c.dialogBold = g_rsPending[RS_DIALOG_BOLD];
+        c.dialogOutlinePx = g_rsPending[RS_DIALOG_OUTLINE];
+        c.hideSpeakerName = g_rsPending[RS_HIDE_SPEAKER];
+    }
+    // the line: in-game, its speaker apart (put before it as the game's lines have theirs); a video's:
+    // no speaker
+    wchar_t speaker[64], full[256];
+    const wchar_t* s = LoKeyText("PreviewSpeaker");
+    const wchar_t* t = LoKeyText("PreviewText");
+    _snwprintf(speaker, 63, L"%ls", s ? s : L"SPEAKER");
+    speaker[63] = 0;
+    _snwprintf(full, 255, L"%ls", t ? t : L"Example text line");
+    full[255] = 0;
+
+    // built again only when something it shows changed
+    static Config s_cfg;
+    static wchar_t s_full[256];
+    static UINT s_sw, s_sh;
+    static int s_video = -1;
+    if (!g_dlgTex || g_dlgDev != d || g_dlgTexOwner != 3 || s_video != (int)video || s_sw != sw || s_sh != sh ||
+        memcmp(&s_cfg, &c, sizeof c) || wcscmp(s_full, full)) {
+        const Config saved = g_cfg;
+        g_cfg = c;
+        const int ok = BuildDialogBitmap(d, full, video ? 0 : speaker, 0, sw, sh, video);
+        g_cfg = saved;
+        if (!ok) return;
+        g_dlgTexOwner = 3;
+        s_cfg = c;
+        wcscpy(s_full, full);
+        s_sw = sw; s_sh = sh;
+        s_video = video;
+    }
+    // in the middle of its room under the page's rows (640 x 480, as large as the screen allows)
+    float scale, ox, oy;
+    RsPageToScreen(sw, sh, scale, ox, oy);
+    const int top = (int)(oy + roomTop * scale);
+    int y = (int)(oy + (roomTop + roomBottom) / 2.0f * scale) - (int)g_dlgTexH / 2;
+    if (y < top) y = top;
+    DrawDialogQuad(d, sw, sh, (int)(ox + 319.5f * scale), y);
+}
+
 static bool __fastcall RsBind(BYTE* self, void*) {
     void* pkg = RsField<void*>(self, RS_H_PACKAGE);
-    RsField<void*>(self, RS_H_PAGE) = pkg ? ((RsFindFn)VA(RS_FUNC_FIND_AREA))(pkg, MgCrc("P_RemasteredSettings")) : 0;
+    const int page = RsPageOf(self);
+    RsField<void*>(self, RS_H_PAGE) =
+        pkg && page >= 0 ? ((RsFindFn)VA(RS_FUNC_FIND_AREA))(pkg, MgCrc(RsPageName(page).c_str())) : 0;
     return RsField<void*>(self, RS_H_PAGE) != 0;
 }
 
 static bool __fastcall RsUninitialise(BYTE* self, void*) {
-    if (self == g_rsScrollH) RsScrollUnbind();
     ((RsCtrlFn)g_rsBase[RS_SLOT_UNINITIALISE])(self);
     RsField<bool>(self, RS_H_INIT) = false;
     return true;
@@ -860,46 +1067,66 @@ static bool __fastcall RsUninitialise(BYTE* self, void*) {
 static void __fastcall RsLocalize(BYTE* self, void*);
 static void RsRelabelLists(BYTE* h);
 
+// Every changed row put in effect and written (SAVE on any of our pages).
 static void __fastcall RsApply(BYTE* self, void*) {
     g_rsApplyH = self;
     int n = 0;
     const bool text = g_rsPending[RS_TEXT_LANG] != RsCurrent(RS_TEXT_LANG);
     for (int i = 0; i < RS_ROW_N; i++)
         if (g_rsPending[i] != RsCurrent(i)) { RsApplyRow(i, g_rsPending[i]); n++; }
-    if (text) { RsLocalize(self, 0); RsRelabelLists(self); RsShowAll(self); }   // our page in the new language at once
+    if (text)                                                    // our pages in the new language at once
+        RsEachHandler([](BYTE* o) { RsLocalize(o, 0); RsRelabelLists(o); RsShowAll(o); });
     if (n) RLog("settings page: %d setting(s) saved", n);
-    RsField<bool>(self, RS_H_MODIFIED) = false;
+    RsEachHandler([](BYTE* o) { RsField<bool>(o, RS_H_MODIFIED) = false; });
 }
 
-static void __fastcall RsRefresh(BYTE* self, void*) {
+// Every page's rows as they are in effect.
+static void RsRefreshAll() {
     for (int i = 0; i < RS_ROW_N; i++) g_rsPending[i] = RsCurrent(i);
-    RsCloseLists(self);
-    RsShowAll(self);
-    RsField<bool>(self, RS_H_MODIFIED) = false;
-    if (self == g_rsScrollH) {                                      // the view at its start
-        RsScrollTo(0, false);
-        if (BYTE* e = RsElement(RsChild(self, "S_RsScroll"))) ((RsSliderSetFn)VA(RS_FUNC_SLIDER_SET))(e, 0);
-        RsScrollPut();
-    }
+    RsEachHandler([](BYTE* o) {
+        RsCloseLists(o);
+        RsShowAll(o);
+        RsField<bool>(o, RS_H_MODIFIED) = false;
+    });
 }
 
+static void __fastcall RsRefresh(BYTE*, void*) { RsRefreshAll(); }
+
+// DEFAULT: the page's rows at their defaults.
 static void __fastcall RsDefaults(BYTE* self, void*) {
-    for (int i = 0; i < RS_ROW_N; i++) g_rsPending[i] = RsDefault(i);
-    RsCloseLists(self);
-    RsShowAll(self);
-    RsField<bool>(self, RS_H_MODIFIED) = RsPendingDiffers();
+    for (int i = 0; i < RS_ROW_N; i++)
+        if (RsRowOn(self, i)) g_rsPending[i] = RsDefault(i);
+    RsEachHandler([](BYTE* o) { RsCloseLists(o); RsShowAll(o); });
+    RsSetModified();
 }
 
 static void __fastcall RsLocalize(BYTE* self, void*) {
     ((RsCtrlVoidFn)g_rsBase[RS_SLOT_LOCALIZE])(self);
-    for (int i = 0; i < RS_ROW_N; i++) RsText(RsChild(self, RsName("L_", RS_ROWS[i].key)), RsLabel(i));
+    const int page = RsPageOf(self);
+    if (page < 0) return;
+    wchar_t t[64];
+    for (int c = 0; c < RS_CAT_N; c++) {                         // the buttons of the categories under it
+        if (RS_CATS[c].parent != page - 1) continue;
+        if (page) RsMenuText(RS_CATS[c].bkey, RS_CATS[c].blabel, t, 64);
+        else RsMenuText(RS_CATS[c].key + 2, RS_CATS[c].label, t, 64);
+        RsButtonText(RsChild(self, RsName("B_", RS_CATS[c].key)), t);
+    }
+    if (page) {                                                  // the category as the title, BACK
+        RsMenuText(RS_CATS[page - 1].key + 2, RS_CATS[page - 1].label, t, 64);
+        RsText(RsChild(self, "L_Title"), t);
+        RsMenuText("Back", "BACK", t, 64);
+        RsButtonText(RsChild(self, "B_RsBack"), t);
+    }
+    for (int i = 0; i < RS_ROW_N; i++)
+        if (RsRowOn(self, i)) RsText(RsChild(self, RsName("L_", RS_ROWS[i].key)), RsLabel(i));
+    RsShowView(self);                                            // (the COLOR CORRECTION page's)
 }
 
 // The lists' items (once: a list keeps them while the options are loaded).
 static void RsFillLists(BYTE* h) {
     for (int row = 0; row < RS_ROW_N; row++) {
         const RsRowDef& r = RS_ROWS[row];
-        if (r.kind != RS_LIST) continue;
+        if (!RsRowOn(h, row) || !RsIsList(r.kind)) continue;
         BYTE* e = RsElement(RsChild(h, RsName("Lst_", r.key)));
         if (!e) continue;
         e[RS_LIST_B6] = 1;
@@ -917,7 +1144,7 @@ static void RsFillLists(BYTE* h) {
 static void RsRelabelLists(BYTE* h) {
     typedef void (__attribute__((thiscall)) *AssignFn)(void*, const wchar_t*, size_t);
     for (int row = 0; row < RS_ROW_N; row++) {
-        if (RS_ROWS[row].kind != RS_LIST) continue;
+        if (!RsRowOn(h, row) || !RsIsList(RS_ROWS[row].kind)) continue;
         BYTE* e = RsElement(RsChild(h, RsName("Lst_", RS_ROWS[row].key)));
         if (!e) continue;
         BYTE* item = RsField<BYTE*>(e, RS_LIST_BEGIN);
@@ -931,7 +1158,23 @@ static void RsRelabelLists(BYTE* h) {
     }
 }
 
-static BYTE* RsCreate(void* menus) {
+// The kinds (vtables) of our rows' elements: a text, a dropdown button, a list (ui_reload.inc
+// takes the menus' elements of these kinds as ours); 0: none of that kind set up.
+static void RsElementKinds(DWORD& textVt, DWORD& buttonVt, DWORD& listVt) {
+    textVt = buttonVt = listVt = 0;
+    RsEachHandler([&](BYTE* o) {
+        for (int row = 0; row < RS_ROW_N; row++) {
+            if (!RsRowOn(o, row)) continue;
+            const RsRowDef& r = RS_ROWS[row];
+            if (BYTE* e = RsElement(RsChild(o, RsName("L_", r.key)))) textVt = *(DWORD*)e;
+            if (!RsIsList(r.kind)) continue;
+            if (BYTE* e = RsElement(RsChild(o, RsName("B_", r.key)))) buttonVt = *(DWORD*)e;
+            if (BYTE* e = RsElement(RsChild(o, RsName("Lst_", r.key)))) listVt = *(DWORD*)e;
+        }
+    });
+}
+
+static BYTE* RsCreate(void* menus, int page) {
     void** malloc = *(void***)VA(RS_GMALLOC);
     if (!malloc) return 0;
     BYTE* mem = (BYTE*)((RsMallocFn)(*(DWORD**)malloc)[0])(malloc, 0x80, L"Menus");
@@ -939,33 +1182,38 @@ static BYTE* RsCreate(void* menus) {
     memset(mem, 0, 0x80);
     ((RsCtorFn)VA(RS_FUNC_SETTINGS_CTOR))(mem, menus);
     *(DWORD**)mem = g_rsVtbl;
+    g_rsPageOf[mem] = page;
     return mem;
 }
 
-// The options were loaded: our handler for our page (when the menu has it).
+// The options were loaded: our handlers for our pages (when the menu has them).
 static void RsInitialise(void* controller) {
     void* menus = RsField<void*>(controller, 0);
     if (!menus) return;
     void* pkg = ((RsGetPackageFn)(*(DWORD**)menus)[0x34 / 4])(menus, "options_PC");
     if (!pkg || !((RsFindFn)VA(RS_FUNC_FIND_AREA))(pkg, MgCrc("P_RemasteredSettings"))) return;
     RsHandler& h = g_rsHandlers[controller];
-    if (h.menus != menus || !h.obj) h = {menus, RsCreate(menus)};
-    if (!h.obj) { RLog("settings page: no memory for its handler"); return; }
-    const bool ok = ((RsInitFn)g_rsVtbl[RS_SLOT_INITIALISE])(h.obj, pkg);
-    RsField<bool>(h.obj, RS_H_INIT) = ok;
-    if (ok) {
-        RsFillLists(h.obj);
-        RsScrollBind(h.obj);
-        RsRefresh(h.obj, 0);
+    if (h.menus != menus) {
+        h.menus = menus;
+        for (int p = 0; p < RS_PAGE_N; p++) h.obj[p] = 0;
     }
+    int ok = 0;
+    for (int p = 0; p < RS_PAGE_N; p++) {
+        if (!h.obj[p]) h.obj[p] = RsCreate(menus, p);
+        if (!h.obj[p]) { RLog("settings page: no memory for its handler"); continue; }
+        const bool in = ((RsInitFn)g_rsVtbl[RS_SLOT_INITIALISE])(h.obj[p], pkg);
+        RsField<bool>(h.obj[p], RS_H_INIT) = in;
+        if (in) { RsFillLists(h.obj[p]); ok++; }
+        else RLog("settings page: %s NOT initialised", RsPageName(p).c_str());
+    }
+    RsRefreshAll();
     static int s_logged;
-    if (!s_logged++) RLog("settings page: REMASTERED page %s", ok ? "ready" : "NOT initialised");
+    if (!s_logged++) RLog("settings page: REMASTERED pages ready (%d of %d)", ok, RS_PAGE_N);
 }
 
-static BYTE* RsOurs(void* controller) {
+static RsHandler* RsOurs(void* controller) {
     auto it = g_rsHandlers.find(controller);
-    if (it == g_rsHandlers.end() || !it->second.obj || !RsField<bool>(it->second.obj, RS_H_INIT)) return 0;
-    return it->second.obj;
+    return it == g_rsHandlers.end() ? 0 : &it->second;
 }
 
 static bool __fastcall H_RsLoadOptions(void* controller, void*) {
@@ -976,25 +1224,33 @@ static bool __fastcall H_RsLoadOptions(void* controller, void*) {
 }
 
 static bool __fastcall H_RsUnloadOptions(void* controller, void*) {
-    if (BYTE* h = RsOurs(controller)) RsUninitialise(h, 0);
+    if (RsHandler* h = RsOurs(controller))
+        for (BYTE* o : h->obj)
+            if (o && RsField<bool>(o, RS_H_INIT)) RsUninitialise(o, 0);
     return ((RsCtrlFn)VA(RS_FUNC_UNLOAD_OPTIONS))(controller);
 }
 
 static void __fastcall H_RsRefreshAll(void* controller, void*) {
     ((RsCtrlVoidFn)VA(RS_FUNC_REFRESH_ALL))(controller);
-    if (BYTE* h = RsOurs(controller)) RsRefresh(h, 0);
+    if (RsOurs(controller)) RsRefreshAll();
+}
+
+// One of ours modified: all are (one set of values); saved once.
+static BYTE* RsModified(void* controller) {
+    if (RsHandler* h = RsOurs(controller))
+        for (BYTE* o : h->obj)
+            if (o && RsField<bool>(o, RS_H_INIT) && RsField<bool>(o, RS_H_MODIFIED)) return o;
+    return 0;
 }
 
 static void __fastcall H_RsSaveAll(void* controller, void*) {
     ((RsCtrlVoidFn)VA(RS_FUNC_SAVE_ALL))(controller);
-    BYTE* h = RsOurs(controller);
-    if (h && RsField<bool>(h, RS_H_MODIFIED)) RsApply(h, 0);
+    if (BYTE* o = RsModified(controller)) RsApply(o, 0);
 }
 
 static bool __fastcall H_RsAnyModified(void* controller, void*) {
     if (((RsCtrlFn)VA(RS_FUNC_ANY_MODIFIED))(controller)) return true;
-    BYTE* h = RsOurs(controller);
-    return h && RsField<bool>(h, RS_H_MODIFIED);
+    return RsModified(controller) != 0;
 }
 
 static void ApplySettingsPage() {
@@ -1036,12 +1292,13 @@ static void ApplySettingsPage() {
     g_rsVtbl[RS_SLOT_REFRESH]      = (DWORD)(void*)RsRefresh;
     g_rsVtbl[RS_SLOT_DEFAULTS]     = (DWORD)(void*)RsDefaults;
     g_rsCatchAll = MgCrc("B_EmptyCatchAllButton");
-    g_rsScrollId = MgCrc("S_RsScroll");
-    g_rsPageId = MgCrc("P_RemasteredSettings");
-    g_rsDrawElementFn = VA(RS_FUNC_DRAW_ELEMENT);
     g_rsKeyConvertFn = VA(RS_FUNC_KEY_CONVERT);
-    PatchRel32(RS_SITE_DRAW_ELEMENT, 0xE8, (void*)H_RsDrawElement);
     PatchRel32(RS_SITE_KEY_CONVERT, 0xE8, (void*)H_RsKeyConvert);
+    g_rsPreviewIds[0] = MgCrc(RsPageName(1 + RS_CAT_SUB_FONT).c_str());
+    g_rsPreviewIds[1] = MgCrc(RsPageName(1 + RS_CAT_VIDEO_FONT).c_str());
+    g_rsPreviewIds[2] = MgCrc(RsPageName(1 + RS_CAT_COLOR).c_str());
+    g_rsDrawElementFn = VA(RS_FUNC_DRAW_ELEMENT);
+    PatchRel32(RS_SITE_DRAW_ELEMENT, 0xE8, (void*)H_RsDrawElement);
     for (int k = 0; k < 2; k++) {
         PatchRel32(RS_SITE_LOAD_OPTIONS[k], 0xE8, (void*)H_RsLoadOptions);
         PatchRel32(RS_SITE_UNLOAD_OPTIONS[k], 0xE8, (void*)H_RsUnloadOptions);

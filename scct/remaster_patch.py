@@ -23,6 +23,8 @@ read from ``Remaster.ini``:
                 FPPDoFStrengthMultiplier (the always-on FPP blur's strength)
                 (depth of field while aiming, in the camera views and in first person;
                 the game's MSAA kept where the driver can resolve its depth, else SMAA)
+    [ColorCorrection] ApplyToVisionModes (the normal view only by default), Exposure, Gamma,
+                Contrast, Saturation, Temperature (the 3D view, before the HUD)
     [Camera]    FieldOfView (player's field of view), DisableCargoShipSway / DisableFishEyeVision
     [Weapons]   Pistol/RifleAccuracyBase, Pistol/RifleMoveSpeedPenaltyMult,
                 Pistol/RifleReticleSettleMult
@@ -153,6 +155,8 @@ DialogColor=FFFFFF
 DialogOutlinePixels=1
 ; Color of outline
 DialogOutlineColor=000000
+; 0 = invisible, 1-255 = outline alpha
+DialogOutlineAlpha=255
 ; 0 = no backdrop, 1-255 = background alpha
 DialogBackgroundAlpha=0
 DialogBackgroundColor=000000
@@ -167,6 +171,8 @@ DialogVideoColor=FFFFFF
 DialogVideoOutlinePixels=1
 ; Color of outline
 DialogVideoOutlineColor=000000
+; 0 = invisible, 1-255 = outline alpha
+DialogVideoOutlineAlpha=255
 ; 0 = no backdrop, 1-255 = backdrop alpha
 DialogVideoBackgroundAlpha=128
 DialogVideoBackgroundColor=000000
@@ -213,6 +219,24 @@ ApplyDoFToFirstPersonMode=1
 ; (aiming in FPP keeps the full DepthOfFieldStrength)
 FPPDoFStrengthMultiplier=0.5
 ; ----------------------------------------------------------------------------------------------------
+
+
+[ColorCorrection]
+; Colour correction of the 3D view (not the HUD, menus or subtitles); also on the REMASTERED
+; settings tab (COLOR CORRECTION). Every value neutral = no correction drawn.
+; 1 = also in the vision modes (night vision, thermal, EMF) and the goggles' camera views
+; 0 = the normal view only
+ApplyToVisionModes=0
+; Brightness in EV: -2.0 (darker) - 2.0 (brighter), 0 = unchanged
+Exposure=0.0
+; Mid-tones: -1.0 (darker) - 1.0 (brighter), 0 = unchanged
+Gamma=0.0
+; Percent: 50 - 150, 100 = unchanged
+Contrast=100
+; Percent: 0 (black and white) - 200, 100 = unchanged
+Saturation=100
+; White balance: -100 (cold, blue) - 100 (warm, orange), 0 = unchanged
+Temperature=0
 
 
 [Camera]
@@ -420,6 +444,25 @@ FPPDoFStrengthMultiplier=0.5
 ; ----------------------------------------------------------------------------------------------------
 """
 
+COLOR_CORRECTION_BLOCK = """
+[ColorCorrection]
+; Colour correction of the 3D view (not the HUD, menus or subtitles); also on the REMASTERED
+; settings tab (COLOR CORRECTION). Every value neutral = no correction drawn.
+; 1 = also in the vision modes (night vision, thermal, EMF) and the goggles' camera views
+; 0 = the normal view only
+ApplyToVisionModes=0
+; Brightness in EV: -2.0 (darker) - 2.0 (brighter), 0 = unchanged
+Exposure=0.0
+; Mid-tones: -1.0 (darker) - 1.0 (brighter), 0 = unchanged
+Gamma=0.0
+; Percent: 50 - 150, 100 = unchanged
+Contrast=100
+; Percent: 0 (black and white) - 200, 100 = unchanged
+Saturation=100
+; White balance: -100 (cold, blue) - 100 (warm, orange), 0 = unchanged
+Temperature=0
+"""
+
 CAMERA_PHYSICS_BLOCK = """
 [Camera]
 ; Horizontal field of view in degrees on a 16:9 screen (Enhanced SCCT keeps the same vertical
@@ -609,6 +652,8 @@ DialogColor=FFFFFF
 DialogOutlinePixels=1
 ; Color of outline
 DialogOutlineColor=000000
+; 0 = invisible, 1-255 = outline alpha
+DialogOutlineAlpha=255
 ; 0 = no backdrop, 1-255 = backdrop alpha
 DialogBackgroundAlpha=0
 DialogBackgroundColor=000000
@@ -1412,6 +1457,8 @@ IAmASplinterCell.svk=SOM SPLINTER CELL
             "DialogVideoOutlinePixels=1\n"
             "; Color of outline\n"
             "DialogVideoOutlineColor=000000\n"
+            "; 0 = invisible, 1-255 = outline alpha\n"
+            "DialogVideoOutlineAlpha=255\n"
             "; 0 = no backdrop, 1-255 = backdrop alpha\n"
             "DialogVideoBackgroundAlpha=128\n"
             "DialogVideoBackgroundColor=000000\n"
@@ -1454,6 +1501,13 @@ IAmASplinterCell.svk=SOM SPLINTER CELL
                 text = text + "\n" + insert
             else:
                 text = text[: nl + 1] + insert + text[nl + 1 :]
+    for key, after in (("DialogOutlineAlpha", "DialogOutlineColor="), ("DialogVideoOutlineAlpha", "DialogVideoOutlineColor=")):
+        if key + "=" not in text:                           # the outline's alpha (settings page)
+            i = text.find("\n" + after)
+            if i >= 0:
+                nl = text.find("\n", i + 1)
+                insert = "; 0 = invisible, 1-255 = outline alpha\n" + key + "=255\n"
+                text = text + "\n" + insert if nl < 0 else text[: nl + 1] + insert + text[nl + 1 :]
     if "HighFpsForcedTickrate=" not in text:
         if "FixHighFPSForcedTickrate=" in text:
             text = text.replace("FixHighFPSForcedTickrate=", "HighFpsForcedTickrate=")
@@ -1619,7 +1673,8 @@ def _move_to_fixes_section(text: str) -> str:
 
 
 def _append_missing_ini_sections(text: str) -> str | None:
-    """Add missing [Localization] (top, below [Mods]) / [Effects] (above [Camera]) / [Camera] / [Fixes] / [UI].
+    """Add missing [Localization] (top, below [Mods]) / [Effects] / [ColorCorrection] (above [Camera]) /
+    [Camera] / [Fixes] / [UI].
     None if present."""
     lower = text.lower()
     extra = ""
@@ -1646,6 +1701,14 @@ def _append_missing_ini_sections(text: str) -> str | None:
         changed = True
     if "[effects]" not in lower:   # above [Camera]
         block = EFFECTS_BLOCK.strip("\n")
+        m = re.search(r"(?im)^\[Camera\]", out)
+        if m:
+            out = out[: m.start()] + block + "\n\n\n" + out[m.start():]
+        else:
+            out = out.rstrip() + "\n\n\n" + block + "\n"
+        changed = True
+    if "[colorcorrection]" not in lower:   # below [Effects], above [Camera]
+        block = COLOR_CORRECTION_BLOCK.strip("\n")
         m = re.search(r"(?im)^\[Camera\]", out)
         if m:
             out = out[: m.start()] + block + "\n\n\n" + out[m.start():]

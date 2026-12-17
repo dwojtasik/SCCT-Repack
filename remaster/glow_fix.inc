@@ -683,6 +683,7 @@ static HRESULT __stdcall H_Present(IDirect3DDevice9* d, const RECT* a, const REC
     if (g_lpPumping) return o_Present(d, a, b, w, r);
     g_frameNo++;
     Dialog_OnPresent(d);
+    RsPreview_OnPresent(d);   // the subtitle settings' preview (settings_page.inc)
     Stats_OnPresent();
     Hardcore_OnPresent();
     Loadout_OnPresent();

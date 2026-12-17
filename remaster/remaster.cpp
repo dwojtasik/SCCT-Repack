@@ -55,6 +55,12 @@ struct Config {
     int   dofCameras;          // ... ApplyDoFToCameras: in the EEV, sticky camera and optic cable views
     int   dofFirstPerson;      // ... ApplyDoFToFirstPersonMode: all the time in first person (at Sam's eyes)
     int   dofOn;               // any of the three (dof.inc's hooks are installed)
+    int   ccVision;            // [ColorCorrection] ApplyToVisionModes: also night vision, thermal, EMF, camera views
+    int   ccExposure;          // ... Exposure: EV x 10 (-20..20)
+    int   ccGamma;             // ... Gamma: x 10 (-10..10; up: brighter mid-tones)
+    int   ccContrast;          // ... Contrast: % (50..150)
+    int   ccSaturation;        // ... Saturation: % (0..200)
+    int   ccTemperature;       // ... Temperature: -100 (cold) .. 100 (warm)
     float pistolReticleSettleMult;  // 0 = always focused, 1 = original
     float rifleReticleSettleMult;   // 0 = always focused, 1 = original
     float pistolMovePenaltyMult;    // reticle spread while moving: 0 = none, 1 = original
@@ -107,12 +113,14 @@ struct Config {
     DWORD dialogColor;
     int   dialogOutlinePx;           // 0 = no outline
     DWORD dialogOutlineColor;
+    int   dialogOutlineAlpha;        // 0 = invisible, 1-255 = outline alpha (x the text's)
     int   dialogVideoFontSize;
     int   dialogVideoBold;
     int   dialogVideoAlpha;
     DWORD dialogVideoColor;
     int   dialogVideoOutlinePx;      // 0 = no outline
     DWORD dialogVideoOutlineColor;
+    int   dialogVideoOutlineAlpha;
     int   dialogVideoBgAlpha;
     DWORD dialogVideoBgColor;
     DWORD dialogSpeakerColor[12];
@@ -263,6 +271,17 @@ static void LoadConfig(const char* dir) {
     g_cfg.dofCameras        = IniI("Effects", "ApplyDoFToCameras", 1, ini) ? 1 : 0;
     g_cfg.dofFirstPerson    = IniI("Effects", "ApplyDoFToFirstPersonMode", 1, ini) ? 1 : 0;
     g_cfg.dofOn = (g_cfg.aimingDof || g_cfg.dofCameras || g_cfg.dofFirstPerson) && g_cfg.aimingDofStrength > 0.0f;
+    g_cfg.ccVision = IniI("ColorCorrection", "ApplyToVisionModes", 0, ini) ? 1 : 0;
+    {
+        auto clamp = [](int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; };
+        const float ev = IniF("ColorCorrection", "Exposure", 0.0f, ini);
+        g_cfg.ccExposure    = ev == ev ? clamp((int)floorf(ev * 10.0f + 0.5f), -20, 20) : 0;
+        const float gamma = IniF("ColorCorrection", "Gamma", 0.0f, ini);
+        g_cfg.ccGamma       = gamma == gamma ? clamp((int)floorf(gamma * 10.0f + 0.5f), -10, 10) : 0;
+        g_cfg.ccContrast    = clamp(IniI("ColorCorrection", "Contrast", 100, ini), 50, 150);
+        g_cfg.ccSaturation  = clamp(IniI("ColorCorrection", "Saturation", 100, ini), 0, 200);
+        g_cfg.ccTemperature = clamp(IniI("ColorCorrection", "Temperature", 0, ini), -100, 100);
+    }
     g_cfg.disableCargoSway  = IniI("Camera", "DisableCargoShipSway", 0, ini);
     g_cfg.fieldOfView = IniI("Camera", "FieldOfView", 91, ini);
     if (g_cfg.fieldOfView < 70) g_cfg.fieldOfView = 70;
@@ -442,6 +461,12 @@ static int  Shot_Dof(int* want, float* fx, float* fy, float* radius, float* coc)
 static void Shot_SceneEnd();
 static void Shot_OnPresent(IDirect3DDevice9* d);
 static void Shot_OnRelease(bool reset);
+// settings_page.inc
+static void RsPreview_OnPresent(IDirect3DDevice9* d);
+// color_correction.inc
+static void Cc_OnView(void* ctrl);
+static void Cc_SceneEnd();
+static void Cc_OnRelease(bool keepShaders);
 
 // keepShaders: the device is reset, not destroyed (device_reset.inc); shaders and the vertex
 // declaration survive IDirect3DDevice9::Reset, the state block and the render targets do not.
@@ -697,6 +722,7 @@ static void PatchCall6(DWORD va, void* target);
 #include "dialog.inc"
 #include "smaa.inc"
 #include "dof.inc"
+#include "color_correction.inc"
 #include "settings_page.inc"
 #include "lang_fallback.inc"
 #include "fonts.inc"
@@ -773,6 +799,7 @@ extern "C" void __stdcall OnRelease_C(BYTE*) {
     Bloom_Release(g_srInReset != 0);
     Dof_Release(g_srInReset != 0);
     Shot_OnRelease(g_srInReset != 0);
+    Cc_OnRelease(g_srInReset != 0);
     Shoulder_OnDeviceRelease();
     LoadingPump_Release();
     g_builtThisFrame = false;
