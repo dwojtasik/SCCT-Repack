@@ -28,6 +28,8 @@ read from ``Remaster.ini``:
                 Pistol/RifleReticleSettleMult
     [Fixes]     HighFpsForcedTickrate - hanging-lamp / cable / rope Tick Hz (0 = original),
                 FixBathhouseVentEnemySpotted (Bathhouse vent sighting not counted)
+                FixParticleSorting (smoke drawn over mirrors, glass and the glow of lights behind it)
+                FixMoonInNightVision (Seoul 2's moon shown in night vision)
     [Gameplay]  EnableCustomLoadouts, CustomLoadoutMax*Amount (CUSTOM briefing loadout),
                 EnableOpsatStatistics (OPSAT MISSION STATISTICS page),
                 EnableOpsatCentering (OPSAT menu centered),
@@ -253,6 +255,15 @@ HighFpsForcedTickrate=35
 ;     not count as TIMES IDENTIFIED AS INTRUDER (the guard still reacts)
 ; 0 = original
 FixBathhouseVentEnemySpotted=1
+; 1 = smoke and other particles in front of mirrors and glass always cover them (the game
+;     could draw a mirror over the smoke in front of it, depending on the angle), and smoke dims
+;     the glow of lights behind it
+; 0 = original
+FixParticleSorting=1
+; 1 = Seoul 2's moon also shows in night vision (it was drawn into the glow only, and night
+;     vision has no glow)
+; 0 = original
+FixMoonInNightVision=1
 
 
 [Gameplay]
@@ -448,6 +459,15 @@ HighFpsForcedTickrate=35
 ;     not count as TIMES IDENTIFIED AS INTRUDER (the guard still reacts)
 ; 0 = original
 FixBathhouseVentEnemySpotted=1
+; 1 = smoke and other particles in front of mirrors and glass always cover them (the game
+;     could draw a mirror over the smoke in front of it, depending on the angle), and smoke dims
+;     the glow of lights behind it
+; 0 = original
+FixParticleSorting=1
+; 1 = Seoul 2's moon also shows in night vision (it was drawn into the glow only, and night
+;     vision has no glow)
+; 0 = original
+FixMoonInNightVision=1
 
 [Gameplay]
 ; 1 = add CUSTOM to the mission briefing loadouts (Redding's recommendation, Stealth,
@@ -1488,6 +1508,30 @@ IAmASplinterCell.svk=SOM SPLINTER CELL
             end = m.end()
             text = text[:end] + ("" if text[:end].endswith("\n") else "\n") + insert + text[end:]
     text = _move_to_fixes_section(text)
+    if "FixParticleSorting=" not in text:
+        m = re.search(r"(?m)^FixBathhouseVentEnemySpotted=.*(?:\n|$)", text)
+        if m is not None:
+            end = m.end()
+            text = text[:end] + ("" if text[:end].endswith("\n") else "\n") + """; 1 = smoke and other particles in front of mirrors and glass always cover them (the game
+;     could draw a mirror over the smoke in front of it, depending on the angle), and smoke dims
+;     the glow of lights behind it
+; 0 = original
+FixParticleSorting=1
+""" + text[end:]
+    text = text.replace(
+        ";     could draw a mirror over the smoke in front of it, depending on the angle)\n; 0 = original\nFixParticleSorting=",
+        ";     could draw a mirror over the smoke in front of it, depending on the angle), and smoke dims\n"
+        ";     the glow of lights behind it\n; 0 = original\nFixParticleSorting=",
+    )
+    if "FixMoonInNightVision=" not in text:
+        m = re.search(r"(?m)^FixParticleSorting=.*(?:\n|$)", text)
+        if m is not None:
+            end = m.end()
+            text = text[:end] + ("" if text[:end].endswith("\n") else "\n") + """; 1 = Seoul 2's moon also shows in night vision (it was drawn into the glow only, and night
+;     vision has no glow)
+; 0 = original
+FixMoonInNightVision=1
+""" + text[end:]
     # [LocalizationKeys] is gone: the remaster's texts are in Localization\Remastered.<lang>
     while m := re.search(r"(?im)^\[LocalizationKeys\][ \t]*(?:\n|$)", text):
         nxt = re.search(r"(?m)^\[", text[m.end():])
@@ -1531,6 +1575,19 @@ _FIXES_DEFAULTS = {
         ";     not count as TIMES IDENTIFIED AS INTRUDER (the guard still reacts)\n"
         "; 0 = original\n"
         "FixBathhouseVentEnemySpotted=1\n"
+    ),
+    "FixParticleSorting": (
+        "; 1 = smoke and other particles in front of mirrors and glass always cover them (the game\n"
+        ";     could draw a mirror over the smoke in front of it, depending on the angle), and smoke dims\n"
+        ";     the glow of lights behind it\n"
+        "; 0 = original\n"
+        "FixParticleSorting=1\n"
+    ),
+    "FixMoonInNightVision": (
+        "; 1 = Seoul 2's moon also shows in night vision (it was drawn into the glow only, and night\n"
+        ";     vision has no glow)\n"
+        "; 0 = original\n"
+        "FixMoonInNightVision=1\n"
     ),
 }
 

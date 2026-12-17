@@ -73,6 +73,8 @@ struct Config {
     int   opsatStatistics;           // 1 = MISSION STATISTICS in the OPSAT (live mission statistics page)
     int   opsatCentering;            // 1 = OPSAT main menu centered in its panel
     int   fixBathhouseVent;          // 1 = Bathhouse vent room sightings not counted as identified
+    int   fixParticleSorting;        // 1 = particles drawn after the translucent meshes of their group
+    int   fixMoonNightVision;        // 1 = Seoul 2's moon drawn in night vision
     int   reactiveShoulderLight;     // 1 = shoulder light: default / yellow visible / red identified
     int   shoulderYellowHue;         // Unreal hue 0-255 for visible (orange)
     int   shoulderRedHue;            // Unreal hue 0-255 for identified
@@ -297,6 +299,8 @@ static void LoadConfig(const char* dir) {
     g_cfg.opsatCentering  = IniI("Gameplay", "EnableOpsatCentering", 1, ini);
     g_cfg.fixBathhouseVent = IniI("Fixes", "FixBathhouseVentEnemySpotted",
                                   IniI("Gameplay", "FixBathhouseVentEnemySpotted", 1, ini), ini);
+    g_cfg.fixParticleSorting = IniI("Fixes", "FixParticleSorting", 1, ini);
+    g_cfg.fixMoonNightVision = IniI("Fixes", "FixMoonInNightVision", 1, ini);
     g_cfg.reactiveShoulderLight = IniI("Gameplay", "EnableReactiveShoulderLight", 1, ini);
     g_cfg.shoulderYellowHue  = IniI("Gameplay", "ShoulderLightVisibleHue", 30, ini) & 0xFF;
     g_cfg.shoulderRedHue     = IniI("Gameplay", "ShoulderLightIdentifiedHue", 0, ini) & 0xFF;
@@ -410,6 +414,10 @@ static void FirstPerson_OnPresent();                          // first_person.in
 static void FirstPerson_InstallSaveHook();                    // first_person.inc
 static void FirstPerson_InstallCamHooks();                    // first_person.inc
 static void Shoulder_OnDraw(IDirect3DDevice9* d);   // shoulder_light.inc
+static int Moon_Drawing();                         // seoul_moon.inc
+static int g_psSmokeDraw;                          // particle_sort.inc: a smoke draw (glow_fix.inc's mask)
+static void Moon_BeginDraw(IDirect3DDevice9* d);
+static void Moon_EndDraw(IDirect3DDevice9* d);
 static IDirect3DSurface9* Dof_MapRT(IDirect3DDevice9* d, IDirect3DSurface9* s);   // dof.inc
 static IDirect3DSurface9* Dof_MapDS(IDirect3DDevice9* d, IDirect3DSurface9* s);
 static IDirect3DSurface9* Dof_MapCopy(IDirect3DSurface9* s);
@@ -678,9 +686,11 @@ static void PatchCall6(DWORD va, void* target);
 #include "loadout.inc"
 #include "stats.inc"
 #include "bathhouse.inc"
+#include "particle_sort.inc"
 #include "shoulder_light.inc"
 #include "hardcore.inc"
 #include "seoul_two.inc"
+#include "seoul_moon.inc"
 #include "first_person.inc"
 #include "minimal_hud.inc"
 #include "overlay_text.inc"
@@ -954,6 +964,8 @@ static bool InstallGameHooks() {
     ApplyLoadoutHooks();
     ApplyStatsHooks();
     ApplyBathhouseHooks();
+    ApplyParticleSortHooks();
+    ApplyMoonHooks();
     ApplyHardcoreHooks();
     ApplySeoulTwoHooks();
     FirstPerson_InstallCamHooks();

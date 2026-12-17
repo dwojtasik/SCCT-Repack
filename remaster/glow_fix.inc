@@ -110,6 +110,23 @@ static void*                  g_curPS;
 static bool                   g_upFp16Failed;
 static std::map<void*, DWORD> g_psSamplers;   // pixel shader -> mask of sampler stages it reads
 
+// Smoke over lights ([Fixes] FixParticleSorting): the glow is built from the lights alone, before
+// the level's translucent things are drawn, and added over the whole frame at the end, so smoke
+// did not hide a light's glow. Each smoke draw (particles, alpha blended, normal view: flagged by
+// particle_sort.inc) is drawn again into a mask of the frame's size, its alpha building up as
+// layers of smoke do (a + m - a m, depth tested as the smoke itself). The next glow reduction from
+// the scene copy (GetPrefiltered) takes the mask off its source: the glow of a light behind smoke
+// is dimmed as the light is (one frame late: the glow is built before the smoke is drawn). With
+// MSAA the mask is drawn multisampled, as the frame and its depth are, and resolved for the glow.
+static Level  g_smokeMask;
+static DWORD  g_smokeMaskFrame;            // frame the mask was drawn in (0: none)
+static IDirect3DSurface9* g_smokeMaskMS;   // a multisampled frame (MSAA): the mask drawn here (its depth-
+static D3DMULTISAMPLE_TYPE g_smokeMaskMST; //   stencil is multisampled too), resolved into g_smokeMask
+static DWORD  g_smokeMaskMSQ;
+static bool   g_smokeMaskResolve;          // drawn into since it was last resolved
+static IDirect3DPixelShader9* g_psDownSmoke;
+static bool   g_psDownSmokeFailed;
+
 static void FreeLevel(Level& L) { REL(L.surf); REL(L.tex); L.w = L.h = 0; }
 
 static void GlowFix_Release() {
@@ -119,6 +136,8 @@ static void GlowFix_Release() {
     for (ThermalLevel& t : g_thLv) { FreeLevel(t.D); FreeLevel(t.U); t.src = 0; }
     FreeLevel(g_ssH); FreeLevel(g_ssV);
     REL(g_psSoftH); REL(g_psSoftV); REL(g_psSoftComp);
+    FreeLevel(g_smokeMask); REL(g_smokeMaskMS); REL(g_psDownSmoke); g_smokeMaskFrame = 0;
+    g_smokeMaskResolve = false;
 }
 
 static bool EnsureLevel(Level& L, UINT w, UINT h, D3DFORMAT fmt) {
@@ -155,12 +174,103 @@ static void EndOwnPasses(IDirect3DDevice9* d) {
     g_internal = false;
 }
 
+// The smoke mask to take off a reduction of 'src' (a scene copy of its size, drawn in this frame or
+// the last one), with its shader made.
+static IDirect3DTexture9* SmokeMaskFor(IDirect3DDevice9* d, RTInfo* src) {
+    if (!g_smokeMaskFrame || g_frameNo - g_smokeMaskFrame > 1 || !g_smokeMask.tex || !(src->role & R_SOURCE) ||
+        g_smokeMask.w != src->w || g_smokeMask.h != src->h)
+        return 0;
+    if (!g_psDownSmoke && !g_psDownSmokeFailed) {
+        g_psDownSmokeFailed = !MakePS(d, HLSL_DOWN_SMOKE, &g_psDownSmoke);
+        if (g_psDownSmokeFailed) { g_psDownSmoke = 0; RLog("smoke: mask shader not made (smoke leaves the glow)"); }
+    }
+    if (g_smokeMaskResolve && g_smokeMaskMS) {
+        const bool wasInternal = g_internal;
+        g_internal = true;
+        d->StretchRect(g_smokeMaskMS, 0, g_smokeMask.surf, 0, D3DTEXF_NONE);
+        g_internal = wasInternal;
+    }
+    g_smokeMaskResolve = false;
+    return g_psDownSmoke ? g_smokeMask.tex : 0;
+}
+
+// A smoke draw, drawn again into the mask (after the game's own draw, in its own states but the
+// target, the colour writes and the blend).
+template <class F>
+static void SmokeMirror(IDirect3DDevice9* d, F draw) {
+    DWORD blend = 0, sb = 0, db = 0;
+    d->GetRenderState(D3DRS_ALPHABLENDENABLE, &blend);
+    d->GetRenderState(D3DRS_SRCBLEND, &sb);
+    d->GetRenderState(D3DRS_DESTBLEND, &db);
+    if (!blend || sb != D3DBLEND_SRCALPHA || db != D3DBLEND_INVSRCALPHA) return;   // (only smoke-like blends)
+    IDirect3DSurface9* rt = 0;
+    if (FAILED(d->GetRenderTarget(0, &rt)) || !rt) return;
+    D3DSURFACE_DESC rd;
+    rt->GetDesc(&rd);
+    if (rd.Width <= 512 || !EnsureLevel(g_smokeMask, rd.Width, rd.Height, D3DFMT_A8R8G8B8)) { rt->Release(); return; }
+    IDirect3DSurface9* target = g_smokeMask.surf;
+    if (rd.MultiSampleType != D3DMULTISAMPLE_NONE) {
+        if (g_smokeMaskMS) {                         // (made again for another size or MSAA level)
+            D3DSURFACE_DESC md;
+            g_smokeMaskMS->GetDesc(&md);
+            if (md.Width != rd.Width || md.Height != rd.Height || g_smokeMaskMST != rd.MultiSampleType ||
+                g_smokeMaskMSQ != rd.MultiSampleQuality)
+                REL(g_smokeMaskMS);
+        }
+        if (!g_smokeMaskMS &&
+            FAILED(d->CreateRenderTarget(rd.Width, rd.Height, D3DFMT_A8R8G8B8, rd.MultiSampleType, rd.MultiSampleQuality,
+                                         FALSE, &g_smokeMaskMS, 0))) {
+            g_smokeMaskMS = 0;
+            rt->Release();
+            return;
+        }
+        g_smokeMaskMST = rd.MultiSampleType;
+        g_smokeMaskMSQ = rd.MultiSampleQuality;
+        target = g_smokeMaskMS;
+        g_smokeMaskResolve = true;
+    }
+    D3DVIEWPORT9 vp;
+    d->GetViewport(&vp);
+    DWORD cw = 0, sep = 0, op = 0;
+    d->GetRenderState(D3DRS_COLORWRITEENABLE, &cw);
+    d->GetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, &sep);
+    d->GetRenderState(D3DRS_BLENDOP, &op);
+    g_internal = true;
+    o_SetRenderTarget(d, 0, target);
+    d->SetViewport(&vp);
+    if (g_smokeMaskFrame != g_frameNo) {             // the first smoke of the frame: an empty mask
+        d->SetRenderState(D3DRS_COLORWRITEENABLE, 0xF);
+        D3DRECT all = {0, 0, (LONG)rd.Width, (LONG)rd.Height};
+        D3DVIEWPORT9 full = {0, 0, rd.Width, rd.Height, 0.0f, 1.0f};
+        d->SetViewport(&full);
+        d->Clear(1, &all, D3DCLEAR_TARGET, 0, 1.0f, 0);
+        d->SetViewport(&vp);
+        g_smokeMaskFrame = g_frameNo;
+    }
+    d->SetRenderState(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_ALPHA);
+    d->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, FALSE);
+    d->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_INVDESTALPHA);  // m' = a (1 - m) + m
+    d->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ONE);
+    d->SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
+    draw();
+    d->SetRenderState(D3DRS_SRCBLEND, sb);
+    d->SetRenderState(D3DRS_DESTBLEND, db);
+    d->SetRenderState(D3DRS_BLENDOP, op);
+    d->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, sep);
+    d->SetRenderState(D3DRS_COLORWRITEENABLE, cw);
+    o_SetRenderTarget(d, 0, rt);
+    d->SetViewport(&vp);
+    g_internal = false;
+    rt->Release();
+}
+
 // Anti-aliased reduction of 'src' to exactly tw x th (progressive 13-tap).
 static IDirect3DTexture9* GetPrefiltered(IDirect3DDevice9* d, RTInfo* src, UINT tw, UINT th, bool& begun) {
     for (PrefOut& p : g_pref)
         if (p.src == src && p.tw == tw && p.th == th && p.frame == g_frameNo && p.ver == src->version && p.L.tex) return p.L.tex;
     if (!begun) { if (!BeginOwnPasses(d)) return 0; begun = true; }
 
+    IDirect3DTexture9* smoke = SmokeMaskFor(d, src);   // (0: no smoke in the last frames)
     Pyramid* py = 0;
     for (Pyramid& p : g_pyr) if (p.src == src) { py = &p; break; }
     if (!py) for (Pyramid& p : g_pyr) if (!p.src) { py = &p; break; }
@@ -175,7 +285,8 @@ static IDirect3DTexture9* GetPrefiltered(IDirect3DDevice9* d, RTInfo* src, UINT 
             Level& L = py->P[py->n];
             if (!EnsureLevel(L, w, h, src->fmt)) { py->src = 0; return 0; }
             float c[4] = {1.0f / iw, 1.0f / ih, 1.0f / iw, 1.0f / ih};
-            Pass(L.surf, w, h, g_b.psDown, in, 0, c, 1);
+            if (py->n == 0 && smoke) Pass(L.surf, w, h, g_psDownSmoke, in, smoke, c, 1);
+            else Pass(L.surf, w, h, g_b.psDown, in, 0, c, 1);
             in = L.tex; iw = w; ih = h; py->n++;
         }
         py->frame = g_frameNo; py->ver = src->version;
@@ -189,7 +300,8 @@ static IDirect3DTexture9* GetPrefiltered(IDirect3DDevice9* d, RTInfo* src, UINT 
     IDirect3DTexture9* in = py->n ? py->P[py->n - 1].tex : src->tex;
     UINT iw = py->n ? py->P[py->n - 1].w : src->w, ih = py->n ? py->P[py->n - 1].h : src->h;
     float c[4] = {1.0f / iw, 1.0f / ih, 1.0f / iw, 1.0f / ih};
-    Pass(po->L.surf, tw, th, g_b.psDown, in, 0, c, 1);
+    if (!py->n && smoke) Pass(po->L.surf, tw, th, g_psDownSmoke, in, smoke, c, 1);
+    else Pass(po->L.surf, tw, th, g_b.psDown, in, 0, c, 1);
     po->src = src; po->tw = tw; po->th = th; po->frame = g_frameNo; po->ver = src->version;
     return po->L.tex;
 }
@@ -531,17 +643,34 @@ static HRESULT GlowDraw(IDirect3DDevice9* d, UINT prims, F draw) {
     return hr;
 }
 
+// Seoul 2's moon in night vision (seoul_moon.inc): its draw added onto the sky.
+template <class F>
+static HRESULT MoonDraw(IDirect3DDevice9* d, F draw) {
+    if (!Moon_Drawing()) return draw();
+    Moon_BeginDraw(d);
+    const HRESULT hr = draw();
+    Moon_EndDraw(d);
+    return hr;
+}
+
 static HRESULT __stdcall H_DrawPrimitive(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT s, UINT c) {
-    return GlowDraw(d, c, [&] { return o_DrawPrimitive(d, t, s, c); });
+    const HRESULT hr = MoonDraw(d, [&] { return GlowDraw(d, c, [&] { return o_DrawPrimitive(d, t, s, c); }); });
+    if (g_psSmokeDraw && !g_internal) SmokeMirror(d, [&] { o_DrawPrimitive(d, t, s, c); });
+    return hr;
 }
 
 static HRESULT __stdcall H_DrawIndexedPrimitive(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT b, UINT mi, UINT nv, UINT si, UINT pc) {
     Shoulder_OnDraw(d);
-    return GlowDraw(d, pc, [&] { return o_DrawIndexedPrimitive(d, t, b, mi, nv, si, pc); });
+    const HRESULT hr =
+        MoonDraw(d, [&] { return GlowDraw(d, pc, [&] { return o_DrawIndexedPrimitive(d, t, b, mi, nv, si, pc); }); });
+    if (g_psSmokeDraw && !g_internal) SmokeMirror(d, [&] { o_DrawIndexedPrimitive(d, t, b, mi, nv, si, pc); });
+    return hr;
 }
 
 static HRESULT __stdcall H_DrawPrimitiveUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT c, const void* v, UINT st) {
-    return GlowDraw(d, c, [&] { return o_DrawPrimitiveUP(d, t, c, v, st); });
+    const HRESULT hr = MoonDraw(d, [&] { return GlowDraw(d, c, [&] { return o_DrawPrimitiveUP(d, t, c, v, st); }); });
+    if (g_psSmokeDraw && !g_internal) SmokeMirror(d, [&] { o_DrawPrimitiveUP(d, t, c, v, st); });
+    return hr;
 }
 
 // ---------------------------------------------------------------------------- state tracking

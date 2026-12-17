@@ -29,6 +29,21 @@ static const char* HLSL_DOWN =
     "  return e * 0.125 + (a + c + g + i) * 0.03125 + (b + d + f + h) * 0.0625 + (j + k + l + m) * 0.125;\n"
     "}\n";
 
+// HLSL_DOWN with the smoke mask (s1 alpha: how much smoke covers each pixel) taken off: the glow
+// of a light behind smoke is dimmed as the light itself is (glow_fix.inc).
+static const char* HLSL_DOWN_SMOKE =
+    "float4 main(float2 uv : TEXCOORD0) : COLOR0 {\n"
+    "  float2 t = c0.xy;\n"
+    "  float4 e = tex2D(s0, uv);\n"
+    "  float4 a = tex2D(s0, uv + t * float2(-2,-2)), b = tex2D(s0, uv + t * float2(0,-2)), c = tex2D(s0, uv + t * float2(2,-2));\n"
+    "  float4 d = tex2D(s0, uv + t * float2(-2, 0)), f = tex2D(s0, uv + t * float2(2, 0));\n"
+    "  float4 g = tex2D(s0, uv + t * float2(-2, 2)), h = tex2D(s0, uv + t * float2(0, 2)), i = tex2D(s0, uv + t * float2(2, 2));\n"
+    "  float4 j = tex2D(s0, uv + t * float2(-1,-1)), k = tex2D(s0, uv + t * float2(1,-1));\n"
+    "  float4 l = tex2D(s0, uv + t * float2(-1, 1)), m = tex2D(s0, uv + t * float2(1, 1));\n"
+    "  float4 s = e * 0.125 + (a + c + g + i) * 0.03125 + (b + d + f + h) * 0.0625 + (j + k + l + m) * 0.125;\n"
+    "  return s * (1.0 - tex2D(s1, uv).a);\n"
+    "}\n";
+
 // 13-tap downsample with Karis average on rgb (anti-firefly); alpha uses the plain weights.
 static const char* HLSL_DOWN_KARIS =
     "float W(float4 x) { return 1.0 / (1.0 + dot(x.rgb, float3(0.2126, 0.7152, 0.0722))); }\n"
