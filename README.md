@@ -114,7 +114,7 @@ https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
 - Smoke is now visible in front of mirrors, glass and lights (`FixParticleSorting` in `Remaster.ini`).
 - Seoul 2's moon in night vision (`FixMoonInNightVision` in `Remaster.ini`): the moon in Seoul 2's night sky also shows in night vision, with a soft glow around it.
 - Seoul 2 as its own mission: once Bathhouse is unlocked, the mission list shows SEOUL 2 after SEOUL. It will start with all objectives from Seoul 1 filled and ghost statistics.
-- Reactive shoulder light (`EnableReactiveShoulderLight` in `Remaster.ini`), as in Double Agent v1: the radio light on Sam's shoulder keeps its colour while he is hidden, turns yellow while he is lit enough for the guards to see him and red once he has been identified as an intruder, an alarm has been raised or a body has been found (the statistics that lower the mission rating). Red stays until the end of the level.
+- Reactive shoulder light (`EnableReactiveShoulderLight` in `Remaster.ini`), as in Double Agent v1: the radio light on Sam's shoulder keeps its colour while he is hidden, turns yellow while he is lit enough for the guards to see him and red once he has been identified as an intruder, an alarm has been raised or a body has been found (the statistics that lower the mission rating). Red stays until the end of the level. Not used on I AM A SPLINTER CELL.
 - Minimal HUD (`MinimalHUD` in `Remaster.ini`): only the reticle, the interaction box (top right), mission countdowns and the gadget selection while Ctrl is held stay on screen.
 - Added proper first person camera mode for whole game.
   - All Sam's actions were verified in FPP view and updated for immersive feel.
@@ -151,6 +151,7 @@ https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
     - limited hack time to 25% of expert
     - limited OCP charges to 5
     - mission statistics in OPSAT are disabled
+    - reactive shoulder light is disabled (the light keeps its own colour)
 
 Modification was tested on Steam and Ubisoft Connect version but should work with any DRM version.
 
