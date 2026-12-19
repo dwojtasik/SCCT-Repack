@@ -54,6 +54,7 @@ Dialogs=СУБТИТРЫ
 VideoDialogs=СУБТИТРЫ В ВИДЕО
 HideSpeaker=СКРЫТЬ ИМЯ
 PyramidSize=РАЗМЕР ПИРАМИДЫ
+ReflectionQuality=КАЧЕСТВО ОТРАЖЕНИЙ
 FieldOfView=ПОЛЕ ЗРЕНИЯ
 DofStrength=СИЛА ГЛУБИНЫ РЕЗКОСТИ
 DofFocusTime=ВРЕМЯ ФОКУСИРОВКИ (МС)

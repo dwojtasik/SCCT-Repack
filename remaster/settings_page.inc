@@ -157,7 +157,7 @@ static const wchar_t* RsMenuRedirectW(const wchar_t* name) {
 
 // ---------------------------------------------------------------------------- settings
 enum {   // RS_ROWS' order (settings_menu.h)
-    RS_TEXT_LANG, RS_AUDIO_LANG, RS_PYRAMID, RS_SHOULDER,
+    RS_TEXT_LANG, RS_AUDIO_LANG, RS_PYRAMID, RS_REFLECTIONS, RS_SHOULDER,
     RS_DIALOGS, RS_VIDEO_DIALOGS, RS_COMMS, RS_INTERROGATIONS, RS_BARKS, RS_ONLY_NATIVE, RS_MINIMAL_HUD,
     RS_DIALOG_FONT, RS_DIALOG_OUTLINE, RS_DIALOG_BOLD, RS_HIDE_SPEAKER,
     RS_DIALOG_COLOR_HEAD, RS_DIALOG_OL_HEAD, RS_DIALOG_BACK_HEAD,
@@ -177,6 +177,7 @@ static const char* const RS_LANG_CODES[12] = {"", "int", "fra", "deu", "esp", "i
 static const wchar_t* const RS_LANG_PLAIN[12] = {L"", L"ENGLISH", L"FRANCAIS", L"DEUTSCH", L"ESPANOL", L"ITALIANO",
     L"POLSKI", L"RUSSKIJ", L"CESTINA", L"MAGYAR", L"PORTUGUES", L"SLOVENCINA"};
 static const int RS_PYRAMID_SIZES[5] = {256, 512, 1024, 2048, 4096};
+static const int RS_REFL_QUALITIES[5] = {100, 75, 50, 25, 0};   // (ReflectionQuality; 0: off)
 static const int RS_FONT_MIN = 16;   // font size sliders: RS_FONT_MIN + 0..80
 
 static int RsLangIndex(const char* code) {
@@ -186,7 +187,7 @@ static int RsLangIndex(const char* code) {
 }
 
 static int RsItemCount(int row) {
-    return row == RS_PYRAMID ? 5 : (row == RS_TEXT_LANG || row == RS_AUDIO_LANG) ? 12 : 0;
+    return row == RS_PYRAMID || row == RS_REFLECTIONS ? 5 : (row == RS_TEXT_LANG || row == RS_AUDIO_LANG) ? 12 : 0;
 }
 
 // The subtitle colours' R, G, B, A rows: 6 groups (in-game text, its backdrop, video text, its
@@ -260,6 +261,10 @@ static int RsCurrent(int row) {
                 if (size == RS_PYRAMID_SIZES[i]) return i;
             return 1;
         }
+        case RS_REFLECTIONS:
+            for (int i = 0; i < 5; i++)
+                if (g_cfg.reflQuality == RS_REFL_QUALITIES[i]) return i;
+            return 2;
         case RS_DIALOGS:       return g_cfg.displayDialogs ? 1 : 0;
         case RS_VIDEO_DIALOGS: return g_cfg.dialogShowVideos ? 1 : 0;
         case RS_COMMS:         return IniILoc("DialogShowEchelonComms", 0, g_iniPath) ? 1 : 0;   // (as set, also
@@ -305,6 +310,7 @@ static int RsDefault(int row) {
     switch (row) {
         case RS_TEXT_LANG: case RS_AUDIO_LANG: return 0;
         case RS_PYRAMID:      return 1;
+        case RS_REFLECTIONS:  return 2;   // (50 %)
         case RS_DIALOGS: case RS_VIDEO_DIALOGS: case RS_SHOULDER: return 1;
         case RS_HIDE_SPEAKER: case RS_COMMS: case RS_ONLY_NATIVE: case RS_MINIMAL_HUD: return 0;
         case RS_INTERROGATIONS: case RS_BARKS: return 1;
@@ -422,6 +428,10 @@ static void RsApplyRow(int row, int v) {
         case RS_PYRAMID:
             RsWriteInt("Pyramid", "Size", RS_PYRAMID_SIZES[v]);
             RsPyramidLive(RS_PYRAMID_SIZES[v]);
+            break;
+        case RS_REFLECTIONS:                         // (reflections.inc: from the next drawn frame)
+            RsWriteInt("Effects", "ReflectionQuality", RS_REFL_QUALITIES[v]);
+            Refl_SetQuality(RS_REFL_QUALITIES[v]);
             break;
         case RS_DIALOGS:
             g_cfg.displayDialogs = v;
@@ -677,6 +687,12 @@ static const wchar_t* RsOnOff(bool on) {
 
 static void RsItemText(int row, int i, wchar_t* out, int n) {
     if (row == RS_PYRAMID) { _snwprintf(out, n, L"%d", RS_PYRAMID_SIZES[i]); out[n - 1] = 0; return; }
+    if (row == RS_REFLECTIONS) {
+        if (RS_REFL_QUALITIES[i]) _snwprintf(out, n, L"%d%%", RS_REFL_QUALITIES[i]);
+        else _snwprintf(out, n, L"%ls", RsOnOff(false));
+        out[n - 1] = 0;
+        return;
+    }
     RsLangName(i, out, n);
 }
 

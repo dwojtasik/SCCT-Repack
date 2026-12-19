@@ -54,6 +54,7 @@ Dialogs=TITULKY
 VideoDialogs=TITULKY VO VIDEÁCH
 HideSpeaker=SKRYŤ HOVORCU
 PyramidSize=VEĽKOSŤ PYRAMÍDY
+ReflectionQuality=KVALITA ODRAZOV
 FieldOfView=ZORNÉ POLE
 DofStrength=SILA HĹBKY OSTROSTI
 DofFocusTime=ČAS ZAOSTRENIA (MS)

@@ -20,7 +20,9 @@ read from ``Remaster.ini``:
     [Bloom]     glow fixes for every post-process path, modern HDR bloom
     [Effects]   DepthOfFieldStrength, DepthOfFieldFocusTime / FocusStartDepth / FocusEndDepth,
                 ApplyDoFToAiming / ApplyDoFToCameras / ApplyDoFToFirstPersonMode,
-                FPPDoFStrengthMultiplier (the always-on FPP blur's strength)
+                FPPDoFStrengthMultiplier (the always-on FPP blur's strength),
+                ReflectionQuality (flat reflections on wet ground, puddles, pools: 100 / 75 / 50 / 25 %
+                of the screen's resolution, 0 = the game's cubemaps)
                 (depth of field while aiming, in the camera views and in first person;
                 the game's MSAA kept where the driver can resolve its depth, else SMAA)
     [ColorCorrection] ApplyToVisionModes (the normal view only by default), Exposure, Gamma,
@@ -218,6 +220,14 @@ ApplyDoFToFirstPersonMode=1
 ; Strength of the always-on FPP depth of field: DepthOfFieldStrength x this
 ; (aiming in FPP keeps the full DepthOfFieldStrength)
 FPPDoFStrengthMultiplier=0.5
+; ----------------------------------------------------------------------------------------------------
+; Reflections
+; ----------------------------------------------------------------------------------------------------
+; Wet ground, puddles, pools and polished floors (the surfaces the game gives a cubemap reflection,
+; facing up) reflect the scene around them: the reflection's resolution in % of the screen's,
+; 100, 75, 50 or 25 (also on the REMASTERED settings tab)
+; 0 = off (the game's cubemaps)
+ReflectionQuality=50
 ; ----------------------------------------------------------------------------------------------------
 
 
@@ -441,6 +451,14 @@ ApplyDoFToFirstPersonMode=1
 ; Strength of the always-on FPP depth of field: DepthOfFieldStrength x this
 ; (aiming in FPP keeps the full DepthOfFieldStrength)
 FPPDoFStrengthMultiplier=0.5
+; ----------------------------------------------------------------------------------------------------
+; Reflections
+; ----------------------------------------------------------------------------------------------------
+; Wet ground, puddles, pools and polished floors (the surfaces the game gives a cubemap reflection,
+; facing up) reflect the scene around them: the reflection's resolution in % of the screen's,
+; 100, 75, 50 or 25 (also on the REMASTERED settings tab)
+; 0 = off (the game's cubemaps)
+ReflectionQuality=50
 ; ----------------------------------------------------------------------------------------------------
 """
 
@@ -944,6 +962,18 @@ def _migrate_ini_keys(text: str) -> str:
             text = text[: m.end()] + """; Strength of the always-on FPP depth of field: DepthOfFieldStrength x this
 ; (aiming in FPP keeps the full DepthOfFieldStrength)
 FPPDoFStrengthMultiplier=0.5
+""" + text[m.end():]
+    if "ReflectionQuality=" not in text:
+        m = re.search(r"(?m)^FPPDoFStrengthMultiplier=.*\n", text) or re.search(r"(?im)^\[Effects\][ \t]*\n", text)
+        if m is not None:
+            text = text[: m.end()] + """; ----------------------------------------------------------------------------------------------------
+; Reflections
+; ----------------------------------------------------------------------------------------------------
+; Wet ground, puddles, pools and polished floors (the surfaces the game gives a cubemap reflection,
+; facing up) reflect the scene around them: the reflection's resolution in % of the screen's,
+; 100, 75, 50 or 25 (also on the REMASTERED settings tab)
+; 0 = off (the game's cubemaps)
+ReflectionQuality=50
 """ + text[m.end():]
     if "FieldOfView=" not in text:
         m = re.search(r"(?im)^\[Camera\][ \t]*\n", text)

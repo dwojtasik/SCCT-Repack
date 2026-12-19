@@ -54,6 +54,7 @@ Dialogs=FELIRATOK
 VideoDialogs=VIDEÓK FELIRATAI
 HideSpeaker=NÉV ELREJTÉSE
 PyramidSize=PIRAMIS MÉRETE
+ReflectionQuality=TÜKRÖZŐDÉS MINŐSÉGE
 FieldOfView=LÁTÓMEZŐ
 DofStrength=MÉLYSÉGÉLESSÉG ERŐSSÉGE
 DofFocusTime=FÓKUSZÁLÁSI IDŐ (MS)

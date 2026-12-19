@@ -16,6 +16,8 @@
 // The game's own glow shaders keep running on the replaced textures.
 // ------------------------------------------------------------------------------------------------
 #include <map>
+#include <set>
+#include <algorithm>
 
 typedef IDirect3D9* (WINAPI* Direct3DCreate9_t)(UINT);
 typedef HRESULT (__stdcall* CreateDevice_t)(IDirect3D9*, UINT, D3DDEVTYPE, HWND, DWORD, D3DPRESENT_PARAMETERS*, IDirect3DDevice9**);
@@ -44,6 +46,24 @@ static DrawIndexedPrimitive_t o_DrawIndexedPrimitive;
 static DrawPrimitiveUP_t      o_DrawPrimitiveUP;
 static CreatePS_t             o_CreatePS;
 static SetPS_t                o_SetPS;
+typedef HRESULT (__stdcall* SetViewport_t)(IDirect3DDevice9*, const D3DVIEWPORT9*);
+typedef HRESULT (__stdcall* SetScissorRect_t)(IDirect3DDevice9*, const RECT*);
+static SetViewport_t          o_SetViewport;
+static SetScissorRect_t       o_SetScissorRect;
+// reflections.inc: the floor reflection drawn into its own target
+static HRESULT __stdcall H_SetViewport(IDirect3DDevice9* d, const D3DVIEWPORT9* vp);
+static HRESULT __stdcall H_SetScissorRect(IDirect3DDevice9* d, const RECT* r);
+static IDirect3DSurface9* Refl_MapRT(IDirect3DSurface9* s);
+static IDirect3DSurface9* Refl_MapDS(IDirect3DSurface9* s);
+static void Refl_OnPresent(IDirect3DDevice9* d);
+static HRESULT Refl_CreatePS(IDirect3DDevice9* d, const DWORD* f, IDirect3DPixelShader9** p,
+                             HRESULT (__stdcall* create)(IDirect3DDevice9*, const DWORD*, IDirect3DPixelShader9**));
+static void Refl_OnSetPS(IDirect3DDevice9* d, void* p);
+static int  Refl_Drawing();
+static bool Refl_MapCopy(IDirect3DDevice9* d, IDirect3DSurface9** s, IDirect3DSurface9** ds);
+static IDirect3DBaseTexture9* Refl_MapTex(DWORD st, IDirect3DBaseTexture9* t);
+static bool Refl_ProbeBegin(IDirect3DDevice9* d);
+static void Refl_ProbeEnd(IDirect3DDevice9* d);
 
 // ---------------------------------------------------------------------------- render target roles
 enum Role { R_SOURCE = 1, R_TOP = 2, R_CHAIN = 4 };
@@ -417,11 +437,17 @@ static SoftLight_t o_SoftLight88, o_SoftLight89;
 enum { SOFT_NONE, SOFT_GAME, SOFT_OURS };
 static int g_softSlot;   // while the game draws its soft shadows: SOFT_OURS on the path we blur, else SOFT_GAME
 
-static void __fastcall H_SoftLight88(void* ri, void*) { g_softSlot = SOFT_GAME; o_SoftLight88(ri); g_softSlot = SOFT_NONE; }
+// reflections.inc's views draw no soft shadows: their passes would write the 256x256 target the
+// glow shares (+4C04) with the view's depth (red) mid-frame.
+static void __fastcall H_SoftLight88(void* ri, void*) {
+    if (Refl_Drawing()) return;
+    g_softSlot = SOFT_GAME; o_SoftLight88(ri); g_softSlot = SOFT_NONE;
+}
 // Slot 89 dispatches by the render device (+0x1A4): below Shader Model 3 (+0x4D48 < 4) 0x10C974B0;
 // Shader Model 3 by a flag (+0x4D4E, set at device init, flipped only by a console toggle): set,
 // 0x10C98E50 (its step 2 mask: the 128x128 edge map), the path blurred here; clear, 0x10C98460
 static void __fastcall H_SoftLight89(void* ri, void*) {
+    if (Refl_Drawing()) return;
     const BYTE* rd = *(BYTE**)((BYTE*)ri + 0x1A4);
     g_softSlot = rd && *(const int*)(rd + 0x4D48) >= 4 && rd[0x4D4E] ? SOFT_OURS : SOFT_GAME;
     static int logged;
@@ -584,6 +610,7 @@ static HRESULT GlowDraw(IDirect3DDevice9* d, UINT prims, F draw) {
     if (g_internal) return draw();
     RTInfo* rt = RTBySurf(g_curRT);
     if (rt) rt->version++;   // contents of a tracked target change -> cached copies are stale
+    if (Refl_Drawing()) return draw();   // (reflections.inc: the game's own passes in its views)
     // post-process passes are single quads; mesh / scene draws are never touched
     if (!g_cfg.enabled || prims > 4 || !(g_cfg.fixDownsample || g_cfg.smoothUpsample)) return draw();
     if (g_softSlot) return SoftShadowDraw(d, draw);
@@ -656,6 +683,7 @@ static HRESULT MoonDraw(IDirect3DDevice9* d, F draw) {
 static HRESULT __stdcall H_DrawPrimitive(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT s, UINT c) {
     const HRESULT hr = MoonDraw(d, [&] { return GlowDraw(d, c, [&] { return o_DrawPrimitive(d, t, s, c); }); });
     if (g_psSmokeDraw && !g_internal) SmokeMirror(d, [&] { o_DrawPrimitive(d, t, s, c); });
+    if (Refl_ProbeBegin(d)) { o_DrawPrimitive(d, t, s, c); Refl_ProbeEnd(d); }   // (reflections.inc: the planes)
     return hr;
 }
 
@@ -664,6 +692,7 @@ static HRESULT __stdcall H_DrawIndexedPrimitive(IDirect3DDevice9* d, D3DPRIMITIV
     const HRESULT hr =
         MoonDraw(d, [&] { return GlowDraw(d, pc, [&] { return o_DrawIndexedPrimitive(d, t, b, mi, nv, si, pc); }); });
     if (g_psSmokeDraw && !g_internal) SmokeMirror(d, [&] { o_DrawIndexedPrimitive(d, t, b, mi, nv, si, pc); });
+    if (Refl_ProbeBegin(d)) { o_DrawIndexedPrimitive(d, t, b, mi, nv, si, pc); Refl_ProbeEnd(d); }   // (reflections.inc: the planes)
     return hr;
 }
 
@@ -690,6 +719,7 @@ static HRESULT __stdcall H_Present(IDirect3DDevice9* d, const RECT* a, const REC
     MinimalHud_Apply();
     FirstPerson_OnPresent();
     Shot_OnPresent(d);
+    Refl_OnPresent(d);        // reflections.inc: the planes found
     const HRESULT hr = o_Present(d, a, b, w, r);
     Dof_AfterPresent(d);
     return hr;
@@ -719,6 +749,7 @@ static HRESULT __stdcall H_CreateTexture(IDirect3DDevice9* d, UINT w, UINT h, UI
 
 static HRESULT __stdcall H_StretchRect(IDirect3DDevice9* d, IDirect3DSurface9* s, const RECT* sr, IDirect3DSurface9* ds, const RECT* dr, D3DTEXTUREFILTERTYPE f) {
     if (!g_internal) {
+        if (Refl_MapCopy(d, &s, &ds)) return o_StretchRect(d, s, sr, ds, dr, f);   // (reflections.inc: in its views)
         RTInfo* r = RTBySurf(ds); if (r) r->version++;
         s = Dof_MapCopy(s);
         ds = Dof_MapCopy(ds);
@@ -731,6 +762,7 @@ static HRESULT __stdcall H_SetRenderTarget(IDirect3DDevice9* d, DWORD i, IDirect
         g_curRT = s; g_curRTw = g_curRTh = 0;
         if (s) { D3DSURFACE_DESC dd; s->GetDesc(&dd); g_curRTw = dd.Width; g_curRTh = dd.Height; }
         if (s) FirstPerson_OnRenderTarget(d, g_curRTw, g_curRTh);
+        if (IDirect3DSurface9* r = Refl_MapRT(s)) return o_SetRenderTarget(d, i, r);
         s = Dof_MapRT(d, s);
     }
     return o_SetRenderTarget(d, i, s);
@@ -739,6 +771,7 @@ static HRESULT __stdcall H_SetRenderTarget(IDirect3DDevice9* d, DWORD i, IDirect
 static HRESULT __stdcall H_SetDepthStencilSurface(IDirect3DDevice9* d, IDirect3DSurface9* s) {
     if (!g_internal) {
         g_curDS = s;
+        if (IDirect3DSurface9* r = Refl_MapDS(s)) return o_SetDepthStencilSurface(d, r);
         s = Dof_MapDS(d, s);
     }
     return o_SetDepthStencilSurface(d, s);
@@ -746,18 +779,21 @@ static HRESULT __stdcall H_SetDepthStencilSurface(IDirect3DDevice9* d, IDirect3D
 
 static HRESULT __stdcall H_SetTexture(IDirect3DDevice9* d, DWORD st, IDirect3DBaseTexture9* t) {
     if (!g_internal && st < 8) g_curTex[st] = t;
+    if (!g_internal) t = Refl_MapTex(st, t);   // (reflections.inc: its views' own scene copies)
     return o_SetTexture(d, st, t);
 }
 
 static HRESULT __stdcall H_CreatePS(IDirect3DDevice9* d, const DWORD* f, IDirect3DPixelShader9** p) {
-    HRESULT hr = o_CreatePS(d, f, p);
+    HRESULT hr = Refl_CreatePS(d, f, p, o_CreatePS);
     if (SUCCEEDED(hr)) g_psSamplers[*p] = SamplerMask(f);
     return hr;
 }
 
 static HRESULT __stdcall H_SetPS(IDirect3DDevice9* d, IDirect3DPixelShader9* p) {
     if (!g_internal) g_curPS = p;
-    return o_SetPS(d, p);
+    const HRESULT hr = o_SetPS(d, p);
+    Refl_OnSetPS(d, p);       // reflections.inc: the floor reflection for the environment map pass
+    return hr;
 }
 
 // ---------------------------------------------------------------------------- installation
@@ -794,6 +830,8 @@ static const DevHook kDevHooks[] = {
     {106, (void*)H_CreatePS, (void**)&o_CreatePS},
     {107, (void*)H_SetPS, (void**)&o_SetPS},
     {61, (void*)H_EndStateBlock, (void**)&o_EndStateBlock},
+    {47, (void*)H_SetViewport, (void**)&o_SetViewport},
+    {75, (void*)H_SetScissorRect, (void**)&o_SetScissorRect},
 };
 
 // Without ReShade the hooks sit on Direct3D's own device vtable, and SetTexture and SetPixelShader

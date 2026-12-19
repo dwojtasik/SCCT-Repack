@@ -128,6 +128,7 @@ struct Config {
     int   dialogSpeakerColors;        // 1 = per-speaker colours, 0 = first colour only
     int   dialogMatchLineColor;       // 1 = body uses the speaker colour too
     int   dialogSpeakerColorN;
+    int   reflQuality;                // [Effects] ReflectionQuality: flat reflections' size, % of the scene's (0: off, the game's cubemaps)
 };
 static void LoadDialogConfig(const char* ini);
 static void LoLoadLocKeys();   // loadout.inc: Localization\Remastered.<lang>
@@ -141,6 +142,9 @@ static float IniF(const char* sec, const char* key, float def, const char* ini) 
     GetPrivateProfileStringA(sec, key, d, buf, sizeof buf, ini);
     return (float)atof(buf);
 }
+
+// [Effects] ReflectionQuality: one of 100, 75, 50, 25, 0 (the nearest; below 13: off).
+static int ReflQualityStep(int q) { return q >= 88 ? 100 : q >= 63 ? 75 : q >= 38 ? 50 : q >= 13 ? 25 : 0; }
 
 static int IniI(const char* sec, const char* key, int def, const char* ini) {
     return GetPrivateProfileIntA(sec, key, def, ini);
@@ -269,6 +273,7 @@ static void LoadConfig(const char* dir) {
     if (g_cfg.dofFocusStart > 1.0f) g_cfg.dofFocusStart = 1.0f;
     if (g_cfg.dofFocusEnd > 1.0f) g_cfg.dofFocusEnd = 1.0f;
     g_cfg.dofCameras        = IniI("Effects", "ApplyDoFToCameras", 1, ini) ? 1 : 0;
+    g_cfg.reflQuality       = ReflQualityStep(IniI("Effects", "ReflectionQuality", 50, ini));
     g_cfg.dofFirstPerson    = IniI("Effects", "ApplyDoFToFirstPersonMode", 1, ini) ? 1 : 0;
     g_cfg.dofOn = (g_cfg.aimingDof || g_cfg.dofCameras || g_cfg.dofFirstPerson) && g_cfg.aimingDofStrength > 0.0f;
     g_cfg.ccVision = IniI("ColorCorrection", "ApplyToVisionModes", 0, ini) ? 1 : 0;
@@ -443,6 +448,7 @@ static IDirect3DSurface9* Dof_MapCopy(IDirect3DSurface9* s);
 static void Dof_OnPresent(IDirect3DDevice9* d);
 static void Dof_OnCreateDevice(IDirect3DDevice9* d);
 static void Dof_OnView(void* ctrl);
+static void Refl_Release();            // reflections.inc
 static void Dof_AfterPresent(IDirect3DDevice9* d);
 static void Dof_Release(bool keepShaders);
 static int  g_hcActive;   // hardcore.inc: the game in progress was started on HARDCORE (or REALISTIC)
@@ -717,6 +723,7 @@ static void PatchCall6(DWORD va, void* target);
 #include "seoul_two.inc"
 #include "seoul_moon.inc"
 #include "first_person.inc"
+#include "reflections.inc"
 #include "minimal_hud.inc"
 #include "overlay_text.inc"
 #include "dialog.inc"
@@ -801,6 +808,7 @@ extern "C" void __stdcall OnRelease_C(BYTE*) {
     Shot_OnRelease(g_srInReset != 0);
     Cc_OnRelease(g_srInReset != 0);
     Shoulder_OnDeviceRelease();
+    Refl_Release();
     LoadingPump_Release();
     g_builtThisFrame = false;
 }
@@ -1007,6 +1015,7 @@ static bool InstallGameHooks() {
     ApplySettingsPage();
     ApplyUiReloadCodeHooks();   // (Enhanced SCCT has looked for its patterns)
     ApplyScreenshotHooks();
+    ApplyReflectionHooks();
     if (g_cfg.enhanced && !GetModuleHandleA("EnhancedSCCT.asi"))
         RLog("Enhanced SCCT: EnhancedSCCT.asi not loaded (its fixes are not in place)");
     if (g_cfg.overrideBloom)

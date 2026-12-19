@@ -329,6 +329,7 @@ static const RsRowDef RS_ROWS[] = {
     {"RsTextLanguage",     RS_LIST,   "TEXT LANGUAGE", 6, 0, -1, 0, 0},
     {"RsAudioLanguage",    RS_LIST,   "AUDIO LANGUAGE", 6, 0, -1, 0, 0},
     {"RsPyramidSize",      RS_LIST,   "PYRAMID SIZE", 5, 0, -1, 0, 0},
+    {"RsReflections",      RS_LIST,   "REFLECTION QUALITY", 5, 0, -1, 0, "ReflectionQuality"},
     {"RsShoulderLight",    RS_CHECK,  "REACTIVE SHOULDER LIGHT", 0, 0, -1, 0, 0},
     {"RsDialogs",          RS_CHECK,  "SUBTITLES", 0, 0, 0, 0, 0},
     {"RsVideoDialogs",     RS_CHECK,  "VIDEO SUBTITLES", 0, 0, 0, 0, 0},

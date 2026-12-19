@@ -54,6 +54,7 @@ Dialogs=NAPISY
 VideoDialogs=NAPISY W FILMACH
 HideSpeaker=UKRYJ MÓWCĘ
 PyramidSize=ROZMIAR PIRAMIDY
+ReflectionQuality=JAKOŚĆ ODBIĆ
 FieldOfView=POLE WIDZENIA
 DofStrength=SIŁA GŁĘBI OSTROŚCI
 DofFocusTime=CZAS OSTRZENIA (MS)
