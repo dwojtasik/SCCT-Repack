@@ -1,12 +1,17 @@
 // ------------------------------------------------------------------------------------------------
-// settings_page.inc - the REMASTERED tab of the settings menu (with Enhanced SCCT installed).
+// settings_page.inc - the REMASTER tab of the settings menu.
 //
 // The menu: Enhanced SCCT loads options_PC.mgm (Magma's XML menu source) from its Data folder in
 // place of the game's options_PC.mgb. When the game opens that file (CreateFile, lang_fallback.inc
 // RsMenuRedirect*), it gets a copy with the second tab row and P_RemasteredSettings
-// (settings_menu.h), written once per run to %TEMP%\SCCT-Remaster\options_PC.mgm.
+// (settings_menu.h), written once per run to %TEMP%\SCCT-Remaster\options_PC.mgm. Without
+// Enhanced SCCT (stock) the menu loader (0x10ADCEA0: it reads .mgm as well as .mgb, by the name's
+// extension) is asked for options_PC.mgm in place of options_PC.mgb at its two call sites, and the
+// copy is made from the game's own options menu carried in the DLL (resource OPTIONS_MGM,
+// remaster/res/options_PC.mgm: Enhanced SCCT's, MIT, made the game's own again, REMASTER its
+// fourth tab).
 //
-// The pages: the REMASTERED page (its categories' buttons, which open their pages as Magma actions)
+// The pages: the REMASTER page (its categories' buttons, which open their pages as Magma actions)
 // and a page per category. Each has, as Enhanced SCCT's own page (its EnhancedSettings), a settings
 // handler of the game's (the base class of the stock pages, 0x10B64560) with our slots: Bind finds
 // its page; OnEvent takes the clicks on its rows (checkboxes, sliders, dropdown buttons and lists);
@@ -19,6 +24,9 @@
 #include "settings_menu.h"
 #include <map>
 
+static const DWORD RS_FUNC_LOAD_PACKAGE  = 0x10ADCEA0;   // menu packages: thiscall(owner, dir, file) -> package
+static const DWORD RS_SITE_LOAD_PACKAGE[2] = {0x10AD4730, 0x10AD6F9C};
+static const BYTE  RS_LOAD_PACKAGE_BYTES[12] = {0x8B, 0x51, 0x40, 0x83, 0xEC, 0x34, 0x53, 0x56, 0x33, 0xC0, 0x85, 0xD2};
 static const DWORD RS_FUNC_LOAD_OPTIONS   = 0x10B65F80;   // options controller: thiscall bool load
 static const DWORD RS_SITE_LOAD_OPTIONS[2]   = {0x10B25523, 0x10B26EDD};
 static const DWORD RS_FUNC_UNLOAD_OPTIONS = 0x10B65FF0;   // thiscall bool unload
@@ -46,6 +54,8 @@ static const DWORD RS_GMALLOC             = 0x111C88A0;   // FMalloc**
 static const DWORD RS_FUNC_TOP_PAGE       = 0x10D23AA0;   // menus' input context: thiscall(withFocus) -> page on top
 static const DWORD RS_SITE_DRAW_ELEMENT   = 0x10D30856;   // a container's draw loop: call DrawElement
 static const DWORD RS_FUNC_DRAW_ELEMENT   = 0x10D36CD0;
+static const DWORD RS_SITE_PAGE_SCALE     = 0x10ADACA5;   // the page drawers' mov eax,[page X -> clip X scale]
+static const DWORD RS_SITE_PAGE_OFFSET    = 0x10ADADBE;   // ... and fsub [their clip X offset]
 static const DWORD RS_SITE_KEY_CONVERT    = 0x10A0EA22;   // menus' key press: call ConvertKey
 static const DWORD RS_FUNC_KEY_CONVERT    = 0x10A0E5E0;
 static const int   RS_IK_WHEEL_UP = 0xEC, RS_IK_WHEEL_DOWN = 0xED;
@@ -95,23 +105,41 @@ static int  g_rsReady;                    // the page's hooks are in (ApplySetti
 static char g_rsMenuPath[MAX_PATH];   // the generated options_PC.mgm ("": not made, "-": could not be)
 static wchar_t g_rsMenuPathW[MAX_PATH];
 
+// The game's own options menu carried in the DLL (stock: no Enhanced SCCT; remaster/res/options_PC.mgm).
+static bool RsMenuResource(std::string& in) {
+    HMODULE self = 0;
+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       (LPCSTR)(void*)RsMenuResource, &self);
+    HRSRC r = self ? FindResourceA(self, "OPTIONS_MGM", MAKEINTRESOURCEA(10)) : 0;   // RT_RCDATA
+    HGLOBAL g = r ? LoadResource(self, r) : 0;
+    const char* data = g ? (const char*)LockResource(g) : 0;
+    if (!data) return false;
+    in.assign(data, SizeofResource(self, r));
+    return true;
+}
+
 static bool RsMakeMenu() {
     if (g_rsMenuPath[0]) return g_rsMenuPath[0] != '-';
     strcpy(g_rsMenuPath, "-");
     if (!g_rsReady) return false;                // (no handler for the page)
-    char src[MAX_PATH];
-    ExeDir(src, MAX_PATH);
-    strncat(src, "Enhanced\\Data\\Magma\\DataPC\\options_PC.mgm", MAX_PATH - strlen(src) - 1);
-    FILE* f = fopen(src, "rb");
-    if (!f) { RLog("settings page: %s not found, no REMASTERED tab", src); return false; }
     std::string in;
-    char buf[65536];
-    size_t n;
-    while ((n = fread(buf, 1, sizeof buf, f)) > 0) in.append(buf, n);
-    fclose(f);
+    const bool stock = !g_cfg.enhanced;
+    if (stock) {
+        if (!RsMenuResource(in)) { RLog("settings page: no options menu in the DLL, no REMASTER tab"); return false; }
+    } else {
+        char src[MAX_PATH];
+        ExeDir(src, MAX_PATH);
+        strncat(src, "Enhanced\\Data\\Magma\\DataPC\\options_PC.mgm", MAX_PATH - strlen(src) - 1);
+        FILE* f = fopen(src, "rb");
+        if (!f) { RLog("settings page: %s not found, no REMASTER tab", src); return false; }
+        char buf[65536];
+        size_t n;
+        while ((n = fread(buf, 1, sizeof buf, f)) > 0) in.append(buf, n);
+        fclose(f);
+    }
     std::string out, why;
-    if (!RsBuildOptionsMenu(in, out, why)) {
-        RLog("settings page: Enhanced SCCT's options menu not as expected (%s), no REMASTERED tab", why.c_str());
+    if (!RsBuildOptionsMenu(in, out, why, stock)) {
+        RLog("settings page: the options menu not as expected (%s), no REMASTER tab", why.c_str());
         return false;
     }
     char dir[MAX_PATH];
@@ -121,16 +149,16 @@ static bool RsMakeMenu() {
     CreateDirectoryA(dir, 0);
     char path[MAX_PATH];
     snprintf(path, sizeof path, "%s\\options_PC.mgm", dir);
-    f = fopen(path, "wb");
+    FILE* f = fopen(path, "wb");
     if (!f || fwrite(out.data(), 1, out.size(), f) != out.size()) {
         if (f) fclose(f);
-        RLog("settings page: %s not written, no REMASTERED tab", path);
+        RLog("settings page: %s not written, no REMASTER tab", path);
         return false;
     }
     fclose(f);
     strcpy(g_rsMenuPath, path);
     MultiByteToWideChar(CP_ACP, 0, path, -1, g_rsMenuPathW, MAX_PATH);
-    RLog("settings page: options menu with the REMASTERED tab (%s)", why.c_str());
+    RLog("settings page: options menu with the REMASTER tab (%s%s)", why.c_str(), stock ? ", the game's own" : "");
     return true;
 }
 
@@ -140,7 +168,26 @@ static bool RsIsMenuFile(const char* p) {
     return n >= sizeof tail - 1 && !_stricmp(p + n - (sizeof tail - 1), tail);
 }
 
-// lang_fallback.inc H_CreateFileA / W: Enhanced SCCT's options menu opened -> ours.
+// Stock: the menu loader's options_PC.mgb asked for as options_PC.mgm (ours, by RsMenuRedirect*);
+// not loaded: the game's own after all. The packages go on through ui_reload.inc's hook of the same
+// calls (g_rsLoadNext: it sees them loading), else to the loader itself.
+typedef void* (__thiscall *RsLoadPackageFn)(void*, void*, const char*, const char*);
+typedef void* (__fastcall *RsLoadHookFn)(void*, void*, void*, const char*, const char*);
+static RsLoadHookFn g_rsLoadNext;
+static void* RsLoad(void* self, void* owner, const char* dir, const char* file) {
+    if (g_rsLoadNext) return g_rsLoadNext(self, 0, owner, dir, file);
+    return ((RsLoadPackageFn)VA(RS_FUNC_LOAD_PACKAGE))(self, owner, dir, file);
+}
+
+static void* __fastcall H_RsLoadPackage(void* self, void*, void* owner, const char* dir, const char* file) {
+    if (dir && file && !_stricmp(file, "options_PC.mgb") && RsMakeMenu()) {
+        if (void* pkg = RsLoad(self, owner, dir, "options_PC.mgm")) return pkg;
+        RLog("settings page: the options menu not loaded, the game's own (no REMASTER tab)");
+    }
+    return RsLoad(self, owner, dir, file);
+}
+
+// lang_fallback.inc H_CreateFileA / W, H_GetFileAttributesA / W: the options menu opened -> ours.
 static const char* RsMenuRedirectA(const char* name) {
     if (!RsIsMenuFile(name) || !RsMakeMenu()) return 0;
     static int s_logged;
@@ -630,7 +677,7 @@ static int RsPageOf(BYTE* h) {
     return it == g_rsPageOf.end() ? -1 : it->second;
 }
 
-// The rows a page shows (the REMASTERED page: none).
+// The rows a page shows (the REMASTER page: none).
 static bool RsRowOn(BYTE* h, int row) { return RS_ROWS[row].cat + 1 == RsPageOf(h); }
 
 // Our handlers set up (with their pages), of every options controller.
@@ -912,13 +959,28 @@ DWORD g_rsDrawElementFn, g_rsPreviewIds[3];       // P_RsCatSubtitleFont, P_RsCa
 static BYTE* g_rsPreviewPage;                       // one of them drawn this frame
 static bool  g_rsPreviewDrawn;                      // its preview drawn this frame
 static IDirect3DDevice9* g_rsDev;                   // the device presenting (the last frame's)
+static float g_rsPageScale, g_rsPageOffset;         // the page's X on the screen as it was drawn (0: not known)
 
 static void RsPreviewDraw(IDirect3DDevice9* d);
 
 // Draw hook: a child of one of the pages is about to be drawn (container: the page).
 extern "C" void RsBeforeDrawElement(BYTE* container, BYTE* element) {
     BYTE** kids = RsField<BYTE**>(container, 0x08);
-    if (kids && element == kids[0]) g_rsPreviewPage = container;
+    if (kids && element == kids[0]) {
+        g_rsPreviewPage = container;
+        // the game's: clip X = page X * scale - offset (2 / 640 and 1: stretched over the screen);
+        // Enhanced SCCT points its drawers at its own (4:3 kept, in the middle), set for each page
+        const BYTE mov = 0xA1, fsub[2] = {0xD8, 0x25};
+        g_rsPageScale = 0.0f;
+        if (Check(RS_SITE_PAGE_SCALE, &mov, 1) && Check(RS_SITE_PAGE_OFFSET, fsub, 2)) {
+            const float* scale = *(const float**)(VA(RS_SITE_PAGE_SCALE) + 1);
+            const float* offset = *(const float**)(VA(RS_SITE_PAGE_OFFSET) + 2);
+            if (scale && offset && *scale > 0.0f && *scale < 1.0f && *offset > 0.0f && *offset < 2.0f) {
+                g_rsPageScale = *scale;
+                g_rsPageOffset = *offset;
+            }
+        }
+    }
 }
 
 // ... and its last child has been drawn.
@@ -960,27 +1022,39 @@ asm(
     "1:  jmp *_g_rsDrawElementFn\n"
 );
 
-// The page's 640 x 480 on the screen: as large as it fits, in the middle.
-static void RsPageToScreen(UINT sw, UINT sh, float& scale, float& ox, float& oy) {
-    scale = (float)sw / 640.0f < (float)sh / 480.0f ? (float)sw / 640.0f : (float)sh / 480.0f;
-    ox = ((float)sw - 640.0f * scale) / 2.0f;
-    oy = ((float)sh - 480.0f * scale) / 2.0f;
+// The page's 640 x 480 on the screen (x = ox + page x * sx, y = oy + page y * sy): its height the
+// screen's, its width as it was drawn (stretched over the screen, or 4:3 in the middle with Enhanced
+// SCCT); not known: as large as it fits, in the middle.
+static void RsPageToScreen(UINT sw, UINT sh, float& sx, float& sy, float& ox, float& oy) {
+    if (g_rsPageScale > 0.0f) {
+        sx = g_rsPageScale * (float)sw / 2.0f;
+        ox = (1.0f - g_rsPageOffset) * (float)sw / 2.0f;
+        sy = (float)sh / 480.0f;
+        oy = 0.0f;
+        return;
+    }
+    sx = sy = (float)sw / 640.0f < (float)sh / 480.0f ? (float)sw / 640.0f : (float)sh / 480.0f;
+    ox = ((float)sw - 640.0f * sx) / 2.0f;
+    oy = ((float)sh - 480.0f * sy) / 2.0f;
 }
 
 // The COLOR CORRECTION page's picture (settings_menu.h RsPictureRect) in the view its arrows chose:
-// the vision modes' corrected only with APPLY TO VISION MODES, as in the game.
+// the vision modes' corrected only with APPLY TO VISION MODES, as in the game. Kept 16 : 9 on a
+// stretched page, in the middle of its room.
 static void RsColorPreview(IDirect3DDevice9* d, BYTE* h) {
     int top, bottom;
     if (!RsPictureRect(RsPageOf(h) - 1, top, bottom)) return;
     UINT sw = 0, sh = 0;
     if (!DlgBackSize(d, &sw, &sh)) return;
-    float scale, ox, oy;
-    RsPageToScreen(sw, sh, scale, ox, oy);
+    float sx, sy, ox, oy;
+    RsPageToScreen(sw, sh, sx, sy, ox, oy);
+    const float k = sx < sy ? sx : sy;
+    const float cx = ox + (RS_PIC_L + RS_PIC_R) / 2.0f * sx, cy = oy + (top + bottom) / 2.0f * sy;
+    const float hw = (RS_PIC_R - RS_PIC_L) / 2.0f * k, hh = (bottom - top) / 2.0f * k;
     static int s_shown = -1;                        // (its name on the page: when the view changed)
     if (s_shown != g_rsCcView) { s_shown = g_rsCcView; RsShowView(h); }
     const bool on = !g_rsCcView || g_rsPending[RS_CC_VISION];
-    Cc_DrawPreview(d, sw, sh, g_rsCcView, ox + RS_PIC_L * scale, oy + top * scale, ox + RS_PIC_R * scale,
-                   oy + bottom * scale,
+    Cc_DrawPreview(d, sw, sh, g_rsCcView, cx - hw, cy - hh, cx + hw, cy + hh,
                    on ? g_rsPending[RS_CC_EXPOSURE] - 20 : 0, on ? g_rsPending[RS_CC_GAMMA] - 10 : 0,
                    on ? g_rsPending[RS_CC_CONTRAST] : 100, on ? g_rsPending[RS_CC_SATURATION] : 100,
                    on ? g_rsPending[RS_CC_TEMPERATURE] - 100 : 0);
@@ -1057,13 +1131,13 @@ static void RsPreviewDraw(IDirect3DDevice9* d) {
         s_sw = sw; s_sh = sh;
         s_video = video;
     }
-    // in the middle of its room under the page's rows (640 x 480, as large as the screen allows)
-    float scale, ox, oy;
-    RsPageToScreen(sw, sh, scale, ox, oy);
-    const int top = (int)(oy + roomTop * scale);
-    int y = (int)(oy + (roomTop + roomBottom) / 2.0f * scale) - (int)g_dlgTexH / 2;
+    // in the middle of its room under the page's rows (the page as it is on the screen)
+    float sx, sy, ox, oy;
+    RsPageToScreen(sw, sh, sx, sy, ox, oy);
+    const int top = (int)(oy + roomTop * sy);
+    int y = (int)(oy + (roomTop + roomBottom) / 2.0f * sy) - (int)g_dlgTexH / 2;
     if (y < top) y = top;
-    DrawDialogQuad(d, sw, sh, (int)(ox + 319.5f * scale), y);
+    DrawDialogQuad(d, sw, sh, (int)(ox + 319.5f * sx), y);
 }
 
 static bool __fastcall RsBind(BYTE* self, void*) {
@@ -1224,7 +1298,7 @@ static void RsInitialise(void* controller) {
     }
     RsRefreshAll();
     static int s_logged;
-    if (!s_logged++) RLog("settings page: REMASTERED pages ready (%d of %d)", ok, RS_PAGE_N);
+    if (!s_logged++) RLog("settings page: REMASTER pages ready (%d of %d)", ok, RS_PAGE_N);
 }
 
 static RsHandler* RsOurs(void* controller) {
@@ -1270,33 +1344,39 @@ static bool __fastcall H_RsAnyModified(void* controller, void*) {
 }
 
 static void ApplySettingsPage() {
-    if (!g_cfg.enhanced) return;                 // (the stock menu: not yet)
     const BYTE call[1] = {0xE8}, jmp[1] = {0xE9};
+    if (!g_cfg.enhanced)                         // (stock: the menu loader asked for our .mgm)
+        for (int k = 0; k < 2; k++)
+            if (!Check(RS_FUNC_LOAD_PACKAGE, RS_LOAD_PACKAGE_BYTES, sizeof RS_LOAD_PACKAGE_BYTES) ||
+                !Check(RS_SITE_LOAD_PACKAGE[k], call, 1) || Rel32Target(RS_SITE_LOAD_PACKAGE[k]) != VA(RS_FUNC_LOAD_PACKAGE)) {
+                RLog("settings page: menu loader not matching, no REMASTER page");
+                return;
+            }
     for (int k = 0; k < 2; k++)
         if (!Check(RS_SITE_LOAD_OPTIONS[k], call, 1) || Rel32Target(RS_SITE_LOAD_OPTIONS[k]) != VA(RS_FUNC_LOAD_OPTIONS) ||
             !Check(RS_SITE_UNLOAD_OPTIONS[k], call, 1) || Rel32Target(RS_SITE_UNLOAD_OPTIONS[k]) != VA(RS_FUNC_UNLOAD_OPTIONS) ||
             !Check(RS_SITE_REFRESH_ALL[k], call, 1) || Rel32Target(RS_SITE_REFRESH_ALL[k]) != VA(RS_FUNC_REFRESH_ALL) ||
             !Check(RS_SITE_SAVE_ALL[k], call, 1) || Rel32Target(RS_SITE_SAVE_ALL[k]) != VA(RS_FUNC_SAVE_ALL) ||
             !Check(RS_SITE_ANY_MODIFIED[k], jmp, 1) || Rel32Target(RS_SITE_ANY_MODIFIED[k]) != VA(RS_FUNC_ANY_MODIFIED)) {
-            RLog("settings page: options controller calls not matching, no REMASTERED page");
+            RLog("settings page: options controller calls not matching, no REMASTER page");
             return;
         }
     const BYTE drawCall[3] = {0x8B, 0x0E, 0xE8}, keyCall[5] = {0x8D, 0x4C, 0x24, 0x24, 0xE8};
     if (!Check(RS_SITE_DRAW_ELEMENT - 2, drawCall, 3) || Rel32Target(RS_SITE_DRAW_ELEMENT) != VA(RS_FUNC_DRAW_ELEMENT) ||
         !Check(RS_SITE_KEY_CONVERT - 4, keyCall, 5) || Rel32Target(RS_SITE_KEY_CONVERT) != VA(RS_FUNC_KEY_CONVERT)) {
-        RLog("settings page: menu draw / key calls not matching, no REMASTERED page");
+        RLog("settings page: menu draw / key calls not matching, no REMASTER page");
         return;
     }
     const BYTE ctor[1] = {0x8B};
     if (!Check(RS_FUNC_SETTINGS_CTOR, ctor, 1) || *(BYTE*)VA(RS_FUNC_SETTINGS_CTOR + 13) != 0xC7) {
-        RLog("settings page: settings handler not matching, no REMASTERED page");
+        RLog("settings page: settings handler not matching, no REMASTER page");
         return;
     }
     const DWORD* base = *(const DWORD**)VA(RS_FUNC_SETTINGS_CTOR + 15);
     memcpy(g_rsBase, base, sizeof g_rsBase);
     for (int s : {RS_SLOT_BIND, RS_SLOT_APPLY, RS_SLOT_REFRESH, RS_SLOT_DEFAULTS})
         if (g_rsBase[s] != VA(RS_FUNC_PURECALL)) {
-            RLog("settings page: settings handler slot %d not abstract, no REMASTERED page", s);
+            RLog("settings page: settings handler slot %d not abstract, no REMASTER page", s);
             return;
         }
     memcpy(g_rsVtbl, g_rsBase, sizeof g_rsVtbl);
@@ -1321,6 +1401,7 @@ static void ApplySettingsPage() {
         PatchRel32(RS_SITE_REFRESH_ALL[k], 0xE8, (void*)H_RsRefreshAll);
         PatchRel32(RS_SITE_SAVE_ALL[k], 0xE8, (void*)H_RsSaveAll);
         PatchRel32(RS_SITE_ANY_MODIFIED[k], 0xE9, (void*)H_RsAnyModified);
+        if (!g_cfg.enhanced) PatchRel32(RS_SITE_LOAD_PACKAGE[k], 0xE8, (void*)H_RsLoadPackage);
     }
     g_rsReady = 1;
 }

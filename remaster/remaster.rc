@@ -49,3 +49,7 @@ CC_NORMAL  RCDATA "remaster/res/cc_normal.jpg"
 CC_NIGHT   RCDATA "remaster/res/cc_night.jpg"
 CC_THERMAL RCDATA "remaster/res/cc_thermal.jpg"
 CC_EMF     RCDATA "remaster/res/cc_emf.jpg"
+
+// The options menu without Enhanced SCCT: the game's own, made from Enhanced SCCT's options_PC.mgm
+// (MIT, Joshhhuaaa; see remaster/res/options_PC.mgm.LICENSE), REMASTER its fourth tab (settings_page.inc).
+OPTIONS_MGM RCDATA "remaster/res/options_PC.mgm"

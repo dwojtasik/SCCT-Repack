@@ -518,8 +518,9 @@ static void ApplyUiReloadCodeHooks() {
     if (g_urCodeReady || !g_urFontsReady) return;
     const BYTE call = 0xE8;
     bool sites = true;
-    for (DWORD s : UR_SITE_LOAD_PACKAGE)
-        sites = sites && Check(s, &call, 1) && Rel32Target(s) == VA(UR_FUNC_LOAD_PACKAGE);
+    for (DWORD s : UR_SITE_LOAD_PACKAGE)               // (the game's loader, or settings_page.inc's in stock)
+        sites = sites && Check(s, &call, 1) &&
+                (Rel32Target(s) == VA(UR_FUNC_LOAD_PACKAGE) || Rel32Target(s) == (DWORD)(void*)H_RsLoadPackage);
     if (!Check(UR_FUNC_SET_LOCALIZED, UR_SET_LOCALIZED_STOCK, 7) || !sites) {
         RLog("ui reload: menu text code not as expected (changed by another mod?), menu texts change on the next start");
         return;
@@ -532,6 +533,8 @@ static void ApplyUiReloadCodeHooks() {
     } else {
         RLog("ui reload: list add changed by another mod, items with a text of several keys may stay");
     }
-    for (DWORD s : UR_SITE_LOAD_PACKAGE) PatchRel32(s, 0xE8, (void*)H_UrLoadPackage);
+    for (DWORD s : UR_SITE_LOAD_PACKAGE)               // (settings_page.inc's: ours after it)
+        if (Rel32Target(s) == (DWORD)(void*)H_RsLoadPackage) g_rsLoadNext = H_UrLoadPackage;
+        else PatchRel32(s, 0xE8, (void*)H_UrLoadPackage);
     g_urCodeReady = true;
 }

@@ -1,14 +1,15 @@
 // ------------------------------------------------------------------------------------------------
 // settings_menu.h - the Remastered settings page put into Enhanced SCCT's options_PC.mgm (Magma's
-// XML menu source) as it is loaded (settings_page.inc). The file is one element per line:
+// XML menu source) as it is loaded (settings_page.inc); without Enhanced SCCT (stock), into the game's
+// own options menu carried in the DLL (remaster/res/options_PC.mgm). The file is one element per line:
 // <TAG>value</TAG>, <TAG/>, <TAG> ... </TAG>; every element of a page is named by the CRC-32 of its
 // name (ID). Changes:
 //   - the settings pages with tabs (Display, Display advanced, Sounds, Enhanced, Controls keyboard
-//     and joystick): ENHANCED moves to a second tab row (under DISPLAY), REMASTERED is added next
+//     and joystick): ENHANCED moves to a second tab row (under DISPLAY), REMASTER is added next
 //     to it, both under lines as the first row; page content reaching up into the second row moves
 //     down below it;
 //   - P_RemasteredSettings, made from Enhanced's page (frame, title, tabs, SAVE / DEFAULT), the
-//     REMASTERED tab pressed: its rows of RS_ROWS, under them a wide button per category (RS_CATS)
+//     REMASTER tab pressed: its rows of RS_ROWS, under them a wide button per category (RS_CATS)
 //     opening the category's page;
 //   - a page per category, the same frame with the category as its title, the category's rows:
 //     checkboxes (Enhanced's), sliders (the Sounds page's, also narrower in grids of three
@@ -16,6 +17,11 @@
 //     catch-all), headers; its sub-categories' buttons under them; BACK in the Display page's
 //     ADVANCED row;
 //   - every page's content in the middle of its room, in a darker panel sized to it.
+// Stock (no Enhanced SCCT): remaster/res/options_PC.mgm, Enhanced's file made the game's own again
+// (Enhanced's rows, pages and widescreen fills taken out, the game's places from its options_PC.mgb
+// put back), its fourth tab in the first row REMASTER (no second row here); Enhanced's page there
+// (never opened) only carries the templates (its checkboxes, the FPS limit dropdown, VOICE OPTIONS'
+// wide button) and is the frame of ours, then dropped.
 // Plain C++ (no Windows): also built on its own to check the output.
 // ------------------------------------------------------------------------------------------------
 #include <string>
@@ -275,13 +281,15 @@ static void MgSetLink(MgNode& n, unsigned area) {
 static const int RS_ROW2_Y      = 76;    // second tab row
 static const int RS_ROW2_BOTTOM = 94;    // its line
 static const int RS_CONTENT_Y   = 97;    // page content starts below it
+static const int RS_CONTENT_Y1  = 78;    // (stock: one tab row, its line at 75)
+static int g_rsContentY = RS_CONTENT_Y;  // this menu's (RsBuildOptionsMenu)
 static const int RS_CONTENT_END = 400;   // (content below is the bottom bar: left where it is)
 
 // Tabs: three across the first row, two centred under them, all of one width.
 static const int RS_TAB_W = 176;
 static const int RS_TAB_STEP = RS_TAB_W + 3;                         // (a 1-unit line between)
 static const int RS_TAB_X1[3] = {52, 52 + RS_TAB_STEP, 52 + 2 * RS_TAB_STEP};   // DISPLAY, CONTROLS, SOUNDS
-static const int RS_TAB_X2[2] = {142, 142 + RS_TAB_STEP};            // ENHANCED, REMASTERED
+static const int RS_TAB_X2[2] = {142, 142 + RS_TAB_STEP};            // ENHANCED, REMASTER
 
 // A category's button opens its page (as Display's ADVANCED does: the page in place of this one);
 // the page's BACK button opens its parent's page.
@@ -295,7 +303,7 @@ static const int RS_ITEM_STEP   = 30;
 struct RsCatDef {
     const char* key;     // its page P_<key>, its button B_<key>; without its "Rs": the label's key
     const char* label;   // English label (its page's title, and its button's)
-    int parent;          // the category whose page has its button (-1: the REMASTERED page's, one
+    int parent;          // the category whose page has its button (-1: the REMASTER page's, one
                          // under another; else two in a row under that page's rows)
     const char* bkey;    // its button's label, when it is on a category's page: key, English
     const char* blabel;
@@ -308,7 +316,7 @@ static const RsCatDef RS_CATS[] = {
     {"RsCatColor",        "COLOR CORRECTION", -1, 0, 0},
 };
 static const int RS_CAT_N = (int)(sizeof RS_CATS / sizeof RS_CATS[0]);
-static const int RS_PAGE_N = 1 + RS_CAT_N;     // 0: the REMASTERED page; 1 + category: its page
+static const int RS_PAGE_N = 1 + RS_CAT_N;     // 0: the REMASTER page; 1 + category: its page
 
 // RS_HEADER: a label over the column of rows under it (col: one of three); RS_CELL: a slider in one
 // of three columns (its label before it, its value after it); RS_HSLIDER: a slider in a half row
@@ -321,7 +329,7 @@ struct RsRowDef {
     int rangeMax;        // sliders: rangeMin..rangeMax; lists: items shown at once (4 at most with a
                          // scrollbar: its track is the game's FPS LIMIT list's, made for 4)
     int rangeMin;
-    int cat;             // RS_CATS; -1: the REMASTERED page itself (above the categories)
+    int cat;             // RS_CATS; -1: the REMASTER page itself (above the categories)
     int col;             // 0: the whole row / its left half (first third); 1, 2: the right half (second,
                          // third) of the row above
     const char* lkey;    // the label's key in Remastered.<lang>; 0: key without its "Rs"; "": none
@@ -426,7 +434,7 @@ static int RsRowContent(int row) {
 
 // A page's content (rows, buttons of its categories, a subtitle font page's preview under them) is
 // in the middle of its room, in a darker panel around it (as the DISPLAY tab's): the room from the
-// tab rows down to the SAVE row's line (the REMASTERED page) or to the BACK row's (a category's page,
+// tab rows down to the SAVE row's line (the REMASTER page) or to the BACK row's (a category's page,
 // BACK where the DISPLAY tab has ADVANCED). The content: from the first row's text (3 under its
 // top) to the last row's elements' / button's bottom (18 under its top) and the preview's room.
 static const int RS_MAIN_BOTTOM = 419;   // the SAVE row's line
@@ -459,7 +467,7 @@ static int RsContentHeight(int cat) {
 static int RsRoomBottom(int cat) { return cat < 0 ? RS_MAIN_BOTTOM : RS_BAR_TOP; }
 
 static int RsRowsTop(int cat) {
-    return (RS_CONTENT_Y + RsRoomBottom(cat) - RsContentHeight(cat)) / 2 - 3;
+    return (g_rsContentY + RsRoomBottom(cat) - RsContentHeight(cat)) / 2 - 3;
 }
 
 // A page's darker panel and its lines (black, stroke10 / stroke1 above / under it) from top to
@@ -509,7 +517,7 @@ static void RsCenterEnhanced(MgNode& page) {
     RsSetPanel(page, rowsTop + 3 - RS_PANEL_PAD, rowsTop + 3 + h + RS_PANEL_PAD);
 }
 
-// The panel's top and bottom on a page (cat -1: the REMASTERED page).
+// The panel's top and bottom on a page (cat -1: the REMASTER page).
 static void RsPanel(int cat, int& top, int& bottom) {
     top = RsRowsTop(cat) + 3 - RS_PANEL_PAD;
     bottom = RsRowsTop(cat) + 3 + RsContentHeight(cat) + RS_PANEL_PAD;
@@ -534,7 +542,7 @@ static int RsRowTop(int row) {
     return top;
 }
 
-// The bottom of a page's rows (cat -1: the REMASTERED page's).
+// The bottom of a page's rows (cat -1: the REMASTER page's).
 static int RsRowsEnd(int cat) {
     int y = RsRowsTop(cat);
     for (int i = 0; i < (int)(sizeof RS_ROWS / sizeof RS_ROWS[0]); i++)
@@ -542,7 +550,7 @@ static int RsRowsEnd(int cat) {
     return y;
 }
 
-// A category's button: on the REMASTERED page under its rows, one under another; on a category's
+// A category's button: on the REMASTER page under its rows, one under another; on a category's
 // page under its rows, two in a row (half wide).
 static const int RS_HALF_W = 255;   // a column of a row split in two
 static const int RS_ITEM_HALF_W = RS_HALF_W - 5;
@@ -646,7 +654,7 @@ static MgNode RsStroke(const MgNode& tmpl, const char* name, int l, int t, int r
     return n;
 }
 
-// Second tab row on a settings page: ENHANCED there (a button, or the pressed tab), REMASTERED
+// Second tab row on a settings page: ENHANCED there (a button, or the pressed tab), REMASTER
 // after it (a button, or the pressed tab on our own page), lines; content below moved down.
 static bool RsSecondRow(MgNode& page, MgNode* remasteredButton, const char* pressedLabel) {
     std::vector<MgNode*> kids = MgChildren(page);
@@ -812,14 +820,16 @@ static void RsLinkChain(MgNode& page, const std::vector<std::string>& names, uns
     for (const char* bottom : {"B_Save", "B_Reset"})
         if (MgNode* b = MgChild(page, bottom))
             if (MgNode* nb = MgGet(*b, "NEIGHBORS")) MgSet(*nb, "UP", std::to_string(items.back().first));
-    for (const char* tab : {"B_Display", "B_Controls", "B_Sounds", "B_Enhanced"})
+    for (const char* tab : {"B_Display", "B_Controls", "B_Sounds", "B_Enhanced", "B_Remastered"})
         if (MgNode* n = MgChild(page, tab))
             if (MgNode* nb = MgGet(*n, "NEIGHBORS")) MgSet(*nb, "DOWN", std::to_string(items[0].first));
 }
 
-// in: Enhanced's options_PC.mgm; out: with the second tab row, P_RemasteredSettings and the
-// categories' pages. false: not the expected menu (out untouched).
-static bool RsBuildOptionsMenu(const std::string& in, std::string& out, std::string& why) {
+// in: Enhanced's options_PC.mgm (stock: remaster/res/options_PC.mgm); out: with the second tab row
+// (stock: none), P_RemasteredSettings and the categories' pages (stock: Enhanced's page, the
+// templates', gone). false: not the expected menu (out untouched).
+static bool RsBuildOptionsMenu(const std::string& in, std::string& out, std::string& why, bool stock = false) {
+    g_rsContentY = stock ? RS_CONTENT_Y1 : RS_CONTENT_Y;
     MgNode root;
     if (!MgParse(in, root)) { why = "not readable"; return false; }
     MgNode* pkg = MgGet(root, "PACKAGE");
@@ -832,17 +842,19 @@ static bool RsBuildOptionsMenu(const std::string& in, std::string& out, std::str
     for (int p = 0; p < RS_PAGE_N; p++) {
         int top, bottom;
         RsPanel(p - 1, top, bottom);
-        if (top < RS_CONTENT_Y + 1 || bottom > RsRoomBottom(p - 1) - 1) { why = "no room on " + RsPageName(p); return false; }
+        if (top < g_rsContentY + 1 || bottom > RsRoomBottom(p - 1) - 1) { why = "no room on " + RsPageName(p); return false; }
     }
     RsTemplates t;
     const char* need[] = {"L_SkipIntro", "L_SkipIntroValue", "B_SkipIntro"};
     enum { N = 21 };
+    MgNode* const dd = stock ? enhanced : display;         // (stock: the templates on Enhanced's page)
+    MgNode* const ss = stock ? enhanced : sounds;
     MgNode* src[N] = {MgChild(*enhanced, need[0]), MgChild(*enhanced, need[1]), MgChild(*enhanced, need[2]),
                       MgChild(*sounds, "L_Music"), MgChild(*sounds, "S_Music"), MgChild(*sounds, "L_MusicValue"),
-                      MgChild(*display, "L_FPSLimit"), MgChild(*display, "B_FPSLimit"),
-                      MgChild(*display, "Lst_FPSLimit"), MgChild(*display, "Slider_FPSLimit"),
-                      MgChild(*display, "B_EmptyCatchAllButton"), MgChild(*sounds, "B_Enhanced"),
-                      RsFindTop(*pkg, "Area", "A_surface"), MgChild(*sounds, "B_VoiceOptions"), MgChild(*display, "B_Advanced"),
+                      MgChild(*dd, "L_FPSLimit"), MgChild(*dd, "B_FPSLimit"),
+                      MgChild(*dd, "Lst_FPSLimit"), MgChild(*dd, "Slider_FPSLimit"),
+                      MgChild(*display, "B_EmptyCatchAllButton"), MgChild(*sounds, stock ? "B_Remastered" : "B_Enhanced"),
+                      RsFindTop(*pkg, "Area", "A_surface"), MgChild(*ss, "B_VoiceOptions"), MgChild(*display, "B_Advanced"),
                       RsFindTop(*pkg, "Button", "B_TabItem"), RsFindTop(*pkg, "Area", "A_TabPress"),
                       RsFindTop(*pkg, "Button", "B_MainItem7"),
                       RsFindTop(*pkg, "Button", "B_common"), RsFindTop(*pkg, "Button", "B_common2"),
@@ -874,10 +886,10 @@ static bool RsBuildOptionsMenu(const std::string& in, std::string& out, std::str
     MgNode frame = *enhanced;                              // our pages, before Enhanced's changes
     const unsigned mainId = MgCrc("P_RemasteredSettings");
 
-    // REMASTERED tab button: the ENHANCED one, to our page
+    // REMASTER tab button: the ENHANCED one, to our page
     MgNode remTab = enhancedTab;
     MgRename(remTab, "B_Remastered");
-    MgSet(remTab, "LABEL", "REMASTERED");
+    MgSet(remTab, "LABEL", "REMASTER");
     MgTabTarget(remTab, mainId);
     MgPlace(remTab, RS_TAB_X2[1], RS_ROW2_Y);
     const unsigned enhId = MgCrc("B_Enhanced"), remId = MgCrc("B_Remastered");
@@ -885,8 +897,9 @@ static bool RsBuildOptionsMenu(const std::string& in, std::string& out, std::str
     for (const char* name : RS_TAB_PAGES) {
         MgNode* page = RsFindPage(*pkg, name);
         if (!page) continue;
+        if (stock) { pages += page != enhanced && MgChild(*page, "B_Remastered"); continue; }   // (there already)
         MgNode tab = remTab;
-        if (MgNode* enh = MgChild(*page, "B_Enhanced")) {     // REMASTERED goes where ENHANCED leads
+        if (MgNode* enh = MgChild(*page, "B_Enhanced")) {     // REMASTER goes where ENHANCED leads
             MgNeighbors(tab, MgNeighbor(*enh, "UP"), MgNeighbor(*enh, "DOWN"), enhId, 0);
             MgNeighbors(*enh, MgNeighbor(*enh, "UP"), MgNeighbor(*enh, "DOWN"), MgNeighbor(*enh, "LEFT"), remId);
         } else {
@@ -897,21 +910,27 @@ static bool RsBuildOptionsMenu(const std::string& in, std::string& out, std::str
         pages++;
     }
 
-    // our pages' frame: Enhanced's without its rows
+    // our pages' frame: Enhanced's without its rows (and stock: the templates)
     if (MgNode* c = MgGet(frame, "CHILDREN")) {
         std::vector<MgNode> keep;
         for (MgNode& k : c->kids) {
             const std::string name = MgVal(k, "NAME");
             if (k.tag != "COUNT" && (k.tag == "CHECKBOXINST" || (k.tag == "TEXT" && name != "L_Title"))) continue;
+            if (name == "B_FPSLimit" || name == "Lst_FPSLimit" || name == "Slider_FPSLimit" || name == "B_VoiceOptions")
+                continue;                                 // (stock: the templates on it)
             keep.push_back(k);
         }
         c->kids = keep;
     }
-    MgNode enhOnOurs = enhancedTab;                       // ENHANCED as a button on our pages
-    MgNeighbors(enhOnOurs, MgCrc("B_Display"), 0, 0, 0);
-    MgAdd(frame, enhOnOurs);
-    if (!RsSecondRow(frame, 0, "REMASTERED")) { why = "no tab line on our page"; return false; }
-    // the REMASTERED page: its rows, the categories under them; a category's page: its title, its
+    if (stock) {                                          // REMASTER the pressed fourth tab
+        if (MgNode* pressed = MgChild(frame, "A_PressBouton")) MgSet(*pressed, "LABEL", "REMASTER");
+    } else {
+        MgNode enhOnOurs = enhancedTab;                   // ENHANCED as a button on our pages
+        MgNeighbors(enhOnOurs, MgCrc("B_Display"), 0, 0, 0);
+        MgAdd(frame, enhOnOurs);
+        if (!RsSecondRow(frame, 0, "REMASTER")) { why = "no tab line on our page"; return false; }
+    }
+    // the REMASTER page: its rows, the categories under them; a category's page: its title, its
     // rows, BACK under them (Display's ADVANCED row: its button, line and side fills)
     MgNode* barLine = MgChild(*display, "stroke11");
     MgNode* barLeft = MgChild(*display, "stroke12");
@@ -980,7 +999,7 @@ static bool RsBuildOptionsMenu(const std::string& in, std::string& out, std::str
         }
         MgAdd(page, t.catchAll);
         for (const MgNode& n : popups) MgAdd(page, n);    // (drawn over the rest)
-        RsLinkChain(page, chain, MgCrc("B_Enhanced"));
+        RsLinkChain(page, chain, MgCrc(stock ? "B_Sounds" : "B_Enhanced"));
         if (MgNode* a = MgChild(page, "B_RsViewPrev"))      // the view's arrows: left / right of each other
             if (MgNode* b = MgChild(page, "B_RsViewNext")) {
                 if (MgNode* n = MgGet(*a, "NEIGHBORS")) MgSet(*n, "RIGHT", std::to_string(MgCrc("B_RsViewNext")));
@@ -1011,12 +1030,12 @@ static bool RsBuildOptionsMenu(const std::string& in, std::string& out, std::str
     MgNode widePress = RsWiden(*src[16], "A_TabPressWide", RS_TAB_W - 131);
     const unsigned tabId = MgCrc("B_TabItem"), pressId = MgCrc("A_TabPress");
     const unsigned wideTabId = MgCrc("B_TabItemWide"), widePressId = MgCrc("A_TabPressWide");
-    for (const char* name : RS_TAB_PAGES)
-        if (MgNode* page = RsFindPage(*pkg, name)) RsWideTabs(*page, tabId, pressId, wideTabId, widePressId);
-    for (MgNode& page : ours) {
-        RsWideTabs(page, tabId, pressId, wideTabId, widePressId);
-        MgRecount(page);
+    if (!stock) {                                          // (stock: four tabs in the row, as they are)
+        for (const char* name : RS_TAB_PAGES)
+            if (MgNode* page = RsFindPage(*pkg, name)) RsWideTabs(*page, tabId, pressId, wideTabId, widePressId);
+        for (MgNode& page : ours) RsWideTabs(page, tabId, pressId, wideTabId, widePressId);
     }
+    for (MgNode& page : ours) MgRecount(page);
 
     // after Enhanced's page
     MgNode* children = MgGet(*pkg, "CHILDREN");
@@ -1024,6 +1043,12 @@ static bool RsBuildOptionsMenu(const std::string& in, std::string& out, std::str
     for (size_t i = 0; i < children->kids.size(); i++)
         if (&children->kids[i] == enhanced) at = i + 1;
     children->kids.insert(children->kids.begin() + at, ours.begin(), ours.end());
+    if (stock)                                             // Enhanced's page (the templates') gone
+        for (size_t i = 0; i < children->kids.size(); i++)
+            if (children->kids[i].tag == "Page" && MgVal(children->kids[i], "NAME") == "P_EnhancedSettings") {
+                children->kids.erase(children->kids.begin() + i);
+                break;
+            }
     for (const MgNode* add : {&wideTab, &widePress, &wideItem, &halfItem, &narrowTrack, &halfTrack, &listButtonNarrow,
                               &listItemNarrow, &listEdgeNarrow}) {   // the new templates after the ones they copy
         const std::string of = add == &wideTab ? "B_TabItem" : add == &widePress ? "A_TabPress"

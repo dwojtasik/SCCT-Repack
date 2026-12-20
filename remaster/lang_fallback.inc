@@ -818,12 +818,14 @@ static HANDLE WINAPI H_CreateFileW(LPCWSTR name, DWORD acc, DWORD share, LPSECUR
 }
 
 static DWORD WINAPI H_GetFileAttributesA(LPCSTR name) {
+    if (const char* menu = RsMenuRedirectA(name)) name = menu;   // settings_page.inc
     char buf[MAX_PATH];
     if (CopyFallbackA(name, buf, MAX_PATH)) name = buf;
     return o_GetFileAttributesA(name);
 }
 
 static DWORD WINAPI H_GetFileAttributesW(LPCWSTR name) {
+    if (const wchar_t* menu = RsMenuRedirectW(name)) name = menu;   // settings_page.inc
     wchar_t buf[MAX_PATH];
     if (CopyFallbackW(name, buf, MAX_PATH)) name = buf;
     return o_GetFileAttributesW(name);
