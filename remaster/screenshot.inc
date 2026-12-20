@@ -7,6 +7,9 @@
 // Freezing: the player controller's PauseGame(true) (the script event the pause and OPSAT menus
 // call, 0x10BC3170) and, while the mode is on, the level ticked for its viewports only (gameplay.inc
 // LevelTick_C: LEVELTICK_ViewportsOnly), so nothing in the world moves. The game is drawn as ever.
+// What the drawing itself picks at random (flickering lights) does so from the C runtime's rand()
+// (0x10F31B61, its seed in the thread's data at +14h, 0x10F38168 _getptd): the seed is put back to
+// the one at the start after every frame, so each frame draws them alike.
 //
 // Input: every key, mouse button and mouse move of the game's viewport goes through its
 // CauseInputEvent (UWindowsViewport vtable slot 78h: the keyboard from the window's messages, the
@@ -51,6 +54,9 @@ static const DWORD SH_FUNC_INPUT    = 0x10CC28B0;   // thiscall(key, action, del
 static const DWORD SH_FUNC_PAUSE    = 0x10BC3170;   // EPlayerController eventPauseGame: thiscall(bool) ret 4
 static const DWORD SH_FUNC_PAUSED   = 0x10BC31C0;   // ... eventIsGamePaused: thiscall() -> bool
 static const int   SH_CTRL_FOV      = 0x2BC;        // PlayerController.FovAngle (the view's field of view)
+static const DWORD SH_FUNC_RAND     = 0x10F31B61;   // rand(): call _getptd, then its seed at +14h
+static const DWORD SH_FUNC_GETPTD   = 0x10F38168;   // _getptd: cdecl() -> the thread's C runtime data
+static const BYTE  SH_RAND_BYTES[9] = {0x8B, 0x48, 0x14, 0x69, 0xC9, 0xFD, 0x43, 0x03, 0x00};   // at rand + 5
 static const DWORD SH_SITE_HORPLUS  = 0x10AC29A7;   // FCameraSceneNode: its UpdateMatrices call (call rel32), where
                                                     // Enhanced SCCT widens the field of view for wide screens
 
@@ -106,6 +112,8 @@ static struct {
     float pitch, yaw;           // Unreal units
     float startLoc[3], startPitch, startYaw, startFocal;
     int   paused;               // PauseGame(true) was called by us
+    DWORD randSeed;             // rand()'s seed at the start (put back after every frame)
+    int   randHeld;
     int   vision, startVision;  // kShRendMap[]: the vision mode shown, and the game's at the start
     int   rendOff;              // PlayerController.RendMap (the game's own value restored at the end)
     int   rendStart;
@@ -208,6 +216,19 @@ static float ShFovOf(float focal) { return 2.0f * atanf(18.0f / focal) * 180.0f 
 static float ShFocalOf(float fov) { return 18.0f / tanf(fov * 0.5f * SH_PI / 180.0f); }
 
 // ---------------------------------------------------------------------------------- the game
+
+// rand()'s seed (this thread's), 0: the game's rand not as known.
+static DWORD* ShRandSeed() {
+    static int s_ok = -1;
+    if (s_ok < 0) {
+        s_ok = Check(SH_FUNC_RAND + 5, SH_RAND_BYTES, sizeof SH_RAND_BYTES) ? 1 : 0;
+        if (!s_ok) RLog("screenshot mode: rand not matching (flickering lights not held)");
+    }
+    if (!s_ok) return 0;
+    typedef BYTE* (__cdecl *GetPtdFn)();
+    BYTE* ptd = ((GetPtdFn)VA(SH_FUNC_GETPTD))();
+    return ptd ? (DWORD*)(ptd + 0x14) : 0;
+}
 
 static void ShPauseGame(int pause) {
     void* c = g_shot.ctrl;
@@ -395,6 +416,8 @@ static void ShStart() {
     g_shot.active = 1;
     g_shot.paused = 0;
     if (!ShGamePaused()) { ShPauseGame(1); g_shot.paused = 1; }
+    g_shot.randHeld = 0;
+    if (DWORD* seed = ShRandSeed()) { g_shot.randSeed = *seed; g_shot.randHeld = 1; }
     RLog("screenshot mode: on (%s)", ShGamePaused() ? "game paused" : "the game's pause not set, the level held");
 }
 
@@ -406,6 +429,7 @@ static void ShStop() {
     if (g_shot.fishEye != g_shot.fishStart) RsSetFishEye(!g_shot.fishStart);   // (settings_page.inc)
     if (g_shot.paused) ShPauseGame(0);
     g_shot.paused = 0;
+    g_shot.randHeld = 0;
     g_shot.drag = 0;
     RLog("screenshot mode: off");
 }
@@ -1328,6 +1352,8 @@ static void ShCapture(IDirect3DDevice9* d) {
 // it (the HUD, the menus and the subtitles under it).
 static void Shot_OnPresent(IDirect3DDevice9* d) {
     if (!g_shot.active) return;
+    if (g_shot.randHeld)                                  // (the next frame's random picks as this one's)
+        if (DWORD* seed = ShRandSeed()) *seed = g_shot.randSeed;
     LARGE_INTEGER now, freq;
     QueryPerformanceCounter(&now);
     QueryPerformanceFrequency(&freq);

@@ -286,7 +286,8 @@ static const int RS_TAB_X2[2] = {142, 142 + RS_TAB_STEP};            // ENHANCED
 // A category's button opens its page (as Display's ADVANCED does: the page in place of this one);
 // the page's BACK button opens its parent's page.
 static const int RS_VALUE_X     = 534;   // checkbox values; checkboxes at RS_VALUE_X - 30
-static const int RS_LIST_X      = 290;   // dropdown buttons (275 wide)
+static const int RS_LIST_X      = 355;   // dropdown buttons, RS_LIST_W wide (the longest label: Portuguese's
+static const int RS_LIST_W      = 210;   // QUALIDADE DOS REFLEXOS; the game's are 275 wide, ending where these do)
 static const int RS_ITEM_X      = 56;    // the categories' buttons: RS_ITEM_W wide
 static const int RS_ITEM_W      = 510;
 static const int RS_ITEM_STEP   = 30;
@@ -317,7 +318,8 @@ struct RsRowDef {
     const char* key;     // element names: L_<key>, L_<key>Value, B_<key> / S_<key> / B_<key> + Lst_<key> + Slider_<key>
     RsKind kind;
     const char* label;   // English label (the translations: Localization\Remastered.<lang>)
-    int rangeMax;        // sliders: rangeMin..rangeMax; lists: items shown at once
+    int rangeMax;        // sliders: rangeMin..rangeMax; lists: items shown at once (4 at most with a
+                         // scrollbar: its track is the game's FPS LIMIT list's, made for 4)
     int rangeMin;
     int cat;             // RS_CATS; -1: the REMASTERED page itself (above the categories)
     int col;             // 0: the whole row / its left half (first third); 1, 2: the right half (second,
@@ -326,8 +328,8 @@ struct RsRowDef {
 };
 
 static const RsRowDef RS_ROWS[] = {
-    {"RsTextLanguage",     RS_LIST,   "TEXT LANGUAGE", 6, 0, -1, 0, 0},
-    {"RsAudioLanguage",    RS_LIST,   "AUDIO LANGUAGE", 6, 0, -1, 0, 0},
+    {"RsTextLanguage",     RS_LIST,   "TEXT LANGUAGE", 4, 0, -1, 0, 0},
+    {"RsAudioLanguage",    RS_LIST,   "AUDIO LANGUAGE", 4, 0, -1, 0, 0},
     {"RsPyramidSize",      RS_LIST,   "PYRAMID SIZE", 5, 0, -1, 0, 0},
     {"RsReflections",      RS_LIST,   "REFLECTION QUALITY", 5, 0, -1, 0, "ReflectionQuality"},
     {"RsShoulderLight",    RS_CHECK,  "REACTIVE SHOULDER LIGHT", 0, 0, -1, 0, 0},
@@ -460,6 +462,53 @@ static int RsRowsTop(int cat) {
     return (RS_CONTENT_Y + RsRoomBottom(cat) - RsContentHeight(cat)) / 2 - 3;
 }
 
+// A page's darker panel and its lines (black, stroke10 / stroke1 above / under it) from top to
+// bottom; they open from its middle.
+static void RsSetPanel(MgNode& page, int panelTop, int panelBottom) {
+    const int mid = (panelTop + panelBottom) / 2;
+    for (const char* name : {"black", "stroke10", "stroke1"})
+        if (MgNode* n = MgChild(page, name)) {
+            std::vector<MgNode*> ks = MgKeyframes(*n);
+            if (ks.empty()) continue;
+            MgSet(*ks.front(), "TOP", std::to_string(mid));
+            MgSet(*ks.front(), "BOTTOM", std::to_string(mid + 1));
+            const int t0 = name[0] == 'b' ? panelTop : !strcmp(name, "stroke10") ? panelTop - 1 : panelBottom;
+            const int t1 = name[0] == 'b' ? panelBottom : t0 + 1;
+            MgSet(*ks.back(), "TOP", std::to_string(t0));
+            MgSet(*ks.back(), "BOTTOM", std::to_string(t1));
+        }
+}
+
+// Enhanced's ENHANCED page as ours: its rows (checkboxes, 32 apart: a label 4 under each row's top)
+// in the middle of its room (the tab rows down to the SAVE row's line), its panel sized to them.
+static void RsCenterEnhanced(MgNode& page) {
+    std::vector<MgNode*> kids = MgChildren(page);
+    int first = 10000, last = -1;
+    for (MgNode* k : kids) {
+        const std::string name = MgVal(*k, "NAME");
+        int top;
+        if (k->tag != "TEXT" || name == "L_Title" || (name.size() > 5 && !name.compare(name.size() - 5, 5, "Value")) ||
+            !MgTop(*k, top) || top < RS_CONTENT_Y || top >= RS_MAIN_BOTTOM)
+            continue;
+        if (top < first) first = top;
+        if (top > last) last = top;
+    }
+    if (last < 0) return;
+    const int t0 = first - 4;                             // the first row's top
+    const int h = last - first + 24 - 3;                  // (RsContentHeight: the last row's 24, a check row's)
+    const int rowsTop = (RS_CONTENT_Y + RS_MAIN_BOTTOM - h) / 2 - 3;
+    const int dy = rowsTop - t0;
+    for (MgNode* k : kids) {
+        const std::string name = MgVal(*k, "NAME");
+        int top;
+        if (name == "L_Title" || !MgTop(*k, top) || top < RS_CONTENT_Y || top >= RS_MAIN_BOTTOM) continue;
+        if (k->tag == "TEXT" || k->tag == "CHECKBOXINST" || k->tag == "LIST" || k->tag == "SLIDER" ||
+            (k->tag == "BUTTONINST" && name != "B_Save" && name != "B_Reset"))
+            MgMove(*k, 0, dy);
+    }
+    RsSetPanel(page, rowsTop + 3 - RS_PANEL_PAD, rowsTop + 3 + h + RS_PANEL_PAD);
+}
+
 // The panel's top and bottom on a page (cat -1: the REMASTERED page).
 static void RsPanel(int cat, int& top, int& bottom) {
     top = RsRowsTop(cat) + 3 - RS_PANEL_PAD;
@@ -581,7 +630,7 @@ static void RsRowElems(int row, std::vector<RsElem>& out) {
         out.push_back({RsName("L_", r.key), RS_E_LABEL, true, {56, t + 4, RS_LIST_X - 10, t + 24}});
         out.push_back({RsName("B_", r.key), RS_E_CONTROL, false, {RS_LIST_X, t + 5, 0, 0}});
         out.push_back({RsName("Lst_", r.key), RS_E_POPUP, false, {RS_LIST_X, t + 23, 0, 0}});
-        out.push_back({RsName("Slider_", r.key), RS_E_POPUP, false, {RS_LIST_X + 260, t + 24, 0, 0}});
+        out.push_back({RsName("Slider_", r.key), RS_E_POPUP, false, {RS_LIST_X + RS_LIST_W - 15, t + 24, 0, 0}});
     }
 }
 
@@ -787,7 +836,7 @@ static bool RsBuildOptionsMenu(const std::string& in, std::string& out, std::str
     }
     RsTemplates t;
     const char* need[] = {"L_SkipIntro", "L_SkipIntroValue", "B_SkipIntro"};
-    enum { N = 18 };
+    enum { N = 21 };
     MgNode* src[N] = {MgChild(*enhanced, need[0]), MgChild(*enhanced, need[1]), MgChild(*enhanced, need[2]),
                       MgChild(*sounds, "L_Music"), MgChild(*sounds, "S_Music"), MgChild(*sounds, "L_MusicValue"),
                       MgChild(*display, "L_FPSLimit"), MgChild(*display, "B_FPSLimit"),
@@ -795,13 +844,24 @@ static bool RsBuildOptionsMenu(const std::string& in, std::string& out, std::str
                       MgChild(*display, "B_EmptyCatchAllButton"), MgChild(*sounds, "B_Enhanced"),
                       RsFindTop(*pkg, "Area", "A_surface"), MgChild(*sounds, "B_VoiceOptions"), MgChild(*display, "B_Advanced"),
                       RsFindTop(*pkg, "Button", "B_TabItem"), RsFindTop(*pkg, "Area", "A_TabPress"),
-                      RsFindTop(*pkg, "Button", "B_MainItem7")};
+                      RsFindTop(*pkg, "Button", "B_MainItem7"),
+                      RsFindTop(*pkg, "Button", "B_common"), RsFindTop(*pkg, "Button", "B_common2"),
+                      RsFindTop(*pkg, "Area", "A_DropDownHeaderFooter")};
     for (int i = 0; i < N; i++)
         if (!src[i]) { why = "template " + std::to_string(i) + " missing"; return false; }
     if (!MgGet(*src[14], "EVENTHANDLERS")) { why = "ADVANCED opens no page"; return false; }
     t.checkLabel = *src[0]; t.checkValue = *src[1]; t.check = *src[2];
     t.sliderLabel = *src[3]; t.slider = *src[4]; t.sliderValue = *src[5];
     t.listLabel = *src[6]; t.listButton = *src[7]; t.list = *src[8]; t.listSlider = *src[9];
+    // the dropdowns narrower (RS_LIST_W): their button, list rows and list edges (made narrower
+    // copies of the game's), room for the labels on their left
+    MgNode listButtonNarrow = RsWiden(*src[18], "B_RsList", RS_LIST_W - 275);
+    MgNode listItemNarrow = RsWiden(*src[19], "B_RsListItem", RS_LIST_W - 275);
+    MgNode listEdgeNarrow = RsWiden(*src[20], "A_RsListEdge", RS_LIST_W - 275);
+    MgSetLink(t.listButton, MgCrc("B_RsList"));
+    if (MgNode* l = MgGet(t.list, "ITEMLINK")) MgSet(*l, "AREA", std::to_string(MgCrc("B_RsListItem")));
+    for (const char* edge : {"HEADERLINK", "FOOTERLINK"})
+        if (MgNode* l = MgGet(t.list, edge)) MgSet(*l, "AREA", std::to_string(MgCrc("A_RsListEdge")));
     t.catchAll = *src[10];
     // the wide button: VOICE OPTIONS' (its template made wide), opening a page as ADVANCED does
     MgNode wideItem = RsWiden(*src[17], "B_RsItemWide", RS_ITEM_W - 229);
@@ -833,6 +893,7 @@ static bool RsBuildOptionsMenu(const std::string& in, std::string& out, std::str
             MgNeighbors(tab, MgCrc("B_Display"), 0, 0, 0);
         }
         if (!RsSecondRow(*page, &tab, page == enhanced ? "ENHANCED" : 0)) { why = std::string("no tab line on ") + name; return false; }
+        if (page == enhanced) RsCenterEnhanced(*page);
         pages++;
     }
 
@@ -862,18 +923,7 @@ static bool RsBuildOptionsMenu(const std::string& in, std::string& out, std::str
         MgRename(page, RsPageName(p));
         int panelTop, panelBottom;                        // its darker panel and lines around the content
         RsPanel(p - 1, panelTop, panelBottom);
-        const int mid = (panelTop + panelBottom) / 2;     // (they open from the middle)
-        for (const char* name : {"black", "stroke10", "stroke1"})
-            if (MgNode* n = MgChild(page, name)) {
-                std::vector<MgNode*> ks = MgKeyframes(*n);
-                if (ks.empty()) continue;
-                MgSet(*ks.front(), "TOP", std::to_string(mid));
-                MgSet(*ks.front(), "BOTTOM", std::to_string(mid + 1));
-                const int t0 = name[0] == 'b' ? panelTop : !strcmp(name, "stroke10") ? panelTop - 1 : panelBottom;
-                const int t1 = name[0] == 'b' ? panelBottom : t0 + 1;
-                MgSet(*ks.back(), "TOP", std::to_string(t0));
-                MgSet(*ks.back(), "BOTTOM", std::to_string(t1));
-            }
+        RsSetPanel(page, panelTop, panelBottom);
         std::vector<std::string> chain;
         if (p) {
             if (MgNode* title = MgChild(page, "L_Title")) MgSet(*title, "STRING", RS_CATS[p - 1].label);
@@ -974,9 +1024,12 @@ static bool RsBuildOptionsMenu(const std::string& in, std::string& out, std::str
     for (size_t i = 0; i < children->kids.size(); i++)
         if (&children->kids[i] == enhanced) at = i + 1;
     children->kids.insert(children->kids.begin() + at, ours.begin(), ours.end());
-    for (const MgNode* add : {&wideTab, &widePress, &wideItem, &halfItem, &narrowTrack, &halfTrack}) {   // the new templates after the ones they copy
+    for (const MgNode* add : {&wideTab, &widePress, &wideItem, &halfItem, &narrowTrack, &halfTrack, &listButtonNarrow,
+                              &listItemNarrow, &listEdgeNarrow}) {   // the new templates after the ones they copy
         const std::string of = add == &wideTab ? "B_TabItem" : add == &widePress ? "A_TabPress"
-                               : add == &wideItem || add == &halfItem ? "B_MainItem7" : "A_surface";   // (tracks)
+                               : add == &wideItem || add == &halfItem ? "B_MainItem7"
+                               : add == &listButtonNarrow ? "B_common" : add == &listItemNarrow ? "B_common2"
+                               : add == &listEdgeNarrow ? "A_DropDownHeaderFooter" : "A_surface";   // (tracks)
         for (size_t i = 0; i < children->kids.size(); i++)
             if (children->kids[i].tag != "Page" && MgVal(children->kids[i], "NAME") == of) {
                 children->kids.insert(children->kids.begin() + i + 1, *add);
