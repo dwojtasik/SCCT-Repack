@@ -63,6 +63,7 @@ static int  Refl_Drawing();
 static bool Refl_MapCopy(IDirect3DDevice9* d, IDirect3DSurface9** s, IDirect3DSurface9** ds);
 static IDirect3DBaseTexture9* Refl_MapTex(DWORD st, IDirect3DBaseTexture9* t);
 static bool Refl_ProbeBegin(IDirect3DDevice9* d);
+static void Refl_OnDraw(IDirect3DDevice9* d);
 static void Refl_ProbeEnd(IDirect3DDevice9* d);
 
 // ---------------------------------------------------------------------------- render target roles
@@ -681,6 +682,7 @@ static HRESULT MoonDraw(IDirect3DDevice9* d, F draw) {
 }
 
 static HRESULT __stdcall H_DrawPrimitive(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT s, UINT c) {
+    Refl_OnDraw(d);           // (reflections.inc: the materials' gloss)
     const HRESULT hr = MoonDraw(d, [&] { return GlowDraw(d, c, [&] { return o_DrawPrimitive(d, t, s, c); }); });
     if (g_psSmokeDraw && !g_internal) SmokeMirror(d, [&] { o_DrawPrimitive(d, t, s, c); });
     if (Refl_ProbeBegin(d)) { o_DrawPrimitive(d, t, s, c); Refl_ProbeEnd(d); }   // (reflections.inc: the planes)
@@ -689,6 +691,7 @@ static HRESULT __stdcall H_DrawPrimitive(IDirect3DDevice9* d, D3DPRIMITIVETYPE t
 
 static HRESULT __stdcall H_DrawIndexedPrimitive(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT b, UINT mi, UINT nv, UINT si, UINT pc) {
     Shoulder_OnDraw(d);
+    Refl_OnDraw(d);           // (reflections.inc: the materials' gloss)
     const HRESULT hr =
         MoonDraw(d, [&] { return GlowDraw(d, pc, [&] { return o_DrawIndexedPrimitive(d, t, b, mi, nv, si, pc); }); });
     if (g_psSmokeDraw && !g_internal) SmokeMirror(d, [&] { o_DrawIndexedPrimitive(d, t, b, mi, nv, si, pc); });
@@ -871,6 +874,59 @@ static HRESULT __stdcall H_CreateDevice(IDirect3D9* d3d, UINT a, D3DDEVTYPE t, H
         Dof_OnCreateDevice(*dev);
     }
     return hr;
+}
+
+// The game's full-screen passes (night vision...) draw a clip-space quad that leaves the top row and
+// the left column of the screen partly uncovered under MSAA: their old samples stay, a green line
+// at the top and at the left in night vision (spread by the depth of field in the screenshot mode).
+// Without Enhanced SCCT (its ScreenQuadCoverage, MIT, Joshhhuaaa, does the same): the vertex shader
+// of those passes (the render device's shader table, entry 47) is replaced, before the device makes
+// it, by one drawing the quad three times larger with the same texture coordinates (the viewport
+// clips it back to the screen):
+//   def c95, 3, 3, 0, 0 / dcl_position v0
+//   mad r0.xy, v0, c0.w, -c0.z (the game's position) / mul r0.xy, r0, c95 / mov oPos.xy, r0
+//   mov oPos.zw, c0.z / rcp r1.x, c0.w / add r0.xy, r0, c0.z / mul r0.xy, r0, r1.x (v0 of it)
+//   mad oTn.xy, r0, c(20 + n).xy, c(20 + n).zw (n = 0..3)
+static const DWORD SQ_SHADER_ENTRY = 0x111C80B4;   // vertex shader table (0x111C7FF8) entry 47
+static const DWORD SQ_STOCK[] = {
+    0xFFFE0101,
+    0x0000001F, 0x80000000, 0x900F0000,
+    0x00000004, 0xC0030000, 0x90540000, 0xA0FF0000, 0xA1AA0000,
+    0x00000001, 0xC00C0000, 0xA0AA0000,
+    0x00000004, 0xE0030000, 0x90E40000, 0xA0540014, 0xA0FE0014,
+    0x00000004, 0xE0030001, 0x90E40000, 0xA0540015, 0xA0FE0015,
+    0x00000004, 0xE0030002, 0x90E40000, 0xA0540016, 0xA0FE0016,
+    0x00000004, 0xE0030003, 0x90E40000, 0xA0540017, 0xA0FE0017,
+    0x0000FFFF,
+};
+static const DWORD SQ_COVERING[] = {
+    0xFFFE0101,
+    0x00000051, 0xA00F005F, 0x40400000, 0x40400000, 0x00000000, 0x00000000,
+    0x0000001F, 0x80000000, 0x900F0000,
+    0x00000004, 0x80030000, 0x90540000, 0xA0FF0000, 0xA1AA0000,
+    0x00000005, 0x80030000, 0x80540000, 0xA054005F,
+    0x00000001, 0xC0030000, 0x80540000,
+    0x00000001, 0xC00C0000, 0xA0AA0000,
+    0x00000006, 0x80010001, 0xA0FF0000,
+    0x00000002, 0x80030000, 0x80540000, 0xA0AA0000,
+    0x00000005, 0x80030000, 0x80540000, 0x80000001,
+    0x00000004, 0xE0030000, 0x80540000, 0xA0540014, 0xA0FE0014,
+    0x00000004, 0xE0030001, 0x80540000, 0xA0540015, 0xA0FE0015,
+    0x00000004, 0xE0030002, 0x80540000, 0xA0540016, 0xA0FE0016,
+    0x00000004, 0xE0030003, 0x80540000, 0xA0540017, 0xA0FE0017,
+    0x0000FFFF,
+};
+
+static void ApplyScreenQuadCoverage() {
+    if (g_cfg.enhanced) return;                          // (Enhanced SCCT's own)
+    const DWORD* entry = *(const DWORD**)VA(SQ_SHADER_ENTRY);
+    if (entry == SQ_COVERING) return;
+    if (!entry || memcmp(entry, SQ_STOCK, sizeof SQ_STOCK) != 0) {
+        RLog("screen quad: the full-screen passes' vertex shader not the game's, left (edge lines in night vision)");
+        return;
+    }
+    const DWORD p = (DWORD)SQ_COVERING;
+    WriteMem(VA(SQ_SHADER_ENTRY), &p, 4);
 }
 
 static IDirect3D9* WINAPI H_Direct3DCreate9(UINT sdk) {

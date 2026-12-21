@@ -122,12 +122,12 @@ https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
   - Movement was adjusted in FPP (sidestepping, aiming, move on pipes, corner peek).
   - FPP view can be enabled for any difficulty in Remaster.ini with EnableFirstPersonMode=1.
   - Saves are mostly compatible between TPP and FPP ones. There could be initial camera cut to new perspective though.
-- Screenshot mode (`EnableScreenshotMode` in `Remaster.ini`): press F2 in a level to freeze the game and take pictures with a free camera.
+- Screenshot mode (`EnableScreenshotMode` in `Remaster.ini`): press F2 in a level (or the key set in `ScreenshotModeKey`, or bound on the REMASTER tab: click SCREENSHOT MODE KEY and press a key) to freeze the game and take pictures with a free camera.
   - The HUD, menus and subtitles are hidden; game input (pause menu, quick save / load, actions) is blocked until the mode ends.
   - Camera: focal length (field of view), digital zoom, roll, vision mode (normal, night vision, thermal, EMF; the game's own vision keys work too), the goggles' fish-eye effect (starting as the `DisableFishEyeVision` setting is), ISO (brightness and film grain), camera speed.
   - Depth of field: aperture (f/1.4 - f/22) and a focus point (click the picture, or the middle).
   - Color: filters (black & white, sepia, noir, cold, warm, vintage), exposure, contrast, saturation, temperature, tint, vignette.
-  - Controls: right mouse + mouse to look, WASD to move, Q / E down / up, Shift / Ctrl faster / slower, wheel for the camera speed, Tab for the next tab, H to hide the panel, Enter for a screenshot, Esc or F2 to go back to the game.
+  - Controls: right mouse + mouse to look, WASD to move, Q / E down / up, Shift / Ctrl faster / slower, wheel for the camera speed, Tab for the next tab, H to hide the panel, Enter for a screenshot, Esc or the screenshot mode key to go back to the game.
   - Screenshots are saved as PNG (without the panel) in `System\Screenshots`.
   - The panel opens in the bottom right corner (drag it by its title or its help text), keeps its size and place at any resolution and is translated for every supported language.
 - Added new difficulties (`EnableCustomDifficulties` in `Remaster.ini`), listed after the difficulties another mod adds (Enhanced SCCT's ELITE):

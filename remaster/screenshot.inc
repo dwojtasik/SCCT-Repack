@@ -1,8 +1,10 @@
 // ------------------------------------------------------------------------------------------------
-// screenshot.inc - [Gameplay] EnableScreenshotMode: a photo mode on F2.
+// screenshot.inc - [Gameplay] EnableScreenshotMode: a photo mode on its key (ScreenshotModeKey, F2).
 //
-// F2 in a level (the 3D view drawn, no menu up, the game not paused) freezes the game and puts a
-// free camera and a small settings panel on screen; Esc (or F2) goes back to the game.
+// Its key in a level (the 3D view drawn, no menu up, the OPSAT closed, the game not paused, Sam alive,
+// not looking through a sniper scope and in no full-screen interaction: a lock, a keypad, a
+// computer, the optic cable...) freezes the game and puts a free camera and a small settings panel
+// on screen; Esc (or the key) goes back to the game.
 //
 // Freezing: the player controller's PauseGame(true) (the script event the pause and OPSAT menus
 // call, 0x10BC3170) and, while the mode is on, the level ticked for its viewports only (gameplay.inc
@@ -118,6 +120,7 @@ static struct {
     int   rendOff;              // PlayerController.RendMap (the game's own value restored at the end)
     int   rendStart;
     int   fishEye, fishStart;   // the goggles' fish-eye warp on (the REMASTERED setting at the start, put back at the end)
+    int   grain;                // VISION GRAIN: the vision modes' grain shown (on at first)
     BYTE  visKey[256];          // keys bound to the game's vision modes: 1 night vision, 2 thermal, 3 EMF
     int   startEyes;            // first person, the view at Sam's eyes at the start: his head hidden till the camera leaves it
     FILETIME visIniTime;
@@ -242,12 +245,73 @@ static int ShGamePaused() {
     return ((ShPausedFn)VA(SH_FUNC_PAUSED))(c) & 1;
 }
 
+// The OPSAT open (the Magma C++ object's +C5Ch, stats.inc ST_FUNC_TOGGLE's this; +1Dh: open). It
+// does not pause the game.
+static int ShOpsatOpen() {
+    BYTE* m = (BYTE*)g_magmaCpp;
+    if (!m || ((DWORD)m & 3) || !ReadableMem(m + 0xC5C, 0x20)) return 0;
+    return m[0xC5C + 0x1D] != 0;
+}
+
+// Sam in a full-screen interaction that holds him (the controller's state, first_person.inc
+// FpStateKind): a lock, a keypad, a keyboard or computer, the optic cable, a retinal scanner, a bomb...
+// (the sticky camera, an interrogation, aiming: not); the EEV only while it works a computer or hacks
+// at a distance (its EEEV's eCurrentAction: eEEVActions_RemoteAccess 2, _DistanceHack 3; scanning
+// and laser designation: not).
+static int ShInteracting() {
+    static const wchar_t* const kStates[] = {
+        L"s_PickLock", L"s_KeyPadInteract", L"s_KeyPadInteractHanged", L"s_Keyboard", L"s_Computer",
+        L"s_OpticCable", L"s_HackWire", L"s_RetinalScanner", L"s_ScanFiles", L"s_DefuseBomb",
+        L"s_DefuseObject", L"s_Dead", L"s_DeadLast", L"s_Dying", L"s_coopViewSharing",
+    };
+    void* c = g_shot.ctrl;
+    if (!c || !ObjPtrOk(c)) return 0;
+    FpStateKind(c);
+    for (const wchar_t* st : kStates)
+        if (!_wcsicmp(g_fpState, st)) return 1;
+    if (!_wcsicmp(g_fpState, L"s_EEV"))
+        if (void* eev = LoObjProp(c, L"EEV")) {
+            const int off = BhPropOffset(eev, L"eCurrentAction", L"ByteProperty");
+            if (off > 0) {
+                const BYTE action = *((BYTE*)eev + off);
+                if (action == 2 || action == 3) return 1;
+            }
+        }
+    return 0;
+}
+
+// Sam dead (the ragdoll, MISSION FAILED): the controller's pawn (Pawn, else its EPawn) gone, or its
+// Health at 0.
+static int ShSamDead() {
+    void* c = g_shot.ctrl;
+    if (!c || !ObjPtrOk(c)) return 1;
+    void* pawn = LoObjProp(c, L"Pawn");
+    if (!pawn) pawn = LoObjProp(c, L"EPawn");
+    if (!pawn) return 1;
+    static void* s_cls;
+    static int s_off = -1;
+    void* cls = *(void**)((BYTE*)pawn + 0x24);
+    if (cls != s_cls) { s_cls = cls; s_off = BhPropOffset(pawn, L"Health", L"IntProperty"); }
+    return s_off > 0 && *(int*)((BYTE*)pawn + s_off) <= 0;
+}
+
+// Sam looking through a sniper scope (s_PlayerSniping and the states made from it: rappelling,
+// split jump, team shoulders...): Sam hidden, the scope's ring and blur on the screen.
+static int ShSniping() {
+    void* c = g_shot.ctrl;
+    if (!c || !ObjPtrOk(c)) return 0;
+    FpStateKind(c);
+    const size_t n = wcslen(g_fpState);
+    return n > 7 && !_wcsicmp(g_fpState + n - 7, L"Sniping");
+}
+
 static int ShCanStart() {
     const DWORD now = GetTickCount();
     if (!g_cfg.screenshotMode || g_shot.active) return 0;
     if (!g_shot.ctrl || now - g_shot.viewAt > 300 || now - g_shot.sceneAt > 300) return 0;   // no 3D view drawn
     if (GameIsLoading() || VideoIsActive()) return 0;
-    if (GameIsPaused() || ShGamePaused()) return 0;     // a menu up (pause, OPSAT...)
+    if (GameIsPaused() || ShGamePaused() || ShOpsatOpen()) return 0;   // a menu up (pause, OPSAT)
+    if (ShSamDead() || ShInteracting() || ShSniping()) return 0;
     return 1;
 }
 
@@ -509,9 +573,10 @@ static void ShKey(int key, int action, float delta) {
         const int was = g_shot.down[key];
         g_shot.down[key] = 1;
         if (was) return;
-        if (g_shot.visKey[key] && key != VK_ESCAPE && key != VK_F2) { ShVisionKey(g_shot.visKey[key]); return; }
+        if (key == g_cfg.screenshotKey) { ShStop(); return; }
+        if (g_shot.visKey[key] && key != VK_ESCAPE) { ShVisionKey(g_shot.visKey[key]); return; }
         switch (key) {
-            case VK_ESCAPE: case VK_F2: ShStop(); return;
+            case VK_ESCAPE: ShStop(); return;
             case 'H': g_shot.uiHidden ^= 1; g_shot.drag = 0; return;
             case VK_RETURN: case VK_F12: g_shot.capture = 1; return;
             case VK_TAB: g_shot.tab = (g_shot.tab + 1) % 3; return;
@@ -537,8 +602,12 @@ static int __attribute__((thiscall)) H_ShInput(void* vp, int key, int action, fl
         }
         return 1;
     }
+    if (action == SH_IST_PRESS && RsCaptureKey(k)) {      // a settings page's key binding waiting for its key
+        g_shot.swallow[k] = 1;
+        return 1;
+    }
     if (action == SH_IST_RELEASE && g_shot.swallow[k]) { g_shot.swallow[k] = 0; return 1; }
-    if (k == VK_F2) {                                   // (the game's ShowDebug: never passed on)
+    if (k == g_cfg.screenshotKey) {                     // (its game function: never passed on; F2's ShowDebug)
         if (action == SH_IST_PRESS) {
             g_shot.swallow[k] = 1;
             if (ShCanStart()) {
@@ -868,13 +937,14 @@ static bool ShIn(float x0, float y0, float x1, float y1) {
 enum { SH_ROW_SLIDER, SH_ROW_LIST, SH_ROW_TOGGLE, SH_ROW_BUTTON };
 struct ShRow { int id; int kind; const char* key; const wchar_t* label; };
 enum {
-    SR_FOCAL = 1, SR_ZOOM, SR_ROLL, SR_SPEED, SR_ISO, SR_CAM_RESET, SR_VISION, SR_FISHEYE,
+    SR_FOCAL = 1, SR_ZOOM, SR_ROLL, SR_SPEED, SR_ISO, SR_CAM_RESET, SR_VISION, SR_GRAIN, SR_FISHEYE,
     SR_DOF, SR_APERTURE, SR_FOCUS,
     SR_FILTER, SR_EXPOSURE, SR_CONTRAST, SR_SATURATION, SR_TEMP, SR_TINT, SR_VIGNETTE, SR_COLOR_RESET,
 };
 static const ShRow kShRows[3][9] = {
     {{SR_FOCAL, SH_ROW_SLIDER, "ShotFocal", L"FOCAL LENGTH"}, {SR_ZOOM, SH_ROW_SLIDER, "ShotZoom", L"DIGITAL ZOOM"},
      {SR_ROLL, SH_ROW_SLIDER, "ShotRoll", L"ROLL"}, {SR_VISION, SH_ROW_LIST, "ShotVision", L"VISION"},
+     {SR_GRAIN, SH_ROW_TOGGLE, "ShotGrain", L"VISION GRAIN"},
      {SR_FISHEYE, SH_ROW_TOGGLE, "ShotFishEye", L"FISH-EYE EFFECT"},
      {SR_ISO, SH_ROW_LIST, "ShotIso", L"ISO"},
      {SR_SPEED, SH_ROW_SLIDER, "ShotSpeed", L"CAMERA SPEED"},
@@ -934,6 +1004,7 @@ static void ShValueText(int id, wchar_t* out, int n) {
         }
         case SR_DOF:        _snwprintf(out, n, L"%ls", s.dof ? ShT("ShotOn", L"ON") : ShT("ShotOff", L"OFF")); break;
         case SR_FISHEYE:    _snwprintf(out, n, L"%ls", g_shot.fishEye ? ShT("ShotOn", L"ON") : ShT("ShotOff", L"OFF")); break;
+        case SR_GRAIN:      _snwprintf(out, n, L"%ls", g_shot.grain ? ShT("ShotOn", L"ON") : ShT("ShotOff", L"OFF")); break;
         case SR_APERTURE:   _snwprintf(out, n, L"f/%g", kShAperture[s.aperture]); break;
         case SR_FOCUS:      _snwprintf(out, n, L"%ls", s.autofocus ? ShT("ShotFocusMiddle", L"MIDDLE") :
                                                        ShT("ShotFocusPoint", L"POINT CLICKED")); break;
@@ -959,6 +1030,7 @@ static void ShStep(int id, int dir) {
         case SR_FOCUS:    s.autofocus ^= 1; return;
         case SR_DOF:      s.dof ^= 1; return;
         case SR_FISHEYE:  g_shot.fishEye ^= 1; RsSetFishEye(!g_shot.fishEye); return;
+        case SR_GRAIN:    g_shot.grain ^= 1; return;
     }
     float lo, hi;
     int lg;
@@ -978,6 +1050,7 @@ static void ShButton(int id) {
             g_shot.set.iso = 0;
             g_shot.vision = g_shot.startVision;
             if (g_shot.fishEye != g_shot.fishStart) { g_shot.fishEye = g_shot.fishStart; RsSetFishEye(!g_shot.fishEye); }
+            g_shot.grain = 1;
             return;
         case SR_COLOR_RESET: ShColorDefaults(); return;
     }
@@ -1073,7 +1146,7 @@ static bool ShPanel() {
         if (hov) ShQuad(rx0, ry, rx1, ry + rowH - floorf(4 * s), 0x18FFFFFF);
         ShText(rx0 + floorf(6 * s), ry + floorf(4 * s), label, SH_DIM);
         ShValueText(row.id, val, 96);
-        const bool disabled = tab == 1 && row.id != SR_DOF && !g_shot.set.dof;
+        const bool disabled = (tab == 1 && row.id != SR_DOF && !g_shot.set.dof) || (row.id == SR_GRAIN && !g_shot.vision);
         const float sy = ry + floorf(4 * s) + lh + floorf(9 * s);   // the second line's middle
         if (row.kind == SH_ROW_SLIDER) {
             float lo, hi;
@@ -1092,7 +1165,8 @@ static bool ShPanel() {
             if (hov && g_shot.wheel) { ShStep(row.id, g_shot.wheel > 0 ? 1 : -1); g_shot.wheel = 0; }
         } else {
             // a list / toggle: the value between two arrows; a click left of the middle goes back
-            const bool on = row.id == SR_DOF ? g_shot.set.dof != 0 : row.id == SR_FISHEYE ? g_shot.fishEye != 0 : false;
+            const bool on = row.id == SR_DOF ? g_shot.set.dof != 0 : row.id == SR_FISHEYE ? g_shot.fishEye != 0 :
+                            row.id == SR_GRAIN ? g_shot.grain != 0 : false;
             const DWORD vc = disabled ? SH_DIM : (row.kind == SH_ROW_TOGGLE && on ? SH_ACCENT : SH_TEXT);
             const float mid = (rx0 + rx1) * 0.5f, vy = sy - lh * 0.5f, half = ShTextW(val, 0) * 0.5f + floorf(22 * s);
             ShText(mid, vy, val, vc, 0, 1);
@@ -1390,8 +1464,79 @@ static void Shot_OnPresent(IDirect3DDevice9* d) {
     bb->Release();
 }
 
+// VISION GRAIN off: the grain of night vision, EMF vision (an overlay added over the picture, the
+// noise texture on stage 0) and thermal vision (in its picture, stage 2) made even. Each pass puts
+// its grain's place on the screen in two vertex shader constants, (x scale, y scale, offset, -) a
+// row, rolled each frame (a turn, two offsets: remaster.cpp kNoiseSites): their scales made 0, every
+// pixel reads the noise at one place; and the noise's smallest mip (MAXMIPLEVEL, put back after the
+// pass's draw) is its average: no grain, the picture as bright as with it.
+struct ShGrainPass { DWORD constSite, drawSite; BYTE drawOp[6]; DWORD stage; };
+static const ShGrainPass kShGrain[3] = {
+    {0x10CA267D, 0x10CA27AC, {0xFF, 0x91, 0x44, 0x01, 0x00, 0x00}, 0},   // night vision: DrawPrimitive
+    {0x10C9B06C, 0x10C9B1C1, {0xFF, 0x90, 0x44, 0x01, 0x00, 0x00}, 2},   // thermal: DrawPrimitive
+    {0x10C9A3A9, 0x10C9A49B, {0xFF, 0x91, 0x48, 0x01, 0x00, 0x00}, 0},   // EMF: DrawIndexedPrimitive
+};
+
+static bool ShGrainOff() { return g_shot.active && !g_shot.grain; }
+
+static HRESULT __stdcall H_ShGrainConst(IDirect3DDevice9* d, UINT reg, const float* c, UINT n) {
+    if (!ShGrainOff() || n != 2 || !c) return d->SetVertexShaderConstantF(reg, c, n);
+    float k[8];
+    memcpy(k, c, sizeof k);
+    k[0] = k[1] = k[4] = k[5] = 0.0f;
+    return d->SetVertexShaderConstantF(reg, k, n);
+}
+
+template <int P>
+static void ShGrainMip(IDirect3DDevice9* d, DWORD* old) {
+    if (old[1]) d->SetSamplerState(kShGrain[P].stage, D3DSAMP_MAXMIPLEVEL, old[0]);
+    else if (d->GetSamplerState(kShGrain[P].stage, D3DSAMP_MAXMIPLEVEL, old) == D3D_OK) {
+        old[1] = 1;
+        d->SetSamplerState(kShGrain[P].stage, D3DSAMP_MAXMIPLEVEL, 15);
+    }
+}
+
+template <int P>
+static HRESULT __stdcall H_ShGrainDraw(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b) {
+    if (!ShGrainOff()) return d->DrawPrimitive(t, a, b);
+    DWORD old[2] = {0, 0};
+    ShGrainMip<P>(d, old);
+    const HRESULT hr = d->DrawPrimitive(t, a, b);
+    if (old[1]) ShGrainMip<P>(d, old);
+    return hr;
+}
+
+static HRESULT __stdcall H_ShGrainDrawIndexed(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT base, UINT lo, UINT nv,
+                                              UINT start, UINT count) {
+    if (!ShGrainOff()) return d->DrawIndexedPrimitive(t, base, lo, nv, start, count);
+    DWORD old[2] = {0, 0};
+    ShGrainMip<2>(d, old);
+    const HRESULT hr = d->DrawIndexedPrimitive(t, base, lo, nv, start, count);
+    if (old[1]) ShGrainMip<2>(d, old);
+    return hr;
+}
+
+static void ShApplyGrainHooks() {
+    static const BYTE kConstOp[6] = {0xFF, 0x91, 0x78, 0x01, 0x00, 0x00};   // call [ecx+178h] (SetVertexShaderConstantF)
+    void* const draws[3] = {(void*)H_ShGrainDraw<0>, (void*)H_ShGrainDraw<1>, (void*)H_ShGrainDrawIndexed};
+    for (int p = 0; p < 3; p++) {
+        const ShGrainPass& g = kShGrain[p];
+        if (!Check(g.constSite, kConstOp, 6) || !Check(g.drawSite, g.drawOp, 6)) {
+            RLog("screenshot mode: vision grain pass %d changed by another mod, its grain always shown", p);
+            continue;
+        }
+        static const BYTE nop = 0x90;
+        PatchRel32(g.constSite, 0xE8, (void*)H_ShGrainConst);
+        WriteMem(VA(g.constSite) + 5, &nop, 1);
+        PatchRel32(g.drawSite, 0xE8, draws[p]);
+        WriteMem(VA(g.drawSite) + 5, &nop, 1);
+    }
+}
+
 static void ApplyScreenshotHooks() {
     if (!g_cfg.screenshotMode) return;
+    g_shot.grain = 1;
+    ShApplyGrainHooks();
     const DWORD cur = *(DWORD*)VA(SH_VP_VTBL_INPUT);
     if (cur != VA(SH_FUNC_INPUT)) RLog("screenshot mode: viewport input changed by another mod (chained)");
     if (!cur) { g_cfg.screenshotMode = 0; return; }

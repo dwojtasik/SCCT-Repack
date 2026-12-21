@@ -24,7 +24,10 @@
 //   - the pass's shader reads them (RfPatch) for every surface facing up ON a plane (within
 //     RF_ON_PLANE of its height, faded out by RF_OFF_PLANE), at the pixel's own place: the
 //     reflection as it is; a slope, uneven ground, a surface at no plane's height keeps the game's
-//     cubemap; the material's strength, specular mask and fresnel kept.
+//     cubemap; the material's strength, specular mask and fresnel kept. As glossy as the material is:
+//     its gloss (Gloss Level + the normal map's alpha x Gloss Strength, from its lit pass: Refl_OnDraw)
+//     against the glossiest reflecting material's: a rough one (stone around a pool, a broad
+//     highlight) keeps its cubemap, and is no floor for a plane either (the probe weighs it alike).
 // The heights and points are the world's: from the eye the game's shaders see (the view actor's
 // Location: in the screenshot mode Sam's view, not the free camera's) and the view's own
 // projection, so the reflections stay in place as the camera moves.
@@ -72,7 +75,7 @@ static struct RfState {
     IDirect3DTexture9* probeTex[RF_PROBE_RING] = {};
     IDirect3DSurface9* probeSurf[RF_PROBE_RING] = {};
     IDirect3DSurface9* probeSys = 0;
-    std::map<int, IDirect3DPixelShader9*> probePS;   // the probe's shader of each variant (RfProbeKey; 0: not made)
+    std::map<std::vector<DWORD>, IDirect3DPixelShader9*> probePS;   // the probe's shader of each variant (by its code; 0: not made)
     int probeFailed = 0;
     DWORD probeFrame[RF_PROBE_RING] = {};   // g_frameNo drawn in (0: not)
     float probeEyeZ[RF_PROBE_RING] = {};
@@ -282,6 +285,12 @@ static IDirect3DBaseTexture9* Refl_MapTex(DWORD st, IDirect3DBaseTexture9* t) {
 //     mul r23.x, r22.y, c202.x / mul r23.z, r22.y, c203.x     (x on)
 //     mul r23.x, r23.x, r25.x / mul r23.z, r23.z, r25.z       (x on that plane: else the cubemap)
 //     cmp r22.x, r22.w, r23.x, c202.w / cmp r22.z, r22.w, c203.y, r23.z   (the nearer one's only)
+//     max r23.y, vS.x, vS.y / max r23.y, r23.y, vS.z / add r23.y, r23.y, -c204.z
+//     mul_sat r23.y, r23.y, c204.w / mul r22.xz, r22, r23.y   (x its strength: the game's mul rX, rA, vS
+//                                          after the cubemap; none up to RF_WEAK, whole from RF_STRONG)
+//     mad_sat r26.x, rG.w, c205.y, c205.x / mul r22.xz, r22, r26.x   (x its gloss: rG the normal map,
+//                                          its alpha unpacked as the normal; without one mov_sat
+//                                          r26.x, c205.x)
 //     mad rA, r22.x, r21, rA / mad rA, r22.z, r24, rA   (in place of the game's cubemap)
 // A surface on a plane reads that plane's reflection exactly where it is drawn (to the pixel, to the
 // screen's edges); one off every plane (a slope, uneven ground) keeps the game's cubemap.
@@ -289,12 +298,18 @@ static IDirect3DBaseTexture9* Refl_MapTex(DWORD st, IDirect3DBaseTexture9* t) {
 // c200 = the eye's Z (the view the pass sees), plane 0's Z, plane 1's Z, the bias (+: plane 0 only,
 // -: plane 1 only); c201 = 1 / width, 1 / height, 0.5 / width, 0.5 / height of the scene target;
 // c202 = plane 0 on (1 / 0), the least normal Z, 1 / the normal Z blend range, 0; c203 = plane 1 on,
-// 0, 0, 0; c204 = the on-plane ramp (RF_ON_PLANE / RF_OFF_PLANE), 0, 0.
-static const int RF_C = 200, RF_NC = 5, RF_SAMPLER0 = 14, RF_SAMPLER1 = 13, RF_T = 20;
-static const float RF_LEAST_Z = 0.85f, RF_FULL_Z_RANGE = 0.07f;   // facing up: none below normal Z 0.85, whole from 0.92
+// 0, 0, 0; c204 = the on-plane ramp (RF_ON_PLANE / RF_OFF_PLANE), RF_WEAK, 1 / (RF_STRONG - RF_WEAK);
+// c205 = the gloss weight's ramp (Refl_OnDraw).
+static const int RF_C = 200, RF_NC = 6, RF_SAMPLER0 = 14, RF_SAMPLER1 = 13, RF_T = 20;
+// Facing up: none below normal Z 0.996 (5 degrees off), whole from 0.999 (2.5 degrees): floors and
+// water are level; the rolling ground of a lawn, where it crosses a plane's height, is not.
+static const float RF_LEAST_Z = 0.996f, RF_FULL_Z_RANGE = 0.003f;
 // On a plane: whole within RF_ON_PLANE of its height, none from RF_OFF_PLANE (c204 = 1 / (off^2 -
 // on^2), off^2 / (off^2 - on^2): of the height's distance squared).
-static const float RF_ON_PLANE = 8.0f, RF_OFF_PLANE = 16.0f;
+static const float RF_ON_PLANE = 2.0f, RF_OFF_PLANE = 4.0f;
+// The cubemap's strength (its colour's largest part) a material shows a reflection from: none up to
+// RF_WEAK (grass, a faint sheen: its cubemap kept), whole from RF_STRONG.
+static const float RF_WEAK = 0.05f, RF_STRONG = 0.15f;
 // The probe's floors: at least this far below the eye (something facing up moves with the camera
 // about 26 units under it: taken as a floor, the reflection slid with every move of the camera).
 static const float RF_BELOW_EYE = 48.0f;
@@ -312,7 +327,15 @@ struct RfIns { size_t at; int op, len; };
 // A patched shader's inputs (their texcoord usage indices), for its probe: the view (eye - point),
 // and the geometry's normal: the tangent space's rows (texcoord1-3, their Z) or the normal itself
 // (-1: neither, not probed).
-struct RfVar { int view = -1, rows = 0, normal = -1; };
+// The material's gloss (RfGlossWeight): its specular mask's sampler (maskS), its normal map's
+// (glossS, its alpha the gloss map; -1: none) and the texture coordinates' input it is read at
+// (glossIn: its usage index, glossSwz the swizzle; -1: not known, the probe reads no map).
+struct RfVar {
+    int view = -1, rows = 0, normal = -1;
+    int maskS = -1, glossS = -1, glossIn = -1, hasGloss = 0;
+    float glossX = 0, glossY = 0;          // the map's unpacking: its value = alpha x glossX - glossY
+    DWORD glossInDcl = 0, glossInReg = 0, glossSwz = 0, glossSDcl = 0;
+};
 
 static bool RfPatch(const DWORD* f, std::vector<DWORD>& out, RfVar* var = 0) {
     if (!f || f[0] != 0xFFFF0300) return false;
@@ -331,9 +354,14 @@ static bool RfPatch(const DWORD* f, std::vector<DWORD>& out, RfVar* var = 0) {
     int usage[16];                                        // input register -> its texcoord usage index
     for (int& u : usage) u = -1;
     int rows[3] = {-1, -1, -1};                           // the inputs dcl_texcoord1-3 (with .z)
+    DWORD dclOf[16] = {}, dclReg[16] = {}, samplerDcl[16] = {};
+    std::map<int, size_t> defs;                           // the constants the shader defines -> their def
     for (const RfIns& k : ins) {
+        if (k.op == 0x51 && k.len == 5) defs[RfNum(f[k.at + 1])] = k.at;
         if (k.op == 0x1F && k.len == 2) {
             const DWORD u = f[k.at + 1], r = f[k.at + 2];
+            if (RfType(r) == 1 && RfNum(r) < 16) { dclOf[RfNum(r)] = u; dclReg[RfNum(r)] = r; }
+            if (RfType(r) == 10 && RfNum(r) < 16) samplerDcl[RfNum(r)] = u;
             if (RfType(r) == 10 && RfNum(r) == 3 && ((u >> 27) & 0xF) == 3) cube3 = true;
             if (RfType(r) == 10 && (RfNum(r) == RF_SAMPLER0 || RfNum(r) == RF_SAMPLER1)) return false;
             if (RfType(r) == 17) return false;
@@ -377,9 +405,66 @@ static bool RfPatch(const DWORD* f, std::vector<DWORD>& out, RfVar* var = 0) {
                         var->normal = usage[RfNum(f[ins[q].at + 2])];
         }
         const int A = RfNum(dA), maskA = (int)((dA >> 16) & 0xF);
+        // the material's gloss map: the normal map's alpha (the game's "texld rG, rC, sG / mad rG, rG,
+        // cD.x, -cD.y": its alpha unpacked as the normal, rG.w = alpha x D.x - D.y, rG kept up to here)
+        int G = -1, GS = -1;
+        float gX = 0, gY = 0;
+        for (size_t q = 0; q + 1 < n && G < 0; q++) {
+            if (ins[q].op != 0x42 || ins[q].len != 3) continue;
+            const DWORD td = f[ins[q].at + 1], tc = f[ins[q].at + 2], ts = f[ins[q].at + 3];
+            if (RfType(td) != 0 || ((td >> 16) & 0xF) != 0xF || RfType(ts) != 10 || RfNum(ts) >= 16) continue;
+            const RfIns& u = ins[q + 1];
+            if (u.op != 4 || u.len != 4) continue;
+            const DWORD ud = f[u.at + 1], u1 = f[u.at + 2], u2 = f[u.at + 3], u3 = f[u.at + 4];
+            if (RfType(ud) != 0 || RfNum(ud) != RfNum(td) || ((ud >> 16) & 0xF) != 0xF || (ud & (1u << 20)) ||
+                RfType(u1) != 0 || RfNum(u1) != RfNum(td) || ((u1 >> 16) & 0xFF) != RF_XYZW || (u1 >> 24) & 0xF ||
+                RfType(u2) != 2 || RfType(u3) != 2 || RfNum(u2) != RfNum(u3) || ((u2 >> 24) & 0xF) != 0 ||
+                ((u3 >> 24) & 0xF) != 1 || !defs.count(RfNum(u2)))
+                continue;
+            bool kept = true;                                // (not written again before the cubemap)
+            for (size_t w = q + 2; w < n && kept; w++)
+                if (ins[w].len >= 1 && ins[w].op != 0x28 && ins[w].op != 0x29 && ins[w].op != 0x2A && ins[w].op != 0x2B &&
+                    RfType(f[ins[w].at + 1]) == 0 && RfNum(f[ins[w].at + 1]) == RfNum(td) && ((f[ins[w].at + 1] >> 19) & 1))
+                    kept = false;
+            if (!kept) continue;
+            const size_t d = defs[RfNum(u2)];
+            memcpy(&gX, &f[d + 2 + ((u2 >> 16) & 3)], 4);
+            memcpy(&gY, &f[d + 2 + ((u3 >> 16) & 3)], 4);
+            if (gX == 0) continue;
+            G = RfNum(td);
+            GS = RfNum(ts);
+            if (var) {
+                var->glossS = GS;
+                var->glossSDcl = samplerDcl[GS];
+                int in = RfType(tc) == 1 ? RfNum(tc) : -1;       // its coordinates: an input, or rC = vI
+                for (size_t w = 0; w < q && in < 0 && RfType(tc) == 0; w++)
+                    if (ins[w].op == 1 && RfType(f[ins[w].at + 1]) == 0 && RfNum(f[ins[w].at + 1]) == RfNum(tc) &&
+                        RfType(f[ins[w].at + 2]) == 1 && RfNum(f[ins[w].at + 2]) < 16 && ((f[ins[w].at + 2] >> 16) & 0xFF) == RF_XYZW)
+                        in = RfNum(f[ins[w].at + 2]);
+                if (in >= 0 && in < 16 && dclOf[in]) {
+                    var->glossIn = in;
+                    var->glossInDcl = dclOf[in];
+                    var->glossInReg = dclReg[in];
+                    var->glossSwz = (tc >> 16) & 0xFF;
+                }
+            }
+        }
+        // its specular mask's sampler (the first "texld rM.w" after the cubemap): the material's key
+        for (size_t q = n + 1; q < ins.size() && var && var->maskS < 0; q++)
+            if (ins[q].op == 0x42 && ins[q].len == 3 && RfType(f[ins[q].at + 1]) == 0 && ((f[ins[q].at + 1] >> 16) & 0xF) == 8 &&
+                RfType(f[ins[q].at + 3]) == 10)
+                var->maskS = RfNum(f[ins[q].at + 3]);
+        // the reflection's strength (the game's: mul rX, rA, vS right after the cubemap; its colour):
+        // a material that showed its cubemap faintly (grass) gets no planar one
+        int S = -1;
+        if (n + 1 < ins.size() && ins[n + 1].op == 5 && ins[n + 1].len == 3) {
+            const DWORD a = f[ins[n + 1].at + 2], b = f[ins[n + 1].at + 3];
+            if (RfType(a) == 0 && RfNum(a) == A && RfType(b) == 1 && ((b >> 24) & 0xF) == 0) S = RfNum(b);
+        }
         const int T0 = RF_T, T1 = RF_T + 1, T2 = RF_T + 2, T3 = RF_T + 3, T4 = RF_T + 4;
         const DWORD SAT = 1u << 20;
-        const int C0 = RF_C, C1 = RF_C + 1, C2 = RF_C + 2, C3 = RF_C + 3, C4 = RF_C + 4, T5 = RF_T + 5;
+        const int C0 = RF_C, C1 = RF_C + 1, C2 = RF_C + 2, C3 = RF_C + 3, C4 = RF_C + 4, C5 = RF_C + 5;
+        const int T5 = RF_T + 5, T6 = RF_T + 6;
         std::vector<DWORD> pre;
         if (geo)
             pre = {
@@ -391,7 +476,7 @@ static bool RfPatch(const DWORD* f, std::vector<DWORD>& out, RfVar* var = 0) {
             };
         else
             pre = {0x03000002, RfDst(0, T2, 2), RfSrc(0, N, RF_ZZZZ), RfSrc(2, C2, RF_YYYY, true)};
-        const std::vector<DWORD> post = {
+        std::vector<DWORD> post = {
             0x04000004, RfDst(0, T0, 3), RfSrc(17, 0, RF_XYYY), RfSrc(2, C1, RF_XYZW), RfSrc(2, C1, RF_ZWZW),
             0x03000042, RfDst(0, T1, 0xF), RfSrc(0, T0, RF_XYZW), RfSrc(10, RF_SAMPLER0, RF_XYZW),
             0x03000042, RfDst(0, T4, 0xF), RfSrc(0, T0, RF_XYZW), RfSrc(10, RF_SAMPLER1, RF_XYZW),
@@ -411,9 +496,30 @@ static bool RfPatch(const DWORD* f, std::vector<DWORD>& out, RfVar* var = 0) {
             0x03000005, RfDst(0, T3, 4), RfSrc(0, T3, RF_ZZZZ), RfSrc(0, T5, RF_ZZZZ),
             0x04000058, RfDst(0, T2, 1), RfSrc(0, T2, RF_WWWW), RfSrc(0, T3, RF_XXXX), RfSrc(2, C2, RF_WWWW),
             0x04000058, RfDst(0, T2, 4), RfSrc(0, T2, RF_WWWW), RfSrc(2, C3, RF_YYYY), RfSrc(0, T3, RF_ZZZZ),
+        };
+        if (S >= 0) {
+            const std::vector<DWORD> strength = {
+                0x0300000B, RfDst(0, T3, 2), RfSrc(1, S, RF_XXXX), RfSrc(1, S, RF_YYYY),
+                0x0300000B, RfDst(0, T3, 2), RfSrc(0, T3, RF_YYYY), RfSrc(1, S, RF_ZZZZ),
+                0x03000002, RfDst(0, T3, 2), RfSrc(0, T3, RF_YYYY), RfSrc(2, C4, RF_ZZZZ, true),
+                0x03000005, RfDst(0, T3, 2) | SAT, RfSrc(0, T3, RF_YYYY), RfSrc(2, C4, RF_WWWW),
+                0x03000005, RfDst(0, T2, 5), RfSrc(0, T2, RF_XYZW), RfSrc(0, T3, RF_YYYY),
+            };
+            post.insert(post.end(), strength.begin(), strength.end());
+        }
+        // x its gloss: rough (a broad highlight, its cubemap seen as a sheen) none, glossy whole
+        // (c205: RfGlossWeight's ramp for the gloss map's unpacked value; without one c205.x)
+        std::vector<DWORD> gloss;
+        if (G >= 0) gloss = {0x04000004, RfDst(0, T6, 1) | SAT, RfSrc(0, G, RF_WWWW), RfSrc(2, C5, RF_YYYY), RfSrc(2, C5, RF_XXXX)};
+        else gloss = {0x02000001, RfDst(0, T6, 1) | SAT, RfSrc(2, C5, RF_XXXX)};
+        gloss.insert(gloss.end(), {0x03000005, RfDst(0, T2, 5), RfSrc(0, T2, RF_XYZW), RfSrc(0, T6, RF_XXXX)});
+        post.insert(post.end(), gloss.begin(), gloss.end());
+        if (var) { var->glossX = gX; var->glossY = gY; var->hasGloss = G >= 0; }
+        const std::vector<DWORD> blend = {
             0x04000004, RfDst(0, A, maskA), RfSrc(0, T2, RF_XXXX), RfSrc(0, T1, RF_XYZW), RfSrc(0, A, RF_XYZW),
             0x04000004, RfDst(0, A, maskA), RfSrc(0, T2, RF_ZZZZ), RfSrc(0, T4, RF_XYZW), RfSrc(0, A, RF_XYZW),
         };
+        post.insert(post.end(), blend.begin(), blend.end());
         const size_t after = t.at + 1 + t.len;
         out.clear();
         out.push_back(f[0]);
@@ -429,6 +535,57 @@ static bool RfPatch(const DWORD* f, std::vector<DWORD>& out, RfVar* var = 0) {
     }
     return false;
 }
+
+// The materials' gloss, from the game's lit passes (their specular highlight: pow(.., exponent),
+// the exponent = the normal map's alpha x cK.z + cK.w: the material's Gloss Strength and Gloss
+// Level); RfLitScan finds them in a shader: K, the normal map's sampler, the specular mask's.
+struct RfLit { int k = -1, normS = -1, maskS = -1; };
+static bool RfLitScan(const DWORD* f, RfLit& lit) {
+    if (!f || f[0] != 0xFFFF0300) return false;
+    std::vector<RfIns> ins;
+    for (size_t i = 1; i < 65536;) {
+        const DWORD t = f[i];
+        if (t == 0x0000FFFF) break;
+        if ((t & 0xFFFF) == 0xFFFE) { i += 1 + ((t >> 16) & 0x7FFF); continue; }
+        ins.push_back({i, (int)(t & 0xFFFF), (int)((t >> 24) & 0xF)});
+        i += 1 + ins.back().len;
+    }
+    for (size_t n = 0; n < ins.size() && lit.k < 0; n++) {
+        if (ins[n].op != 0x20 || ins[n].len != 3) continue;                 // pow rX, rY, rE.w
+        const DWORD e = f[ins[n].at + 3];
+        if (RfType(e) != 0 || ((e >> 16) & 0xFF) != RF_WWWW) continue;
+        for (size_t q = n; q-- > 0;) {                                       // mad rE.w, rA.w, cK.z, cK.w
+            if (ins[q].op != 4 || ins[q].len != 4) continue;
+            const DWORD d = f[ins[q].at + 1], a = f[ins[q].at + 2], b = f[ins[q].at + 3], c = f[ins[q].at + 4];
+            if (RfType(d) != 0 || RfNum(d) != RfNum(e) || !((d >> 19) & 1)) continue;
+            if (RfType(a) == 0 && ((a >> 16) & 0xFF) == RF_WWWW && RfType(b) == 2 && RfType(c) == 2 && RfNum(b) == RfNum(c) &&
+                ((b >> 16) & 0xFF) == RF_ZZZZ && ((c >> 16) & 0xFF) == RF_WWWW && !((b | c) & 0x0F000000))
+                for (size_t t = q; t-- > 0;)                                 // texld rA, .., sN
+                    if (ins[t].op == 0x42 && ins[t].len == 3 && RfType(f[ins[t].at + 1]) == 0 && RfNum(f[ins[t].at + 1]) == RfNum(a)) {
+                        if (((f[ins[t].at + 1] >> 19) & 1) && RfType(f[ins[t].at + 3]) == 10) {
+                            lit.k = RfNum(b);
+                            lit.normS = RfNum(f[ins[t].at + 3]);
+                        }
+                        break;
+                    }
+            break;
+        }
+    }
+    if (lit.k < 0) return false;
+    for (size_t q = 0; q + 1 < ins.size(); q++)                              // texld rM.w, .., sM / mad_sat .., rM.w
+        if (ins[q].op == 0x42 && ins[q].len == 3 && RfType(f[ins[q].at + 1]) == 0 && ((f[ins[q].at + 1] >> 16) & 0xF) == 8 &&
+            RfType(f[ins[q].at + 3]) == 10 && ins[q + 1].op == 4 && (f[ins[q + 1].at + 1] & (1u << 20)) &&
+            RfType(f[ins[q + 1].at + 2]) == 0 && RfNum(f[ins[q + 1].at + 2]) == RfNum(f[ins[q].at + 1])) {
+            lit.maskS = RfNum(f[ins[q].at + 3]);
+            break;
+        }
+    return lit.maskS >= 0 && lit.normS < 8 && lit.maskS < 8;
+}
+static std::map<void*, RfLit> g_rfLit;
+struct RfGloss { float level = 0, strength = 0; };
+static std::map<std::pair<void*, void*>, RfGloss> g_rfGloss;     // (specular mask, normal map) -> its gloss
+static std::map<void*, RfGloss> g_rfGlossByMask;                  // specular mask -> the last one's
+static float g_rfGlossMax;                                        // the glossiest reflecting material's (its map at 1)
 
 // glow_fix.inc H_CreatePS: the game's environment map pass is made with our reflections.
 static std::map<void*, RfVar> g_rfShaders;
@@ -449,6 +606,11 @@ static HRESULT Refl_CreatePS(IDirect3DDevice9* d, const DWORD* f, IDirect3DPixel
     }
     const HRESULT hr = create(d, f, p);
     if (SUCCEEDED(hr) && !g_rfShaders.empty()) g_rfShaders.erase(*p);
+    if (SUCCEEDED(hr)) {
+        RfLit lit;
+        if (!g_internal && RfLitScan(f, lit)) g_rfLit[*p] = lit;
+        else g_rfLit.erase(*p);
+    }
     return hr;
 }
 
@@ -476,13 +638,63 @@ static void Refl_OnSetPS(IDirect3DDevice9* d, void* p) {
         on0 ? 1.0f : 0.0f, RF_LEAST_Z, 1.0f / RF_FULL_Z_RANGE, 0.0f,
         on1 ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f,
         1.0f / (RF_OFF_PLANE * RF_OFF_PLANE - RF_ON_PLANE * RF_ON_PLANE),
-        RF_OFF_PLANE * RF_OFF_PLANE / (RF_OFF_PLANE * RF_OFF_PLANE - RF_ON_PLANE * RF_ON_PLANE), 0.0f, 0.0f,
+        RF_OFF_PLANE * RF_OFF_PLANE / (RF_OFF_PLANE * RF_OFF_PLANE - RF_ON_PLANE * RF_ON_PLANE),
+        RF_WEAK, 1.0f / (RF_STRONG - RF_WEAK),
+        1.0f, 0.0f, 1.0f, 0.0f,                         // (the gloss weight: Refl_OnDraw)
     };
     d->SetPixelShaderConstantF(RF_C, c, RF_NC);
     o_SetTexture(d, RF_SAMPLER0, on0 ? g_rf.plane[0].tex : 0);
     o_SetTexture(d, RF_SAMPLER1, on1 ? g_rf.plane[1].tex : 0);
     if (on0) ReflSampler(d, RF_SAMPLER0);
     if (on1) ReflSampler(d, RF_SAMPLER1);
+}
+
+// A material reflects the scene as glossy as it is (its specular highlight's exponent: Gloss Level +
+// the normal map's alpha x Gloss Strength): none up to RF_GLOSS_LOW of the glossiest reflecting
+// material's seen (its map at 1), whole from RF_GLOSS_HIGH. A rough one (a broad highlight: stone
+// around a pool) keeps its cubemap, seen as a sheen; not known (no lit pass seen for it): whole.
+static const float RF_GLOSS_LOW = 0.5f, RF_GLOSS_HIGH = 0.75f;
+
+// glow_fix.inc H_DrawPrimitive / H_DrawIndexedPrimitive, before the game's draw: a lit pass: its
+// material's gloss kept (by its specular mask and normal map); the environment map pass: its gloss
+// weight's ramp (c205: x, y for the shader's unpacked map value, z, w for the probe's alpha).
+static void Refl_OnDraw(IDirect3DDevice9* d) {
+    if (g_internal || !g_curPS) return;
+    const auto lit = g_rfLit.find(g_curPS);
+    if (lit != g_rfLit.end()) {
+        float c[4];
+        if (SUCCEEDED(d->GetPixelShaderConstantF(lit->second.k, c, 1))) {
+            void* mask = g_curTex[lit->second.maskS];
+            g_rfGloss[{mask, (void*)g_curTex[lit->second.normS]}] = {c[3], c[2]};
+            g_rfGlossByMask[mask] = {c[3], c[2]};
+        }
+        return;
+    }
+    const auto env = g_rfShaders.find(g_curPS);
+    if (env == g_rfShaders.end()) return;
+    const RfVar& v = env->second;
+    void* mask = v.maskS >= 0 && v.maskS < 8 ? (void*)g_curTex[v.maskS] : 0;
+    void* norm = v.glossS >= 0 && v.glossS < 8 ? (void*)g_curTex[v.glossS] : 0;
+    const RfGloss* g = 0;
+    const auto a = g_rfGloss.find({mask, norm});
+    if (a != g_rfGloss.end()) g = &a->second;
+    else {
+        const auto b = g_rfGlossByMask.find(mask);
+        if (b != g_rfGlossByMask.end()) g = &b->second;
+    }
+    float lv = 1.0f, st = 0.0f;                           // (not known: whole)
+    if (g) {
+        const float top = g->level + std::max(g->strength, 0.0f);
+        if (top > g_rfGlossMax) g_rfGlossMax = top;
+        const float lo = RF_GLOSS_LOW * g_rfGlossMax, range = (RF_GLOSS_HIGH - RF_GLOSS_LOW) * g_rfGlossMax;
+        if (range > 0.0f) { lv = (g->level - lo) / range; st = g->strength / range; }
+    }
+    float c[4];
+    if (v.hasGloss) { c[0] = lv + st * v.glossY / v.glossX; c[1] = st / v.glossX; }
+    else { c[0] = lv + 0.5f * st; c[1] = 0.0f; }
+    if (v.glossS >= 0 && v.glossIn >= 0) { c[2] = lv; c[3] = st; }
+    else { c[2] = lv + 0.5f * st; c[3] = 0.0f; }
+    d->SetPixelShaderConstantF(RF_C + 5, c, 1);
 }
 
 // --------------------------------------------------------------------------------- the planes
@@ -494,10 +706,13 @@ static void Refl_OnSetPS(IDirect3DDevice9* d, void* p) {
 //     add r2.y, r1.z, c0.z
 //     cmp r3.y, r2.y, c0.y, c0.x                         (facing up: 1)
 //     mov r3.x, -v4.z                                    (the point's height - the eye's)
+//     texld r5, v6.<its swizzle>, sG / mad_sat r4.y, r5.w, c205.w, c205.z   (its gloss: the normal
+//                                          map's alpha, v6 its coordinates; without them mov_sat r4.y,
+//                                          c205.z)
+//     mul r3.y, r3.y, r4.y                               (y: facing up and glossy)
 //     mov r3.zw, c0.x
 //     mov oC0, r3
 static bool RfProbeable(const RfVar& v) { return v.view >= 0 && (v.rows || v.normal >= 0); }
-static int RfProbeKey(const RfVar& v) { return v.view * 64 + (v.rows ? 63 : v.normal); }
 
 static std::vector<DWORD> RfProbeCode(const RfVar& v) {
     auto f = [](float x) { DWORD u; memcpy(&u, &x, 4); return u; };
@@ -509,6 +724,11 @@ static std::vector<DWORD> RfProbeCode(const RfVar& v) {
         c.insert(c.end(), d, d + sizeof d / sizeof(DWORD));
     } else {
         const DWORD d[] = {0x0200001F, dcl(v.normal), RfDst(1, 1, 7)};
+        c.insert(c.end(), d, d + sizeof d / sizeof(DWORD));
+    }
+    if (v.glossS >= 0 && v.glossIn >= 0) {                // the gloss map's coordinates (v6), its sampler
+        const DWORD d[] = {0x0200001F, v.glossInDcl, (v.glossInReg & ~0x7FFu) | 6u,
+                           0x0200001F, v.glossSDcl | 0x80000000u, RfDst(10, v.glossS, 0xF)};
         c.insert(c.end(), d, d + sizeof d / sizeof(DWORD));
     }
     const DWORD view[] = {0x0200001F, dcl(v.view), RfDst(1, 4, 7),
@@ -527,11 +747,25 @@ static std::vector<DWORD> RfProbeCode(const RfVar& v) {
         0x03000002, RfDst(0, 2, 2), RfSrc(0, 1, RF_ZZZZ), RfSrc(2, 0, RF_ZZZZ),
         0x04000058, RfDst(0, 3, 2), RfSrc(0, 2, RF_YYYY), RfSrc(2, 0, RF_YYYY), RfSrc(2, 0, RF_XXXX),
         0x02000001, RfDst(0, 3, 1), RfSrc(1, 4, RF_ZZZZ, true),
+    };
+    c.insert(c.end(), rest, rest + sizeof rest / sizeof(DWORD));
+    if (v.glossS >= 0 && v.glossIn >= 0) {
+        const DWORD g[] = {
+            0x03000042, RfDst(0, 5, 0xF), RfSrc(1, 6, (int)v.glossSwz), RfSrc(10, v.glossS, RF_XYZW),
+            0x04000004, RfDst(0, 4, 2) | (1u << 20), RfSrc(0, 5, RF_WWWW), RfSrc(2, RF_C + 5, RF_WWWW), RfSrc(2, RF_C + 5, RF_ZZZZ),
+        };
+        c.insert(c.end(), g, g + sizeof g / sizeof(DWORD));
+    } else {
+        const DWORD g[] = {0x02000001, RfDst(0, 4, 2) | (1u << 20), RfSrc(2, RF_C + 5, RF_ZZZZ)};
+        c.insert(c.end(), g, g + sizeof g / sizeof(DWORD));
+    }
+    const DWORD out[] = {
+        0x03000005, RfDst(0, 3, 2), RfSrc(0, 3, RF_YYYY), RfSrc(0, 4, RF_YYYY),
         0x02000001, RfDst(0, 3, 12), RfSrc(2, 0, RF_XXXX),
         0x02000001, RfDst(8, 0, 0xF), RfSrc(0, 3, RF_XYZW),
         0x0000FFFF,
     };
-    c.insert(c.end(), rest, rest + sizeof rest / sizeof(DWORD));
+    c.insert(c.end(), out, out + sizeof out / sizeof(DWORD));
     return c;
 }
 
@@ -557,16 +791,15 @@ static bool ReflProbeTargets(IDirect3DDevice9* d) {
 // The probe's shader of a variant (made at its first draw; 0: not made).
 static IDirect3DPixelShader9* ReflProbePS(IDirect3DDevice9* d, const RfVar& v) {
     if (!RfProbeable(v)) return 0;
-    const int key = RfProbeKey(v);
-    auto it = g_rf.probePS.find(key);
+    const std::vector<DWORD> code = RfProbeCode(v);
+    auto it = g_rf.probePS.find(code);
     if (it != g_rf.probePS.end()) return it->second;
     IDirect3DPixelShader9* ps = 0;
-    const std::vector<DWORD> code = RfProbeCode(v);
     g_internal = true;
     const HRESULT hr = o_CreatePS(d, code.data(), &ps);
     g_internal = false;
     if (FAILED(hr)) ps = 0;
-    g_rf.probePS[key] = ps;
+    g_rf.probePS[code] = ps;
     if (!ps) RLog("reflections: a probe shader not made (%08lX)", (unsigned long)hr);
     return ps;
 }
@@ -634,11 +867,13 @@ static void Refl_ProbeEnd(IDirect3DDevice9* d) {
 // seen from under it, a roof's top drawn both sides, and what moves with the camera just under the
 // eye are no floors), by height. A flat floor: at least RF_FLAT_MIN points within RF_FLAT of one
 // height, at least half of those within 24 units of it (a slope, a hillside, uneven ground never
-// is: their heights spread). Up to RF_PLANES of them, RF_APART apart, the most points first: a
+// is: their heights spread); within 24 units of a floor found before, its points not counted and
+// four fifths of the rest within RF_FLAT (water a little below the floor around it is, the grass
+// beside a path is not). Up to RF_PLANES of them, RF_APART apart, the most points first: a
 // plane keeps its floor while it is seen (RF_SEEN_MIN points within 2 x RF_FLAT), a new floor takes
 // a free plane, or one whose floor was not seen for RF_STALE frames.
 static const int RF_STALE = 30, RF_FLAT_MIN = 64, RF_SEEN_MIN = 16;
-static const float RF_FLAT = 2.0f, RF_APART = 48.0f;
+static const float RF_FLAT = 2.0f, RF_APART = 8.0f;
 static void ReflReadPlanes(IDirect3DDevice9* d) {
     if (!g_rf.probeSys) return;
     const int slot = (int)((g_frameNo + 1) % RF_PROBE_RING);   // (the oldest)
@@ -685,7 +920,19 @@ static void ReflReadPlanes(IDirect3DDevice9* d) {
             while (lo24 < zs.size() && zs[lo24] < mid - 24.0f) lo24++;
             while (hi24 < zs.size() && zs[hi24] <= mid + 24.0f) hi24++;
             if (hi24 < lo24) hi24 = lo24;
-            if (2 * n < hi24 - lo24) continue;               // (spread: uneven ground)
+            size_t around = hi24 - lo24;
+            bool beside = false;                             // (by a floor found before)
+            for (int j = 0; j < nFound; j++) {               // (a floor found before is no spread)
+                const float a = std::max(found[j] - 2.0f * RF_FLAT, mid - 24.0f);
+                const float b = std::min(found[j] + 2.0f * RF_FLAT, mid + 24.0f);
+                if (a > b) continue;
+                const size_t on = (size_t)(std::upper_bound(zs.begin(), zs.end(), b) - std::lower_bound(zs.begin(), zs.end(), a));
+                around = on < around ? around - on : 0;
+                beside = beside || on > 0;
+            }
+            // (spread: uneven ground; by another floor only what is flat as water: grass beside a
+            // path is not)
+            if (beside ? 5 * n < 4 * around : 2 * n < around) continue;
             bestN = n; bestZ = zs[(lo + i) / 2];
         }
         if (!bestN) break;

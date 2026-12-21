@@ -89,7 +89,8 @@ struct Config {
     int   customDifficulties;        // 1 = HARDCORE and REALISTIC new game difficulties
     int   minimalHud;                // 1 = only the interaction box and the gadget selection
     int   firstPersonMode;           // 1 = first person camera (SplinterCell3Settings.ini in memory)
-    int   screenshotMode;            // 1 = screenshot mode on F2 (screenshot.inc)
+    int   screenshotMode;            // 1 = screenshot mode (screenshot.inc)
+    int   screenshotKey;             // its key: kShotKeys' (ScreenshotModeKey, F2 by default)
     int   displayDialogs;   // 1 = overlay spoken P_* loc lines at the bottom of the screen
     char  textLangOverride[8];       // [Localization] OverrideTextLanguage; empty = Settings.ini
     char  audioLangOverride[8];      // [Localization] OverrideAudioLanguage; empty = Settings.ini
@@ -148,6 +149,43 @@ static int ReflQualityStep(int q) { return q >= 88 ? 100 : q >= 63 ? 75 : q >= 3
 
 static int IniI(const char* sec, const char* key, int def, const char* ini) {
     return GetPrivateProfileIntA(sec, key, def, ini);
+}
+
+// The keys the screenshot mode can be on ([Gameplay] ScreenshotModeKey: name; the settings page's
+// SCREENSHOT MODE KEY, bound by a key press): the function keys (not F12: the mode's picture), the
+// letters and digits (not the mode's own: W A S D Q E H), the numeric pad's digits, the editing
+// keys, Pause and Scroll Lock (the game's key codes: the virtual keys').
+struct ShotKey { const char* name; const wchar_t* label; int vk; };
+static const ShotKey kShotKeys[] = {
+    {"F1", L"F1", VK_F1}, {"F2", L"F2", VK_F2}, {"F3", L"F3", VK_F3}, {"F4", L"F4", VK_F4},
+    {"F5", L"F5", VK_F5}, {"F6", L"F6", VK_F6}, {"F7", L"F7", VK_F7}, {"F8", L"F8", VK_F8},
+    {"F9", L"F9", VK_F9}, {"F10", L"F10", VK_F10}, {"F11", L"F11", VK_F11},
+    {"B", L"B", 'B'}, {"C", L"C", 'C'}, {"F", L"F", 'F'}, {"G", L"G", 'G'}, {"I", L"I", 'I'}, {"J", L"J", 'J'},
+    {"K", L"K", 'K'}, {"L", L"L", 'L'}, {"M", L"M", 'M'}, {"N", L"N", 'N'}, {"O", L"O", 'O'}, {"P", L"P", 'P'},
+    {"R", L"R", 'R'}, {"T", L"T", 'T'}, {"U", L"U", 'U'}, {"V", L"V", 'V'}, {"X", L"X", 'X'}, {"Y", L"Y", 'Y'},
+    {"Z", L"Z", 'Z'},
+    {"0", L"0", '0'}, {"1", L"1", '1'}, {"2", L"2", '2'}, {"3", L"3", '3'}, {"4", L"4", '4'},
+    {"5", L"5", '5'}, {"6", L"6", '6'}, {"7", L"7", '7'}, {"8", L"8", '8'}, {"9", L"9", '9'},
+    {"NumPad0", L"NUM 0", VK_NUMPAD0}, {"NumPad1", L"NUM 1", VK_NUMPAD1}, {"NumPad2", L"NUM 2", VK_NUMPAD2},
+    {"NumPad3", L"NUM 3", VK_NUMPAD3}, {"NumPad4", L"NUM 4", VK_NUMPAD4}, {"NumPad5", L"NUM 5", VK_NUMPAD5},
+    {"NumPad6", L"NUM 6", VK_NUMPAD6}, {"NumPad7", L"NUM 7", VK_NUMPAD7}, {"NumPad8", L"NUM 8", VK_NUMPAD8},
+    {"NumPad9", L"NUM 9", VK_NUMPAD9},
+    {"Insert", L"INSERT", VK_INSERT}, {"Delete", L"DELETE", VK_DELETE}, {"Home", L"HOME", VK_HOME},
+    {"End", L"END", VK_END}, {"PageUp", L"PAGE UP", VK_PRIOR}, {"PageDown", L"PAGE DOWN", VK_NEXT},
+    {"Pause", L"PAUSE", VK_PAUSE}, {"ScrollLock", L"SCROLL LOCK", VK_SCROLL},
+};
+static const int SHOT_KEY_N = (int)(sizeof kShotKeys / sizeof kShotKeys[0]);
+static const int SHOT_KEY_DEFAULT = 1;   // F2
+
+static int ShotKeyFind(int vk) {        // -1: not one of them
+    for (int i = 0; i < SHOT_KEY_N; i++)
+        if (kShotKeys[i].vk == vk) return i;
+    return -1;
+}
+
+static int ShotKeyIndex(int vk) {
+    const int i = ShotKeyFind(vk);
+    return i < 0 ? SHOT_KEY_DEFAULT : i;
 }
 
 // Remaster.log next to the DLL lists the hooks that could not be installed on this game build,
@@ -337,6 +375,13 @@ static void LoadConfig(const char* dir) {
     g_cfg.minimalHud = IniI("Gameplay", "MinimalHUD", 0, ini);
     g_cfg.firstPersonMode = IniI("Gameplay", "EnableFirstPersonMode", 0, ini);
     g_cfg.screenshotMode = IniI("Gameplay", "EnableScreenshotMode", 1, ini);
+    {
+        char k[32];
+        GetPrivateProfileStringA("Gameplay", "ScreenshotModeKey", "F2", k, sizeof k, ini);
+        g_cfg.screenshotKey = kShotKeys[SHOT_KEY_DEFAULT].vk;
+        for (int i = 0; i < SHOT_KEY_N; i++)
+            if (!_stricmp(k, kShotKeys[i].name)) g_cfg.screenshotKey = kShotKeys[i].vk;
+    }
     g_cfg.customMaxRifleAmmo   = IniI("Gameplay", "CustomLoadoutMaxRifleAmmoAmount", 300, ini);
     g_cfg.customMaxPistolAmmo  = IniI("Gameplay", "CustomLoadoutMaxPistolAmmoAmount", 100, ini);
     g_cfg.customMaxShotgunAmmo = IniI("Gameplay", "CustomLoadoutMaxShotgunAmmoAmount", 35, ini);
@@ -1016,6 +1061,7 @@ static bool InstallGameHooks() {
     ApplyUiReloadCodeHooks();   // (Enhanced SCCT has looked for its patterns)
     ApplyScreenshotHooks();
     ApplyReflectionHooks();
+    ApplyScreenQuadCoverage();
     if (g_cfg.enhanced && !GetModuleHandleA("EnhancedSCCT.asi"))
         RLog("Enhanced SCCT: EnhancedSCCT.asi not loaded (its fixes are not in place)");
     if (g_cfg.overrideBloom)

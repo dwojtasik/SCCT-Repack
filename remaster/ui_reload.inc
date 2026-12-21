@@ -24,8 +24,11 @@
 // old -> new pairs, and the texts on the elements of the pages loaded (text elements, buttons'
 // labels, list items) have their old texts replaced: a whole text, or a part of at least 3
 // characters between non-letters. (A text used by two keys that translate differently, or by one
-// that does not change, is left: "SOLO" is both the SOLO button and, in Polish, "GLOWNE MENU".) The pages are found through the packages loaded (their names seen as they load) and the
-// areas inside them, so nothing gone with its package is touched.
+// that does not change, is left: "SOLO" is both the SOLO button and, in Polish, "GLOWNE MENU".) A
+// whole text the old language does not know is looked for among the same keys' texts in every
+// other language (one left from a language before). The antialiasing list is made again from its
+// modes' keys (UrRelabelAa). The pages are found through the packages loaded (their names seen as
+// they load) and the areas inside them, so nothing gone with its package is touched.
 //
 // The vtable hooks go in as the DLL loads (before any package loads a font); the code hooks with
 // the game's (InstallGameHooks), once Enhanced SCCT has looked for its patterns, one of which
@@ -59,6 +62,18 @@ static const DWORD UR_FUNC_LOCALIZE      = 0x10CCC4B0;   // cdecl(section, key, 
 static const DWORD UR_FUNC_LIST_ADD      = 0x10D2FC80;   // list element: thiscall(wchar*, data) - an item
 static const BYTE  UR_LIST_ADD_STOCK[7]  = {0x8B, 0x44, 0x24, 0x08, 0x83, 0xEC, 0x3C};
 static const int   UR_PACKAGE_NAME       = 0x44;         // package: std::string (VC7.1)
+// The advanced display page's antialiasing list: filled from the render device's keys of its modes
+// (+4CB0h, TArray<FString>: "NONE", "AA 2X"...), each localized (MenuSettings of PreGame_PC) in a copy
+// of them before the list is filled, so its items come from no Localize call of their own (and a
+// translation shared by other keys, Russian "NO" and "NONE", says nothing): made again from the keys.
+static const DWORD UR_SITE_AA_FILL[2]    = {0x10B61296, 0x10B6196A};   // calls: the list filled (the page made /
+                                                         // filled again from its texts, "NONE" anew)
+static const int   UR_AA_TEXTS           = 0x54;         // lists +54h: the page's texts (TArray<FString>)
+static const DWORD UR_FUNC_FSTRING_SET   = 0x10907A00;   // FString: thiscall(wchar*)
+static const DWORD UR_FUNC_LIST_FILL     = 0x10B60E60;   // thiscall(lists, TArray<FString>*): lists {list node,
+                                                         // button node, list, button}
+static const DWORD UR_AA_SECTION         = 0x111C24F4;   // wchar_t*: their keys' section
+static const int   UR_RD_AA_NAMES        = 0x4CB0;
 static const int   UR_CONTAINER_KIDS     = 0x08;         // package: areas; area / page: children (begin, end)
 
 typedef void* (__attribute__((thiscall)) *UrDtorFn)(void*, int);
@@ -279,6 +294,87 @@ static void* __fastcall H_UrLoadPackage(void* mgr, void*, void* owner, const cha
     return pkg;
 }
 
+typedef void (__attribute__((thiscall)) *UrListFillFn)(void*, void*);
+static std::set<BYTE*> g_urAaLists;                      // the antialiasing lists' lists filled (each menu's)
+
+static void __fastcall H_UrAaFill(BYTE* lists, void*, void* names) {
+    g_urAaLists.insert(lists);
+    ((UrListFillFn)VA(UR_FUNC_LIST_FILL))(lists, names);
+}
+
+static BYTE* UrRenderDevice() {
+    BYTE* engine = *(BYTE**)VA(RS_GENGINE);
+    BYTE* client = engine && UrReadable(engine + 0x44, 4) ? *(BYTE**)(engine + 0x44) : 0;
+    if (!client || !UrReadable(client + 0x2C, 8) || *(int*)(client + 0x30) <= 0) return 0;
+    BYTE** vps = *(BYTE***)(client + 0x2C);
+    BYTE* vp = vps && UrReadable(vps, 4) ? vps[0] : 0;
+    return vp && UrReadable(vp + 0x60, 4) ? *(BYTE**)(vp + 0x60) : 0;
+}
+
+// An antialiasing list's items (and its button's text, the item chosen) in the language now.
+static int UrRelabelAaList(BYTE* h, const std::set<BYTE*>& live, DWORD buttonVt, const BYTE* names, int n,
+                           const wchar_t* sec) {
+    BYTE* list = *(BYTE**)(h + 8);
+    BYTE* button = *(BYTE**)(h + 0xC);
+    if (!list || !live.count(list)) return -1;
+    const bool hasLabel = button && UrReadable(button, 0x40) && *(DWORD*)button == buttonVt;
+    const wchar_t* l = hasLabel ? UrWstr(button + 0x28) : 0;
+    const std::wstring label = l ? l : L"";
+    std::wstring newLabel;
+    // the page's own copy of the texts (+54h: TArray<FString>), which its later fills use again
+    // (0x10B6196A: "NONE" alone localized anew)
+    BYTE* const texts = UrReadable(h + UR_AA_TEXTS, 8) ? *(BYTE**)(h + UR_AA_TEXTS) : 0;
+    const int nTexts = texts ? *(const int*)(h + UR_AA_TEXTS + 4) : 0;
+    BYTE* item = RsField<BYTE*>(list, UR_LIST_BEGIN);
+    BYTE* end = RsField<BYTE*>(list, UR_LIST_END);
+    int done = 0;
+    for (int i = 0; i < n; i++) {
+        const wchar_t* key = *(const wchar_t* const*)(names + i * 12);
+        if (!key || !key[0]) continue;
+        const wchar_t* t = ((UrLocalizeFn)VA(UR_FUNC_LOCALIZE))(sec, key, L"Localization\\PreGame_PC", 0, 0, 1);
+        if (!t || !t[0]) continue;
+        const std::wstring now(t);
+        if (i < nTexts && nTexts <= 64 && UrReadable(texts + i * 12, 12))
+            ((UrSetTextFn)VA(UR_FUNC_FSTRING_SET))(texts + i * 12, now.c_str());
+        if (!item || item >= end) continue;
+        BYTE* const it = item;
+        item += UR_LIST_ITEM;
+        const wchar_t* cur = UrWstr(it);
+        if (cur && !label.empty() && label == cur) newLabel = now;
+        g_urOrigin.erase({list, i});
+        if (cur && now == cur) continue;
+        ((UrAssignFn)VA(UR_FUNC_WSTR_ASSIGN))(it, now.c_str(), now.size());
+        done++;
+    }
+    if (done) ((RsCtrlVoidFn)VA(UR_FUNC_LIST_LAYOUT))(list);
+    if (hasLabel && !newLabel.empty() && newLabel != label) {
+        ((UrSetTextFn)VA(UR_FUNC_SET_LABEL))(button, newLabel.c_str());
+        g_urOrigin.erase({button, -1});
+    }
+    return done;
+}
+
+// Every antialiasing list of the menus loaded (those gone forgotten).
+static int UrRelabelAa(const std::set<BYTE*>& live, DWORD buttonVt) {
+    if (g_urAaLists.empty()) return 0;
+    BYTE* rd = UrRenderDevice();
+    const BYTE* names = rd && UrReadable(rd + UR_RD_AA_NAMES, 8) ? *(const BYTE**)(rd + UR_RD_AA_NAMES) : 0;
+    const int n = names ? *(const int*)(rd + UR_RD_AA_NAMES + 4) : 0;
+    const wchar_t* sec = *(const wchar_t**)VA(UR_AA_SECTION);
+    if (!names || n <= 0 || n > 64 || !UrReadable(names, (size_t)n * 12) || !sec) {
+        RLog("ui reload: the antialiasing modes not found, their list left");
+        return 0;
+    }
+    int done = 0;
+    for (auto it = g_urAaLists.begin(); it != g_urAaLists.end();) {
+        const int r = UrReadable(*it, 0x10) ? UrRelabelAaList(*it, live, buttonVt, names, n, sec) : -1;
+        if (r < 0) { it = g_urAaLists.erase(it); continue; }
+        done += r;
+        ++it;
+    }
+    return done;
+}
+
 static bool UrIsArea(const BYTE* p) {
     if (!UrReadable(p, 0x10)) return false;
     const DWORD vt = *(const DWORD*)p;
@@ -352,6 +448,10 @@ static void UiReloadLanguage(void* menus, const char* oldLang) {
         std::map<std::wstring, std::set<std::wstring>> cand;
         struct UrCand { std::wstring id, now; };
         std::map<std::wstring, std::vector<UrCand>> byWas;   // a whole old text: its keys' new texts
+        // ... and as the same keys read in every other language: a text left from a language before
+        // (a page that put it again in the old language, or one not seen at a change) is made new
+        // too, when the old language's texts do not know it
+        std::map<std::wstring, std::vector<UrCand>> byAny;
         auto note = [&cand, &byWas](const std::wstring& id, const std::wstring& was, const std::wstring& now) {
             bool letter = false;
             for (wchar_t c : was) letter = letter || UrLetter(c);
@@ -363,16 +463,35 @@ static void UiReloadLanguage(void* menus, const char* oldLang) {
             byWas[was].push_back({id, now});
             if (oldUp != was || nowUp != now) { cand[oldUp].insert(nowUp); byWas[oldUp].push_back({id, nowUp}); }
         };
+        char curLang[16] = {};
+        EffectiveTextLanguage(curLang, sizeof curLang);
         g_urReplaying = true;                                // (Localize below: not noted as asked)
         for (auto& a : g_urAsked) {
             UrAsked& r = a.second;
-            const wchar_t* s = ((UrLocalizeFn)VA(UR_FUNC_LOCALIZE))(r.sec.c_str(), r.key.c_str(),
-                                                                   r.hasPkg ? r.pkg.c_str() : 0, 0, r.optional, r.path);
+            const wchar_t* pkg = r.hasPkg ? r.pkg.c_str() : 0;
+            const wchar_t* s = ((UrLocalizeFn)VA(UR_FUNC_LOCALIZE))(r.sec.c_str(), r.key.c_str(), pkg, 0, r.optional, r.path);
             if (!s || !s[0]) continue;
             const std::wstring now(s);
             const std::wstring was = r.text;
             r.text = now;                                    // (the next change starts from this language)
             note(a.first, was, now);
+            if (!o_Localize) continue;
+            for (const char* code : RS_LANG_CODES) {         // (dialog.inc's own: its language as asked)
+                if (!code[0] || !_stricmp(code, curLang)) continue;
+                wchar_t lang[8];
+                ToWide(code, lang, 8);
+                const wchar_t* t = o_Localize(r.sec.c_str(), r.key.c_str(), pkg, lang, r.optional, r.path);
+                if (!t || !t[0] || t[0] == L'<' || now == t) continue;
+                const std::wstring other(t);
+                bool letter = false;
+                for (wchar_t c : other) letter = letter || UrLetter(c);
+                if (!letter || other == was) continue;
+                byAny[other].push_back({a.first, now});
+                std::wstring up = other, nowUp = now;
+                CharUpperBuffW(&up[0], (DWORD)up.size());
+                CharUpperBuffW(&nowUp[0], (DWORD)nowUp.size());
+                if (up != other) byAny[up].push_back({a.first, nowUp});
+            }
         }
         // the remaster's own texts (Remastered.<lang>), in capitals in the menu font's cells
         char newLang[8] = {};
@@ -429,9 +548,15 @@ static void UiReloadLanguage(void* menus, const char* oldLang) {
         // else its parts.
         auto translate = [&](BYTE* el, int idx, const wchar_t* t, std::wstring& out) -> bool {
             const std::wstring in(t);
+            const std::vector<UrCand>* found = 0;
             auto w = byWas.find(in);
-            if (w != byWas.end()) {
-                std::vector<UrCand> c = w->second;
+            if (w != byWas.end()) found = &w->second;
+            else {                                           // (not the old language's: another's)
+                auto a = byAny.find(in);
+                if (a != byAny.end()) found = &a->second;
+            }
+            if (found) {
+                std::vector<UrCand> c = *found;
                 auto o = g_urOrigin.find({el, idx});
                 if (o != g_urOrigin.end() && o->second.text == in) {
                     std::vector<UrCand> mine;
@@ -479,6 +604,7 @@ static void UiReloadLanguage(void* menus, const char* oldLang) {
                 }
             }
         }
+        items += UrRelabelAa(live, buttonVt);
         g_urReplaying = false;
         if (!textVt || !buttonVt || !listVt) RLog("ui reload: element kinds not known, only setLocalized texts done");
     }
@@ -533,6 +659,11 @@ static void ApplyUiReloadCodeHooks() {
     } else {
         RLog("ui reload: list add changed by another mod, items with a text of several keys may stay");
     }
+    for (DWORD s : UR_SITE_AA_FILL)
+        if (Check(s, &call, 1) && Rel32Target(s) == VA(UR_FUNC_LIST_FILL))
+            PatchRel32(s, 0xE8, (void*)H_UrAaFill);
+        else
+            RLog("ui reload: antialiasing list fill changed by another mod, its items may stay in the old language");
     for (DWORD s : UR_SITE_LOAD_PACKAGE)               // (settings_page.inc's: ours after it)
         if (Rel32Target(s) == (DWORD)(void*)H_RsLoadPackage) g_rsLoadNext = H_UrLoadPackage;
         else PatchRel32(s, 0xE8, (void*)H_UrLoadPackage);

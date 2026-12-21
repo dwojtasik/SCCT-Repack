@@ -42,7 +42,8 @@ read from ``Remaster.ini``:
                 I AM A SPLINTER CELL: + first person),
                 MinimalHUD (reticle, interaction box and gadget selection only),
                 EnableFirstPersonMode (first person camera, always on),
-                EnableScreenshotMode (F2: frozen game, free camera, photo settings, PNG shots)
+                EnableScreenshotMode (frozen game, free camera, photo settings, PNG shots),
+                ScreenshotModeKey (its key, F2 by default)
     [UI]        DisplayDialogs overlay, DialogShowVideos Bink transcript, DialogShowBarks P_Barks cues
 
 The remaster's own texts (menu entries, the REMASTERED settings page) are in
@@ -371,16 +372,21 @@ MinimalHUD=0
 ;     modified). I AM A SPLINTER CELL (EnableCustomDifficulties) is always first person.
 ; 0 = original camera
 EnableFirstPersonMode=0
-; 1 = screenshot mode on F2 (in a level, outside the menus): the game freezes, the HUD and the
-;     subtitles are hidden and a free camera comes up with a settings panel: focal length
-;     (field of view), digital zoom, roll, vision mode, ISO, depth of field (aperture, focus
-;     point) and colour correction (filter, exposure, contrast, saturation, temperature, tint,
-;     vignette). The game's vision keys switch the vision mode too.
+; 1 = screenshot mode on its key (ScreenshotModeKey; in a level, outside the menus): the game
+;     freezes, the HUD and the subtitles are hidden and a free camera comes up with a settings
+;     panel: focal length (field of view), digital zoom, roll, vision mode, vision grain, ISO,
+;     depth of field (aperture, focus point) and colour correction (filter, exposure, contrast,
+;     saturation, temperature, tint, vignette). The game's vision keys switch the vision mode too.
 ;     Right mouse + mouse: look, WASD: move, Q / E: down / up, Shift / Ctrl: faster / slower,
-;     H: hide the panel, Enter: take a screenshot (PNG in System\\Screenshots), Esc / F2: back
-;     to the game. F2 no longer does the game's ShowDebug.
+;     H: hide the panel, Enter: take a screenshot (PNG in System\\Screenshots), Esc / its key:
+;     back to the game.
 ; 0 = off
 EnableScreenshotMode=1
+; The screenshot mode's key (also on the REMASTER tab: SCREENSHOT MODE KEY, click it and press the
+;     key): F1 ... F11, a letter or digit (not W A S D Q E H), NumPad0 ... NumPad9, Insert, Delete,
+;     Home, End, PageUp, PageDown, Pause, ScrollLock.
+; The key no longer does what the game has on it (F2: ShowDebug).
+ScreenshotModeKey=F2
 
 
 [Pyramid]
@@ -601,16 +607,21 @@ MinimalHUD=0
 ;     modified). I AM A SPLINTER CELL (EnableCustomDifficulties) is always first person.
 ; 0 = original camera
 EnableFirstPersonMode=0
-; 1 = screenshot mode on F2 (in a level, outside the menus): the game freezes, the HUD and the
-;     subtitles are hidden and a free camera comes up with a settings panel: focal length
-;     (field of view), digital zoom, roll, vision mode, ISO, depth of field (aperture, focus
-;     point) and colour correction (filter, exposure, contrast, saturation, temperature, tint,
-;     vignette). The game's vision keys switch the vision mode too.
+; 1 = screenshot mode on its key (ScreenshotModeKey; in a level, outside the menus): the game
+;     freezes, the HUD and the subtitles are hidden and a free camera comes up with a settings
+;     panel: focal length (field of view), digital zoom, roll, vision mode, vision grain, ISO,
+;     depth of field (aperture, focus point) and colour correction (filter, exposure, contrast,
+;     saturation, temperature, tint, vignette). The game's vision keys switch the vision mode too.
 ;     Right mouse + mouse: look, WASD: move, Q / E: down / up, Shift / Ctrl: faster / slower,
-;     H: hide the panel, Enter: take a screenshot (PNG in System\\Screenshots), Esc / F2: back
-;     to the game. F2 no longer does the game's ShowDebug.
+;     H: hide the panel, Enter: take a screenshot (PNG in System\\Screenshots), Esc / its key:
+;     back to the game.
 ; 0 = off
 EnableScreenshotMode=1
+; The screenshot mode's key (also on the REMASTER tab: SCREENSHOT MODE KEY, click it and press the
+;     key): F1 ... F11, a letter or digit (not W A S D Q E H), NumPad0 ... NumPad9, Insert, Delete,
+;     Home, End, PageUp, PageDown, Pause, ScrollLock.
+; The key no longer does what the game has on it (F2: ShowDebug).
+ScreenshotModeKey=F2
 """
 
 LOCALIZATION_BLOCK = """
@@ -1416,16 +1427,30 @@ EnableFirstPersonMode=0
     if "EnableScreenshotMode=" not in text:
         m = re.search(r"(?m)^EnableFirstPersonMode=.*\n", text)
         if m is not None:
-            text = text[: m.end()] + """; 1 = screenshot mode on F2 (in a level, outside the menus): the game freezes, the HUD and the
-;     subtitles are hidden and a free camera comes up with a settings panel: focal length
-;     (field of view), digital zoom, roll, vision mode, ISO, depth of field (aperture, focus
-;     point) and colour correction (filter, exposure, contrast, saturation, temperature, tint,
-;     vignette). The game's vision keys switch the vision mode too.
+            text = text[: m.end()] + """; 1 = screenshot mode on its key (ScreenshotModeKey; in a level, outside the menus): the game
+;     freezes, the HUD and the subtitles are hidden and a free camera comes up with a settings
+;     panel: focal length (field of view), digital zoom, roll, vision mode, vision grain, ISO,
+;     depth of field (aperture, focus point) and colour correction (filter, exposure, contrast,
+;     saturation, temperature, tint, vignette). The game's vision keys switch the vision mode too.
 ;     Right mouse + mouse: look, WASD: move, Q / E: down / up, Shift / Ctrl: faster / slower,
-;     H: hide the panel, Enter: take a screenshot (PNG in System\\Screenshots), Esc / F2: back
-;     to the game. F2 no longer does the game's ShowDebug.
+;     H: hide the panel, Enter: take a screenshot (PNG in System\\Screenshots), Esc / its key:
+;     back to the game.
 ; 0 = off
 EnableScreenshotMode=1
+; The screenshot mode's key (also on the REMASTER tab: SCREENSHOT MODE KEY, click it and press the
+;     key): F1 ... F11, a letter or digit (not W A S D Q E H), NumPad0 ... NumPad9, Insert, Delete,
+;     Home, End, PageUp, PageDown, Pause, ScrollLock.
+; The key no longer does what the game has on it (F2: ShowDebug).
+ScreenshotModeKey=F2
+""" + text[m.end():]
+    if "ScreenshotModeKey=" not in text:
+        m = re.search(r"(?m)^EnableScreenshotMode=.*\n", text)
+        if m is not None:
+            text = text[: m.end()] + """; The screenshot mode's key (also on the REMASTER tab: SCREENSHOT MODE KEY, click it and press the
+;     key): F1 ... F11, a letter or digit (not W A S D Q E H), NumPad0 ... NumPad9, Insert, Delete,
+;     Home, End, PageUp, PageDown, Pause, ScrollLock.
+; The key no longer does what the game has on it (F2: ShowDebug).
+ScreenshotModeKey=F2
 """ + text[m.end():]
     # EnableHardcoreDifficulty -> EnableCustomDifficulties (HARDCORE and REALISTIC), value kept
     text = re.sub(

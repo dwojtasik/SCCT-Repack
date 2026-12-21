@@ -321,7 +321,7 @@ static const int RS_PAGE_N = 1 + RS_CAT_N;     // 0: the REMASTER page; 1 + cate
 // RS_HEADER: a label over the column of rows under it (col: one of three); RS_CELL: a slider in one
 // of three columns (its label before it, its value after it); RS_HSLIDER: a slider in a half row
 // (the colour page's left half: the right half its picture, settings_page.inc).
-enum RsKind { RS_CHECK, RS_SLIDER, RS_LIST, RS_HEADER, RS_CELL, RS_HSLIDER };
+enum RsKind { RS_CHECK, RS_SLIDER, RS_LIST, RS_HEADER, RS_CELL, RS_HSLIDER, RS_KEY };
 struct RsRowDef {
     const char* key;     // element names: L_<key>, L_<key>Value, B_<key> / S_<key> / B_<key> + Lst_<key> + Slider_<key>
     RsKind kind;
@@ -340,6 +340,7 @@ static const RsRowDef RS_ROWS[] = {
     {"RsAudioLanguage",    RS_LIST,   "AUDIO LANGUAGE", 4, 0, -1, 0, 0},
     {"RsPyramidSize",      RS_LIST,   "PYRAMID SIZE", 5, 0, -1, 0, 0},
     {"RsReflections",      RS_LIST,   "REFLECTION QUALITY", 5, 0, -1, 0, "ReflectionQuality"},
+    {"RsScreenshotKey",    RS_KEY,    "SCREENSHOT MODE KEY", 0, 0, -1, 0, 0},
     {"RsShoulderLight",    RS_CHECK,  "REACTIVE SHOULDER LIGHT", 0, 0, -1, 0, 0},
     {"RsDialogs",          RS_CHECK,  "SUBTITLES", 0, 0, 0, 0, 0},
     {"RsVideoDialogs",     RS_CHECK,  "VIDEO SUBTITLES", 0, 0, 0, 0, 0},
@@ -634,6 +635,9 @@ static void RsRowElems(int row, std::vector<RsElem>& out) {
                                                                           x0 + RS_TRACK_W + 92, t + 21}});
     } else if (r.kind == RS_HEADER) {
         out.push_back({RsName("L_", r.key), RS_E_LABEL, true, {x0, t + 4, x0 + RS_THIRD_W - 5 < 566 ? x0 + RS_THIRD_W - 5 : 566, t + 24}});
+    } else if (r.kind == RS_KEY) {                // LABEL    [ F2 ]  (a key binding, the controls page's cell)
+        out.push_back({RsName("L_", r.key), RS_E_LABEL, true, {56, t + 4, RS_LIST_X - 10, t + 24}});
+        out.push_back({RsName("B_", r.key), RS_E_CONTROL, false, {RS_LIST_X, t + 6, 0, 0}});
     } else {
         out.push_back({RsName("L_", r.key), RS_E_LABEL, true, {56, t + 4, RS_LIST_X - 10, t + 24}});
         out.push_back({RsName("B_", r.key), RS_E_CONTROL, false, {RS_LIST_X, t + 5, 0, 0}});
@@ -760,6 +764,7 @@ struct RsTemplates {
     MgNode listLabel, listButton, list, listSlider;     // Display page: L_FPSLimit, B_FPSLimit, Lst_FPSLimit, Slider_FPSLimit
     MgNode catchAll;                                    // Display page: B_EmptyCatchAllButton
     MgNode item;                                        // Sounds page: B_VoiceOptions, wide, opening a page
+    MgNode keyCell;                                     // a key binding: the dropdown's button on B_RsKeyCell
 };
 
 static void RsAddRow(MgNode& page, const RsTemplates& t, int row, std::vector<MgNode>& popups) {
@@ -771,6 +776,7 @@ static void RsAddRow(MgNode& page, const RsTemplates& t, int row, std::vector<Mg
         if (r.kind == RS_CHECK) tmpl = e.role == RS_E_LABEL ? &t.checkLabel : e.role == RS_E_VALUE ? &t.checkValue : &t.check;
         else if (RsIsSlider(r.kind)) tmpl = e.role == RS_E_LABEL ? &t.sliderLabel : e.role == RS_E_VALUE ? &t.sliderValue : &t.slider;
         else if (r.kind == RS_HEADER) tmpl = &t.checkLabel;
+        else if (r.kind == RS_KEY) tmpl = e.role == RS_E_LABEL ? &t.listLabel : &t.keyCell;
         else tmpl = e.role == RS_E_LABEL ? &t.listLabel : e.role == RS_E_CONTROL ? &t.listButton
                     : e.name[1] == 's' ? &t.list : &t.listSlider;
         MgNode n = *tmpl;
@@ -846,7 +852,7 @@ static bool RsBuildOptionsMenu(const std::string& in, std::string& out, std::str
     }
     RsTemplates t;
     const char* need[] = {"L_SkipIntro", "L_SkipIntroValue", "B_SkipIntro"};
-    enum { N = 21 };
+    enum { N = 22 };
     MgNode* const dd = stock ? enhanced : display;         // (stock: the templates on Enhanced's page)
     MgNode* const ss = stock ? enhanced : sounds;
     MgNode* src[N] = {MgChild(*enhanced, need[0]), MgChild(*enhanced, need[1]), MgChild(*enhanced, need[2]),
@@ -858,7 +864,8 @@ static bool RsBuildOptionsMenu(const std::string& in, std::string& out, std::str
                       RsFindTop(*pkg, "Button", "B_TabItem"), RsFindTop(*pkg, "Area", "A_TabPress"),
                       RsFindTop(*pkg, "Button", "B_MainItem7"),
                       RsFindTop(*pkg, "Button", "B_common"), RsFindTop(*pkg, "Button", "B_common2"),
-                      RsFindTop(*pkg, "Area", "A_DropDownHeaderFooter")};
+                      RsFindTop(*pkg, "Area", "A_DropDownHeaderFooter"),
+                      RsFindTop(*pkg, "Button", "B_controls_itemA")};
     for (int i = 0; i < N; i++)
         if (!src[i]) { why = "template " + std::to_string(i) + " missing"; return false; }
     if (!MgGet(*src[14], "EVENTHANDLERS")) { why = "ADVANCED opens no page"; return false; }
@@ -875,6 +882,10 @@ static bool RsBuildOptionsMenu(const std::string& in, std::string& out, std::str
     for (const char* edge : {"HEADERLINK", "FOOTERLINK"})
         if (MgNode* l = MgGet(t.list, edge)) MgSet(*l, "AREA", std::to_string(MgCrc("A_RsListEdge")));
     t.catchAll = *src[10];
+    // a key binding: the controls page's key cell (its text in the middle), as wide as a dropdown
+    MgNode keyCell = RsWiden(*src[21], "B_RsKeyCell", RS_LIST_W - 170);
+    t.keyCell = *src[7];
+    MgSetLink(t.keyCell, MgCrc("B_RsKeyCell"));
     // the wide button: VOICE OPTIONS' (its template made wide), opening a page as ADVANCED does
     MgNode wideItem = RsWiden(*src[17], "B_RsItemWide", RS_ITEM_W - 229);
     MgNode halfItem = RsWiden(*src[17], "B_RsItemHalf", RS_ITEM_HALF_W - 229);
@@ -1050,11 +1061,12 @@ static bool RsBuildOptionsMenu(const std::string& in, std::string& out, std::str
                 break;
             }
     for (const MgNode* add : {&wideTab, &widePress, &wideItem, &halfItem, &narrowTrack, &halfTrack, &listButtonNarrow,
-                              &listItemNarrow, &listEdgeNarrow}) {   // the new templates after the ones they copy
+                              &listItemNarrow, &listEdgeNarrow, &keyCell}) {   // the new templates after the ones they copy
         const std::string of = add == &wideTab ? "B_TabItem" : add == &widePress ? "A_TabPress"
                                : add == &wideItem || add == &halfItem ? "B_MainItem7"
                                : add == &listButtonNarrow ? "B_common" : add == &listItemNarrow ? "B_common2"
-                               : add == &listEdgeNarrow ? "A_DropDownHeaderFooter" : "A_surface";   // (tracks)
+                               : add == &listEdgeNarrow ? "A_DropDownHeaderFooter"
+                               : add == &keyCell ? "B_controls_itemA" : "A_surface";   // (tracks)
         for (size_t i = 0; i < children->kids.size(); i++)
             if (children->kids[i].tag != "Page" && MgVal(children->kids[i], "NAME") == of) {
                 children->kids.insert(children->kids.begin() + i + 1, *add);

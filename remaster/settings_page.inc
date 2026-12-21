@@ -204,7 +204,7 @@ static const wchar_t* RsMenuRedirectW(const wchar_t* name) {
 
 // ---------------------------------------------------------------------------- settings
 enum {   // RS_ROWS' order (settings_menu.h)
-    RS_TEXT_LANG, RS_AUDIO_LANG, RS_PYRAMID, RS_REFLECTIONS, RS_SHOULDER,
+    RS_TEXT_LANG, RS_AUDIO_LANG, RS_PYRAMID, RS_REFLECTIONS, RS_SHOT_KEY, RS_SHOULDER,
     RS_DIALOGS, RS_VIDEO_DIALOGS, RS_COMMS, RS_INTERROGATIONS, RS_BARKS, RS_ONLY_NATIVE, RS_MINIMAL_HUD,
     RS_DIALOG_FONT, RS_DIALOG_OUTLINE, RS_DIALOG_BOLD, RS_HIDE_SPEAKER,
     RS_DIALOG_COLOR_HEAD, RS_DIALOG_OL_HEAD, RS_DIALOG_BACK_HEAD,
@@ -234,6 +234,7 @@ static int RsLangIndex(const char* code) {
 }
 
 static int RsItemCount(int row) {
+    if (row == RS_SHOT_KEY) return SHOT_KEY_N;          // (remaster.cpp kShotKeys)
     return row == RS_PYRAMID || row == RS_REFLECTIONS ? 5 : (row == RS_TEXT_LANG || row == RS_AUDIO_LANG) ? 12 : 0;
 }
 
@@ -335,6 +336,7 @@ static int RsCurrent(int row) {
         case RS_DOF_AIM:       return g_cfg.aimingDof ? 1 : 0;
         case RS_DOF_CAM:       return g_cfg.dofCameras ? 1 : 0;
         case RS_CARGO:         return g_cfg.disableCargoSway ? 1 : 0;
+        case RS_SHOT_KEY:      return ShotKeyIndex(g_cfg.screenshotKey);
         case RS_FISHEYE:       return g_cfg.disableFishEye ? 1 : 0;
         case RS_CC_VISION:     return g_cfg.ccVision;
         case RS_CC_EXPOSURE:   return g_cfg.ccExposure + 20;
@@ -377,6 +379,7 @@ static int RsDefault(int row) {
         case RS_DOF_FPP_MULT: return 5;
         case RS_DOF_FP: case RS_DOF_AIM: case RS_DOF_CAM: return 1;
         case RS_CARGO: case RS_FISHEYE: return 0;
+        case RS_SHOT_KEY:     return SHOT_KEY_DEFAULT;
         case RS_CC_VISION:     return 0;
         case RS_CC_EXPOSURE:   return 20;
         case RS_CC_GAMMA:      return 10;
@@ -573,6 +576,10 @@ static void RsApplyRow(int row, int v) {
             RsWriteInt("Effects", "ApplyDoFToCameras", v);
             RsDofRecheck();
             break;
+        case RS_SHOT_KEY:                            // (screenshot.inc: from the next key press)
+            g_cfg.screenshotKey = kShotKeys[v].vk;
+            WritePrivateProfileStringA("Gameplay", "ScreenshotModeKey", kShotKeys[v].name, g_iniPath);
+            break;
         case RS_CARGO:
             g_cfg.disableCargoSway = v;
             RsWriteInt("Camera", "DisableCargoShipSway", v);
@@ -734,6 +741,7 @@ static const wchar_t* RsOnOff(bool on) {
 
 static void RsItemText(int row, int i, wchar_t* out, int n) {
     if (row == RS_PYRAMID) { _snwprintf(out, n, L"%d", RS_PYRAMID_SIZES[i]); out[n - 1] = 0; return; }
+    if (row == RS_SHOT_KEY) { _snwprintf(out, n, L"%ls", kShotKeys[i].label); out[n - 1] = 0; return; }
     if (row == RS_REFLECTIONS) {
         if (RS_REFL_QUALITIES[i]) _snwprintf(out, n, L"%d%%", RS_REFL_QUALITIES[i]);
         else _snwprintf(out, n, L"%ls", RsOnOff(false));
@@ -758,6 +766,14 @@ static void RsSliderText(int row, int v, wchar_t* out, int n) {
     out[n - 1] = 0;
 }
 
+// A key binding row waiting for its key (the cell: PRESS A KEY): its page's handler, its row (-1:
+// none); the key that ended the last wait and when (its press also seen by the other input path:
+// dropped there too).
+static BYTE* g_rsCapH;
+static int   g_rsCapRow = -1;
+static int   g_rsCapEnd = -1;
+static DWORD g_rsCapEndAt;
+
 // The row as g_rsPending says.
 static void RsShowRow(BYTE* h, int row) {
     const RsRowDef& r = RS_ROWS[row];
@@ -777,8 +793,10 @@ static void RsShowRow(BYTE* h, int row) {
         return;
     }
     wchar_t t[64];
-    RsItemText(row, v, t, 64);
+    if (r.kind == RS_KEY && row == g_rsCapRow) RsMenuText("PressKey", "PRESS A KEY", t, 64);
+    else RsItemText(row, v, t, 64);
     RsButtonText(RsChild(h, RsName("B_", r.key)), t);
+    if (r.kind == RS_KEY) return;
     if (v < RsItemCount(row))
         if (BYTE* l = RsElement(RsChild(h, RsName("Lst_", r.key)))) ((RsListSelectFn)VA(RS_FUNC_LIST_SELECT))(l, v, 0, 0);
 }
@@ -830,6 +848,16 @@ static void RsShowView(BYTE* h) {
 
 static bool __fastcall RsOnEvent(BYTE* self, void*, BYTE* event) {
     const DWORD id = RsField<DWORD>(event, 4);
+    if (g_rsCapRow >= 0) {                                          // anything else clicked: no key
+        const int row = g_rsCapRow;
+        BYTE* h = g_rsCapH;
+        g_rsCapRow = -1;
+        RsShowRow(h, row);
+        if (h == self && id == MgCrc(RsName("B_", RS_ROWS[row].key).c_str())) {   // (its cell again)
+            RsHandled(self, true);
+            return true;
+        }
+    }
     if (id == MgCrc("B_RsViewPrev") || id == MgCrc("B_RsViewNext")) {   // the picture's view
         g_rsCcView = (g_rsCcView + (id == MgCrc("B_RsViewNext") ? 1 : 3)) % 4;
         RsShowView(self);
@@ -861,6 +889,14 @@ static bool __fastcall RsOnEvent(BYTE* self, void*, BYTE* event) {
             }
             RsHandled(self, false);
             return false;
+        }
+        if (r.kind == RS_KEY && id == MgCrc(RsName("B_", r.key).c_str())) {   // a key binding: wait for its key
+            RsCloseLists(self);
+            g_rsCapH = self;
+            g_rsCapRow = row;
+            RsShowRow(self, row);
+            RsHandled(self, true);
+            return true;
         }
         if (!RsIsList(r.kind)) continue;
         BYTE* list = RsChild(self, RsName("Lst_", r.key));
@@ -901,20 +937,53 @@ static bool __fastcall RsOnEvent(BYTE* self, void*, BYTE* event) {
 // the engine's key as a word at +4), before it goes to the page on top. The mouse wheel on our
 // pages: not for the page (a slider under the mouse would move), unless a dropdown's list is open
 // (the list's own).
+// A key pressed (the engine's key) while a key binding row waits: one of the keys it can be (remaster.cpp
+// kShotKeys) is its value (saved with SAVE), Esc / a mouse or pad button: no key, others: nothing;
+// true: the key is taken (not for the menus or the game). Also the press that ended the wait, seen
+// again (by the other input path).
+static bool RsCaptureKey(int ik) {
+    if (g_rsCapRow < 0) return ik == g_rsCapEnd && GetTickCount() - g_rsCapEndAt < 250;
+    if (ik == RS_IK_WHEEL_UP || ik == RS_IK_WHEEL_DOWN) return true;
+    const int i = ShotKeyFind(ik);
+    const bool cancel = ik == VK_ESCAPE || ik == VK_LBUTTON || ik == VK_RBUTTON || ik == VK_MBUTTON ||
+                        (ik >= 0xC4 && ik <= 0xEB);                   // (the pad's buttons and axes)
+    if (i < 0 && !cancel) return true;
+    const int row = g_rsCapRow;
+    g_rsCapRow = -1;
+    g_rsCapEnd = ik;
+    g_rsCapEndAt = GetTickCount();
+    if (i >= 0 && row == RS_SHOT_KEY) {
+        g_rsPending[row] = i;
+        RsSetModified();
+    }
+    RsShowRow(g_rsCapH, row);
+    return true;
+}
+
 extern "C" void RsKeyConverted(void* context, BYTE* key) {
     if (!context || !key) return;
     const int engineKey = RsField<WORD>(key, 4);
-    if (engineKey != RS_IK_WHEEL_UP && engineKey != RS_IK_WHEEL_DOWN) return;
     typedef BYTE* (__attribute__((thiscall)) *TopPageFn)(void*, int);
     BYTE* top = ((TopPageFn)VA(RS_FUNC_TOP_PAGE))(context, 0);
     BYTE* h = 0;
     RsEachHandler([&](BYTE* o) { if (RsField<BYTE*>(o, RS_H_PAGE) == top) h = o; });
+    if (g_rsCapRow >= 0 && h != g_rsCapH) {                         // its page gone: no key
+        const int row = g_rsCapRow;
+        g_rsCapRow = -1;
+        RsShowRow(g_rsCapH, row);
+    }
+    // no menu key, and no binding, which the press handler then drops
+    static const DWORD s_noBinding[2] = {0, 0};
+    if (h && RsCaptureKey(engineKey)) {
+        RsField<int>(key, 0) = -1;
+        RsField<const DWORD*>(key, 0x0C) = s_noBinding;
+        return;
+    }
+    if (engineKey != RS_IK_WHEEL_UP && engineKey != RS_IK_WHEEL_DOWN) return;
     if (!h) return;
     for (int row = 0; row < RS_ROW_N; row++)
         if (RsRowOn(h, row) && RsIsList(RS_ROWS[row].kind) && RsShown(RsChild(h, RsName("Lst_", RS_ROWS[row].key))))
             return;
-    // no menu key, and no binding, which the press handler then drops
-    static const DWORD s_noBinding[2] = {0, 0};
     RsField<int>(key, 0) = -1;
     RsField<const DWORD*>(key, 0x0C) = s_noBinding;
 }
@@ -1172,6 +1241,7 @@ static void __fastcall RsApply(BYTE* self, void*) {
 
 // Every page's rows as they are in effect.
 static void RsRefreshAll() {
+    g_rsCapRow = -1;
     for (int i = 0; i < RS_ROW_N; i++) g_rsPending[i] = RsCurrent(i);
     RsEachHandler([](BYTE* o) {
         RsCloseLists(o);
@@ -1184,6 +1254,7 @@ static void __fastcall RsRefresh(BYTE*, void*) { RsRefreshAll(); }
 
 // DEFAULT: the page's rows at their defaults.
 static void __fastcall RsDefaults(BYTE* self, void*) {
+    g_rsCapRow = -1;
     for (int i = 0; i < RS_ROW_N; i++)
         if (RsRowOn(self, i)) g_rsPending[i] = RsDefault(i);
     RsEachHandler([](BYTE* o) { RsCloseLists(o); RsShowAll(o); });
