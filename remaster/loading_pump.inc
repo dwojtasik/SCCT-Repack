@@ -17,7 +17,8 @@
 // Windows or another DLL), outside a scene and outside the presents here.
 //
 // The video itself is played here (same file, box, sound and loop as Enhanced SCCT's, which is
-// bypassed: its Present hook, the only place it opens and draws the video, is skipped). Its own
+// bypassed: its Present hook, the only place it opens and draws the video, is skipped; another mod
+// hooked in front of it, such as SCCTMinimap.asi or SCCTLiveStats.asi, stays: LpPresentNext). Its own
 // player closes the video whenever the screen object goes away or is hidden for a present, which
 // the game does between the front end's loading screen and the mission's (several seconds of load
 // with no screen at all) and again when a save is loaded: the picture froze there, then the video
@@ -61,7 +62,7 @@ typedef BOOL  (WINAPI *LpReadFileFn)(HANDLE, LPVOID, DWORD, LPDWORD, LPOVERLAPPE
 
 static LpDisplayFn  o_LpDisplay;
 static LpDtorFn     o_LpDtor;
-static LpPresentFn  o_LpPresent;   // the game's Present (Enhanced SCCT's video hook in front of it skipped)
+static LpPresentFn  o_LpPresent;   // the next Present: the game's, or another mod's hook (LpPresentNext)
 static LpReadFileFn o_LpReadFile;
 
 static void*  g_lpScreen;          // the loading screen being shown
@@ -719,6 +720,91 @@ template <class T> static bool LvExport(HMODULE m, const char* name, T& fn) {
     return fn != 0;
 }
 
+// A module's sections with all these characteristics (e.g. IMAGE_SCN_MEM_EXECUTE): their ranges.
+static bool LpSections(HMODULE m, DWORD flags, std::vector<std::pair<BYTE*, BYTE*>>& out) {
+    out.clear();
+    if (!m) return false;
+    BYTE* base = (BYTE*)m;
+    const IMAGE_NT_HEADERS* nt = (const IMAGE_NT_HEADERS*)(base + ((const IMAGE_DOS_HEADER*)base)->e_lfanew);
+    const IMAGE_SECTION_HEADER* sec = IMAGE_FIRST_SECTION(nt);
+    for (int i = 0; i < nt->FileHeader.NumberOfSections; i++)
+        if ((sec[i].Characteristics & flags) == flags && sec[i].Misc.VirtualSize)
+            out.push_back({base + sec[i].VirtualAddress, base + sec[i].VirtualAddress + sec[i].Misc.VirtualSize});
+    return !out.empty();
+}
+
+// The module a piece of code is in (0: not code of a module), and its file name.
+static HMODULE LpCodeModule(DWORD a, char* name = 0, int n = 0) {
+    MEMORY_BASIC_INFORMATION mi;
+    if (!a || !VirtualQuery((void*)a, &mi, sizeof mi) || mi.State != MEM_COMMIT || mi.Type != MEM_IMAGE ||
+        !(mi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)))
+        return 0;
+    HMODULE m = 0;
+    if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            (LPCSTR)a, &m) || !m)
+        return 0;
+    if (name) {
+        char path[MAX_PATH];
+        name[0] = 0;
+        if (GetModuleFileNameA(m, path, MAX_PATH)) {
+            const char* b = strrchr(path, '\\');
+            snprintf(name, n, "%s", b ? b + 1 : path);
+        }
+    }
+    return m;
+}
+
+static bool LpIsPlugin(HMODULE m) {                 // an .asi (the ASI loader's plugins)
+    char path[MAX_PATH];
+    const DWORD n = m ? GetModuleFileNameA(m, path, MAX_PATH) : 0;
+    return n > 4 && !_stricmp(path + n - 4, ".asi");
+}
+
+// What H_LpPresent calls on to: the slot as found, without Enhanced SCCT's video hook (the video is
+// played here).
+//   - Enhanced SCCT's hook in the slot: the game's Present.
+//   - other mods' hooks in front of it (SCCTMinimap.asi and SCCTLiveStats.asi draw there): the
+//     first of them, so they all still draw. Each keeps the next hook in its own data: the chain is
+//     followed through them (in each, the only pointer into another plugin's code, or into Enhanced
+//     SCCT's), and the last one's pointer to Enhanced SCCT's hook is set to the game's Present. Not
+//     found: the chain as it is (Enhanced SCCT's video then also drawn at the loading screen's own
+//     presents).
+static DWORD LpPresentNext(DWORD slot, DWORD stock) {
+    HMODULE enh = GetModuleHandleA("EnhancedSCCT.asi");
+    std::vector<std::pair<BYTE*, BYTE*>> code;
+    LpSections(enh, IMAGE_SCN_MEM_EXECUTE, code);
+    auto inEnh = [&](DWORD a) {
+        for (const auto& c : code) if ((BYTE*)a >= c.first && (BYTE*)a < c.second) return true;
+        return false;
+    };
+    if (slot == stock || inEnh(slot)) return stock;
+    std::string names;
+    bool cut = false;
+    DWORD hook = slot;
+    for (int depth = 0; depth < 8 && !cut; depth++) {
+        char name[MAX_PATH];
+        HMODULE mod = LpCodeModule(hook, name, sizeof name);
+        if (!mod || mod == enh || !LpIsPlugin(mod)) break;
+        names += names.empty() ? name : std::string(", ") + name;
+        std::vector<std::pair<BYTE*, BYTE*>> data;
+        DWORD *toEnh = 0, *toNext = 0;
+        int nEnh = 0, nNext = 0;
+        if (LpSections(mod, IMAGE_SCN_MEM_WRITE, data))
+            for (const auto& s : data)
+                for (DWORD* p = (DWORD*)(((DWORD)s.first + 3) & ~3u); (BYTE*)(p + 1) <= s.second; p++) {
+                    if (inEnh(*p)) { toEnh = p; nEnh++; continue; }
+                    HMODULE m = *p >= 0x10000 ? LpCodeModule(*p) : 0;
+                    if (m && m != mod && m != enh && LpIsPlugin(m)) { toNext = p; nNext++; }
+                }
+        if (nEnh == 1 && nNext == 0) { WriteMem((DWORD)toEnh, &stock, 4); cut = true; }
+        else if (nEnh == 0 && nNext == 1) hook = *toNext;
+        else break;
+    }
+    RLog("loading video: hooked in front of Enhanced SCCT and kept: %s (Enhanced SCCT's video hook %s)",
+         names.empty() ? "another module" : names.c_str(), cut ? "left out" : "kept too");
+    return slot;
+}
+
 static void ApplyLoadingPump() {
     if (!g_cfg.enhanced || !GetModuleHandleA("EnhancedSCCT.asi")) return;
     DWORD* dtor = (DWORD*)VA(LP_VT_SCREEN_DTOR);
@@ -739,7 +825,7 @@ static void ApplyLoadingPump() {
     InitializeCriticalSection(&g_ldvLock);
     o_LpDtor = (LpDtorFn)*dtor;
     o_LpDisplay = (LpDisplayFn)*disp;
-    o_LpPresent = (LpPresentFn)VA(*(DWORD*)stock);   // the game's Present: Enhanced SCCT's video hook skipped
+    o_LpPresent = (LpPresentFn)LpPresentNext(*pres, VA(*(DWORD*)stock));   // (Enhanced SCCT's video hook skipped)
     DWORD f;
     f = (DWORD)H_LpDtor;    WriteMem((DWORD)dtor, &f, 4);
     f = (DWORD)H_LpDisplay; WriteMem((DWORD)disp, &f, 4);
