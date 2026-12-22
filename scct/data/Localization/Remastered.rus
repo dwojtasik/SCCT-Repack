@@ -1,0 +1,121 @@
+; Splinter Cell: Chaos Theory Remaster - Russian texts (UTF-8).
+; Each line is Key=Text; a key missing here uses Remastered.int (English).
+
+[Menus]
+; Texts the remaster adds to the menus that the game has no translation for.
+Statistics=СТАТИСТИКА
+
+[Difficulties]
+; New game difficulties after EXPERT (EnableCustomDifficulties).
+Hardcore=ХАРДКОР
+Realistic=РЕАЛИСТИЧНЫЙ
+IAmASplinterCell=Я - SPLINTER CELL
+
+[Loadout]
+; Mission briefing loadouts.
+CustomLoadout=СВОЁ СНАРЯЖЕНИЕ
+CustomLoadoutHint=ЛКМ: БОЛЬШЕ   ПКМ: МЕНЬШЕ
+NoItemsLoadout=БЕЗ СНАРЯЖЕНИЯ
+BringSC20K=ВЗЯТЬ SC-20K
+
+[Settings]
+; The REMASTERED settings page. On / Off: a checkbox's value where the game's own is too long.
+Default=ПО УМОЛЧАНИЮ
+CatSubtitles=СУБТИТРЫ
+CatCamera=КАМЕРА
+CatColor=ЦВЕТОКОРРЕКЦИЯ
+Gamma=ГАММА
+ColorVisionModes=ПРИМЕНЯТЬ В РЕЖИМАХ ЗРЕНИЯ
+Back=НАЗАД
+CatSubtitleFont=ШРИФТ СУБТИТРОВ
+CatVideoFont=ШРИФТ ВИДЕО
+FontButton=ШРИФТ
+VideoFontButton=ШРИФТ ВИДЕО
+EchelonComms=ПЕРЕГОВОРЫ С ЭШЕЛОНОМ
+Interrogations=ДОПРОСЫ
+Barks=РЕПЛИКИ NPC
+OnlyNative=ТОЛЬКО РЕПЛИКИ НА РОДНОМ ЯЗЫКЕ
+MinimalHud=ПРИ МИНИМАЛЬНОМ HUD
+TextSize=РАЗМЕР ТЕКСТА
+TextColor=ЦВЕТ ТЕКСТА
+Backdrop=ПОДЛОЖКА
+Bold=ЖИРНЫЙ
+Outline=ОБВОДКА
+OutlineWidth=ТОЛЩИНА ОБВОДКИ
+ViewNormal=ОБЫЧНЫЙ
+ViewNight=НОЧНОЕ ВИДЕНИЕ
+ViewThermal=ТЕПЛОВИЗОР
+ViewEmf=ЭМП-ВИДЕНИЕ
+PreviewSpeaker=ГОВОРЯЩИЙ
+PreviewText=Пример строки текста
+TextLanguage=ЯЗЫК ТЕКСТА
+AudioLanguage=ЯЗЫК ОЗВУЧКИ
+Dialogs=СУБТИТРЫ
+VideoDialogs=СУБТИТРЫ В ВИДЕО
+HideSpeaker=СКРЫТЬ ИМЯ
+PyramidSize=РАЗМЕР ПИРАМИДЫ
+ReflectionQuality=КАЧЕСТВО ОТРАЖЕНИЙ
+ScreenshotKey=КЛАВИША СКРИНШОТОВ
+PressKey=НАЖМИТЕ КЛАВИШУ
+FieldOfView=ПОЛЕ ЗРЕНИЯ
+DofStrength=СИЛА ГЛУБИНЫ РЕЗКОСТИ
+DofFocusTime=ВРЕМЯ ФОКУСИРОВКИ (МС)
+DofFirstPerson=ГРИП ОТ 1 ЛИЦА
+DofFppMult=МНОЖИТЕЛЬ
+DofAiming=ГЛУБИНА РЕЗКОСТИ ПРИ ПРИЦЕЛЕ
+DofCameras=ГЛУБИНА РЕЗКОСТИ В КАМЕРАХ
+ShoulderLight=РЕАГИРУЮЩИЙ ФОНАРЬ НА ПЛЕЧЕ
+FishEye=БЕЗ ЭФФЕКТА «РЫБИЙ ГЛАЗ»
+CargoSway=БЕЗ КАЧКИ СУХОГРУЗА
+
+[Screenshot]
+; The screenshot mode's panel (F2, EnableScreenshotMode).
+ShotTitle=РЕЖИМ СКРИНШОТОВ
+ShotTabCamera=КАМЕРА
+ShotFocus=ФОКУС
+ShotTabColor=ЦВЕТ
+ShotFocal=ФОКУСНОЕ РАССТОЯНИЕ
+ShotZoom=ЦИФРОВОЙ ЗУМ
+ShotRoll=НАКЛОН
+ShotVision=РЕЖИМ ЗРЕНИЯ
+ShotVisionNormal=ОБЫЧНЫЙ
+ShotVisionNight=НОЧНОЕ ВИДЕНИЕ
+ShotVisionThermal=ТЕПЛОВИЗОР
+ShotVisionEmf=ЭМ-ВИДЕНИЕ
+ShotFishEye=ЭФФЕКТ «РЫБИЙ ГЛАЗ»
+ShotGrain=ЗЕРНО ИЗОБРАЖЕНИЯ
+ShotIso=ISO
+ShotSpeed=СКОРОСТЬ КАМЕРЫ
+ShotResetCamera=СБРОСИТЬ КАМЕРУ
+ShotDof=ГЛУБИНА РЕЗКОСТИ
+ShotAperture=ДИАФРАГМА
+ShotFocusMiddle=ЦЕНТР
+ShotFocusPoint=ВЫБРАННАЯ ТОЧКА
+ShotOn=ВКЛ.
+ShotOff=ВЫКЛ.
+ShotFilter=ФИЛЬТР
+ShotFilterNone=НЕТ
+ShotFilterBW=ЧЁРНО-БЕЛЫЙ
+ShotFilterSepia=СЕПИЯ
+ShotFilterNoir=НУАР
+ShotFilterCold=ХОЛОДНЫЙ
+ShotFilterWarm=ТЁПЛЫЙ
+ShotFilterVintage=ВИНТАЖ
+ShotExposure=ЭКСПОЗИЦИЯ
+ShotContrast=КОНТРАСТ
+ShotSaturation=НАСЫЩЕННОСТЬ
+ShotTemperature=ТЕМПЕРАТУРА
+ShotTint=ОТТЕНОК
+ShotVignette=ВИНЬЕТКА
+ShotResetColor=СБРОСИТЬ ЦВЕТ
+ShotHintFocus=Щёлкните по изображению, чтобы навести фокус.
+ShotHintDof=Включите ГЛУБИНУ РЕЗКОСТИ для размытия по расстоянию.
+ShotTake=СДЕЛАТЬ СКРИНШОТ
+ShotHide=СКРЫТЬ ИНТЕРФЕЙС
+ShotExit=ВЫХОД
+ShotHelp1=Правая кнопка мыши: обзор    WASD: движение
+ShotHelp2=Q / E: вниз / вверх    Shift / Ctrl: быстрее / медленнее
+ShotHelp3=Колесо: скорость камеры    Tab: следующая вкладка
+ShotSaved=СОХРАНЕНО
+ShotFailed=НЕ УДАЛОСЬ СДЕЛАТЬ СКРИНШОТ
+ShotBusy=ИДЁТ СОХРАНЕНИЕ, ПОВТОРИТЕ

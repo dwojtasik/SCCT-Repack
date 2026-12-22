@@ -1,0 +1,121 @@
+; Splinter Cell: Chaos Theory Remaster - French texts (UTF-8).
+; Each line is Key=Text; a key missing here uses Remastered.int (English).
+
+[Menus]
+; Texts the remaster adds to the menus that the game has no translation for.
+Statistics=STATISTIQUES
+
+[Difficulties]
+; New game difficulties after EXPERT (EnableCustomDifficulties).
+Hardcore=HARDCORE
+Realistic=RÉALISTE
+IAmASplinterCell=JE SUIS UN SPLINTER CELL
+
+[Loadout]
+; Mission briefing loadouts.
+CustomLoadout=PERSONNALISÉ
+CustomLoadoutHint=CLIC G. : PLUS   CLIC D. : MOINS
+NoItemsLoadout=AUCUN ÉQUIPEMENT
+BringSC20K=PRENDRE LE SC-20K
+
+[Settings]
+; The REMASTERED settings page. On / Off: a checkbox's value where the game's own is too long.
+Default=PAR DÉFAUT
+CatSubtitles=SOUS-TITRES
+CatCamera=CAMÉRA
+CatColor=CORRECTION DES COULEURS
+Gamma=GAMMA
+ColorVisionModes=APPLIQUER AUX MODES DE VISION
+Back=RETOUR
+CatSubtitleFont=POLICE SOUS-TITRES
+CatVideoFont=POLICE DES VIDÉOS
+FontButton=POLICE
+VideoFontButton=POLICE VIDÉO
+EchelonComms=TRANSMISSIONS ECHELON
+Interrogations=INTERROGATOIRES
+Barks=RÉPLIQUES DES PNJ
+OnlyNative=SEULEMENT LES LANGUES NATIVES
+MinimalHud=AVEC HUD MINIMAL
+TextSize=TAILLE DU TEXTE
+TextColor=COULEUR TEXTE
+Backdrop=FOND
+Bold=GRAS
+Outline=CONTOUR
+OutlineWidth=ÉPAIS. CONTOUR
+ViewNormal=NORMALE
+ViewNight=VISION NOCTURNE
+ViewThermal=VISION THERMIQUE
+ViewEmf=VISION CEM
+PreviewSpeaker=LOCUTEUR
+PreviewText=Exemple de ligne de texte
+TextLanguage=LANGUE DU TEXTE
+AudioLanguage=LANGUE AUDIO
+Dialogs=SOUS-TITRES
+VideoDialogs=SOUS-TITRES DES VIDÉOS
+HideSpeaker=MASQUER NOM
+PyramidSize=TAILLE PYRAMIDE
+ReflectionQuality=QUALITÉ DES REFLETS
+ScreenshotKey=TOUCHE DE CAPTURE
+PressKey=APPUYEZ SUR UNE TOUCHE
+FieldOfView=CHAMP DE VISION
+DofStrength=INTENSITÉ PROFONDEUR DE CHAMP
+DofFocusTime=TEMPS DE MISE AU POINT (MS)
+DofFirstPerson=PROF. CH. FPP
+DofFppMult=MULTIPLICATEUR
+DofAiming=PROF. DE CHAMP EN VISANT
+DofCameras=PROF. DE CHAMP DES CAMÉRAS
+ShoulderLight=LAMPE D'ÉPAULE RÉACTIVE
+FishEye=SANS EFFET FISH-EYE
+CargoSway=SANS ROULIS DU CARGO
+
+[Screenshot]
+; The screenshot mode's panel (F2, EnableScreenshotMode).
+ShotTitle=MODE CAPTURE D'ÉCRAN
+ShotTabCamera=CAMÉRA
+ShotFocus=MISE AU POINT
+ShotTabColor=COULEUR
+ShotFocal=FOCALE
+ShotZoom=ZOOM NUMÉRIQUE
+ShotRoll=INCLINAISON
+ShotVision=VISION
+ShotVisionNormal=NORMALE
+ShotVisionNight=VISION NOCTURNE
+ShotVisionThermal=VISION THERMIQUE
+ShotVisionEmf=VISION CEM
+ShotFishEye=EFFET FISH-EYE
+ShotGrain=GRAIN DE VISION
+ShotIso=ISO
+ShotSpeed=VITESSE DE LA CAMÉRA
+ShotResetCamera=RÉINITIALISER LA CAMÉRA
+ShotDof=PROFONDEUR DE CHAMP
+ShotAperture=OUVERTURE
+ShotFocusMiddle=CENTRE
+ShotFocusPoint=POINT CLIQUÉ
+ShotOn=OUI
+ShotOff=NON
+ShotFilter=FILTRE
+ShotFilterNone=AUCUN
+ShotFilterBW=NOIR ET BLANC
+ShotFilterSepia=SÉPIA
+ShotFilterNoir=NOIR
+ShotFilterCold=FROID
+ShotFilterWarm=CHAUD
+ShotFilterVintage=VINTAGE
+ShotExposure=EXPOSITION
+ShotContrast=CONTRASTE
+ShotSaturation=SATURATION
+ShotTemperature=TEMPÉRATURE
+ShotTint=TEINTE
+ShotVignette=VIGNETAGE
+ShotResetColor=RÉINITIALISER LES COULEURS
+ShotHintFocus=Cliquez sur l'image pour faire la mise au point.
+ShotHintDof=Activez la PROFONDEUR DE CHAMP pour flouter selon la distance.
+ShotTake=PRENDRE UNE CAPTURE
+ShotHide=MASQUER L'INTERFACE
+ShotExit=QUITTER
+ShotHelp1=Clic droit : regarder    WASD : déplacer
+ShotHelp2=Q / E : descendre / monter    Maj / Ctrl : plus vite / moins vite
+ShotHelp3=Molette : vitesse    Tab : onglet suivant
+ShotSaved=ENREGISTRÉ
+ShotFailed=ÉCHEC DE LA CAPTURE
+ShotBusy=ENREGISTREMENT EN COURS, RÉESSAYEZ

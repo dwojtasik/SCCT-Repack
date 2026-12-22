@@ -43,3 +43,33 @@ static void ApplyLocFonts() {
     WriteMem(VA(SITE_FONT_DIR1) + 1, &p, 4);
     WriteMem(VA(SITE_FONT_DIR2) + 1, &p, 4);
 }
+
+// The text language changed (settings page): the fonts folder and Localize's "Data\" prefix
+// follow it, for what loads from now on. Sites another mod changed are left alone.
+static void ApplyLocFontsLive() {
+    char lang[16];
+    EffectiveTextLanguage(lang, 16);
+    BYTE noPrefix[5] = {0xB8};
+    *(DWORD*)(noPrefix + 1) = VA(VA_EMPTY_WSTR);
+    const bool prefixStock = Check(SITE_LOC_PREFIX, CALL_LOC_PREFIX, 5);
+    const bool prefixOurs = !memcmp((void*)VA(SITE_LOC_PREFIX), noPrefix, 5);
+    if (prefixStock && LocLangOnDisk(lang)) WriteMem(VA(SITE_LOC_PREFIX), noPrefix, 5);
+    else if (prefixOurs && !LocLangOnDisk(lang)) WriteMem(VA(SITE_LOC_PREFIX), CALL_LOC_PREFIX, 5);
+
+    const DWORD stock = VA(*(const DWORD*)(PUSH_FONTS + 1)), ours = (DWORD)g_fontsDir;
+    const DWORD sites[2] = {SITE_FONT_DIR1, SITE_FONT_DIR2};
+    for (DWORD s : sites) {
+        const DWORD at = *(const DWORD*)(VA(s) + 1);
+        if (*(const BYTE*)VA(s) != 0x68 || (at != stock && at != ours)) return;
+    }
+    DWORD use = stock;
+    if (lang[0] && _stricmp(lang, "int")) {
+        const int disk = FontDirOnDisk(lang);
+        if (disk || FontFolderInUmd(lang)) {
+            if (disk) snprintf(g_fontsDir, sizeof g_fontsDir, "\\..\\..\\..\\System\\Localization\\Fonts\\%s\\", lang);
+            else snprintf(g_fontsDir, sizeof g_fontsDir, "\\Fonts\\%s\\", lang);
+            use = ours;
+        }
+    }
+    for (DWORD s : sites) WriteMem(VA(s) + 1, &use, 4);
+}

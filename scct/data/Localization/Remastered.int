@@ -1,0 +1,121 @@
+; Splinter Cell: Chaos Theory Remaster - English texts (UTF-8).
+; Each line is Key=Text; a key missing here uses Remastered.int (English).
+
+[Menus]
+; Texts the remaster adds to the menus that the game has no translation for.
+Statistics=STATISTICS
+
+[Difficulties]
+; New game difficulties after EXPERT (EnableCustomDifficulties).
+Hardcore=HARDCORE
+Realistic=REALISTIC
+IAmASplinterCell=I AM A SPLINTER CELL
+
+[Loadout]
+; Mission briefing loadouts.
+CustomLoadout=CUSTOM
+CustomLoadoutHint=LEFT CLICK: MORE   RIGHT CLICK: LESS
+NoItemsLoadout=NO ITEMS
+BringSC20K=BRING SC-20K
+
+[Settings]
+; The REMASTERED settings page. On / Off: a checkbox's value where the game's own is too long.
+Default=DEFAULT
+CatSubtitles=SUBTITLES
+CatCamera=CAMERA
+CatColor=COLOR CORRECTION
+Gamma=GAMMA
+ColorVisionModes=APPLY TO VISION MODES
+Back=BACK
+CatSubtitleFont=SUBTITLES FONT
+CatVideoFont=VIDEO SUBTITLES FONT
+FontButton=FONT
+VideoFontButton=VIDEO FONT
+EchelonComms=ECHELON COMMS
+Interrogations=INTERROGATIONS
+Barks=NPC CALLOUTS
+OnlyNative=NATIVE LANGUAGE LINES ONLY
+MinimalHud=WITH MINIMAL HUD
+TextSize=TEXT SIZE
+TextColor=TEXT COLOR
+Backdrop=BACKDROP
+Bold=BOLD
+Outline=OUTLINE
+OutlineWidth=OUTLINE WIDTH
+ViewNormal=NORMAL
+ViewNight=NIGHT VISION
+ViewThermal=THERMAL VISION
+ViewEmf=EMF VISION
+PreviewSpeaker=SPEAKER
+PreviewText=Example text line
+TextLanguage=TEXT LANGUAGE
+AudioLanguage=AUDIO LANGUAGE
+Dialogs=SUBTITLES
+VideoDialogs=VIDEO SUBTITLES
+HideSpeaker=HIDE SPEAKER
+PyramidSize=PYRAMID SIZE
+ReflectionQuality=REFLECTION QUALITY
+ScreenshotKey=SCREENSHOT MODE KEY
+PressKey=PRESS A KEY
+FieldOfView=FIELD OF VIEW
+DofStrength=DEPTH OF FIELD STRENGTH
+DofFocusTime=DOF FOCUS TIME (MS)
+DofFirstPerson=FPP DOF
+DofFppMult=MULTIPLIER
+DofAiming=DOF WHILE AIMING
+DofCameras=DOF IN CAMERA VIEWS
+ShoulderLight=REACTIVE SHOULDER LIGHT
+FishEye=NO FISH-EYE VISION
+CargoSway=NO CARGO SHIP SWAY
+
+[Screenshot]
+; The screenshot mode's panel (F2, EnableScreenshotMode).
+ShotTitle=SCREENSHOT MODE
+ShotTabCamera=CAMERA
+ShotFocus=FOCUS
+ShotTabColor=COLOR
+ShotFocal=FOCAL LENGTH
+ShotZoom=DIGITAL ZOOM
+ShotRoll=ROLL
+ShotVision=VISION
+ShotVisionNormal=NORMAL
+ShotVisionNight=NIGHT VISION
+ShotVisionThermal=THERMAL VISION
+ShotVisionEmf=EMF VISION
+ShotFishEye=FISH-EYE EFFECT
+ShotGrain=VISION GRAIN
+ShotIso=ISO
+ShotSpeed=CAMERA SPEED
+ShotResetCamera=RESET CAMERA
+ShotDof=DEPTH OF FIELD
+ShotAperture=APERTURE
+ShotFocusMiddle=MIDDLE
+ShotFocusPoint=POINT CLICKED
+ShotOn=ON
+ShotOff=OFF
+ShotFilter=FILTER
+ShotFilterNone=NONE
+ShotFilterBW=BLACK & WHITE
+ShotFilterSepia=SEPIA
+ShotFilterNoir=NOIR
+ShotFilterCold=COLD
+ShotFilterWarm=WARM
+ShotFilterVintage=VINTAGE
+ShotExposure=EXPOSURE
+ShotContrast=CONTRAST
+ShotSaturation=SATURATION
+ShotTemperature=TEMPERATURE
+ShotTint=TINT
+ShotVignette=VIGNETTE
+ShotResetColor=RESET COLOR
+ShotHintFocus=Click the picture to focus on that point.
+ShotHintDof=Turn DEPTH OF FIELD on to blur by distance.
+ShotTake=TAKE SCREENSHOT
+ShotHide=HIDE UI
+ShotExit=EXIT
+ShotHelp1=Right mouse: look around    WASD: move
+ShotHelp2=Q / E: down / up    Shift / Ctrl: faster / slower
+ShotHelp3=Wheel: camera speed    Tab: next tab
+ShotSaved=SAVED
+ShotFailed=SCREENSHOT FAILED
+ShotBusy=STILL SAVING, TRY AGAIN

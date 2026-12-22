@@ -112,7 +112,7 @@ static int      g_dlgFromLocalize;
 static IDirect3DTexture9* g_dlgTex;
 static UINT     g_dlgTexW, g_dlgTexH;         // content size inside the texture
 static UINT     g_dlgTexCapW, g_dlgTexCapH;   // allocated texture size (grows, power of two)
-static int      g_dlgTexOwner;                // 1 = dialog line, 2 = video transcript, 0 = none
+static int      g_dlgTexOwner;                // 1 = dialog line, 2 = video transcript, 3 = the settings' preview, 0 = none
 static unsigned* g_dlgScratch;                // BuildDialogBitmap tmp + out buffers (reused)
 static size_t   g_dlgScratchN;
 static IDirect3DDevice9*  g_dlgDev;
@@ -124,8 +124,6 @@ static int      g_locLoading;
 static int      g_locInited;
 static int      g_pauseTrustShown = 1;
 static int      g_loadStarted;
-static int      g_dlgWasPaused;
-static DWORD    g_dlgPauseStart;
 static int      g_missionLocLoaded[12];
 static char     g_lastBarkKey[80];
 static DWORD    g_lastBarkAt;
@@ -438,6 +436,7 @@ static void LoadDialogConfig(const char* ini) {
     g_cfg.dialogOutlinePx = IniILoc("DialogOutlinePixels", 1, ini);
     IniStrLoc("DialogOutlineColor", "000000", col, sizeof col, ini);
     g_cfg.dialogOutlineColor = ParseHexColor(col, 0x000000);
+    g_cfg.dialogOutlineAlpha = IniILoc("DialogOutlineAlpha", 255, ini);
     IniStrLoc("DialogBackgroundColor", "000000", col, sizeof col, ini);
     g_cfg.dialogBgColor = ParseHexColor(col, 0x000000);
     g_cfg.dialogBgAlpha = IniILoc("DialogBackgroundAlpha", 0, ini);
@@ -449,6 +448,7 @@ static void LoadDialogConfig(const char* ini) {
     g_cfg.dialogVideoOutlinePx = IniILoc("DialogVideoOutlinePixels", g_cfg.dialogOutlinePx, ini);
     IniStrLoc("DialogVideoOutlineColor", "000000", col, sizeof col, ini);
     g_cfg.dialogVideoOutlineColor = ParseHexColor(col, g_cfg.dialogOutlineColor);
+    g_cfg.dialogVideoOutlineAlpha = IniILoc("DialogVideoOutlineAlpha", 255, ini);
     IniStrLoc("DialogVideoBackgroundColor", "000000", col, sizeof col, ini);
     g_cfg.dialogVideoBgColor = ParseHexColor(col, g_cfg.dialogBgColor);
     g_cfg.dialogVideoBgAlpha = IniILoc("DialogVideoBackgroundAlpha", 128, ini);
@@ -469,6 +469,8 @@ static void LoadDialogConfig(const char* ini) {
     g_cfg.dialogAlpha = ClampI(g_cfg.dialogAlpha, 0, 255);
     g_cfg.dialogVideoBgAlpha = ClampI(g_cfg.dialogVideoBgAlpha, 0, 255);
     g_cfg.dialogVideoAlpha = ClampI(g_cfg.dialogVideoAlpha, 0, 255);
+    g_cfg.dialogOutlineAlpha = ClampI(g_cfg.dialogOutlineAlpha, 0, 255);
+    g_cfg.dialogVideoOutlineAlpha = ClampI(g_cfg.dialogVideoOutlineAlpha, 0, 255);
     g_cfg.dialogOutlinePx = ClampI(g_cfg.dialogOutlinePx, 0, 8);
     g_cfg.dialogVideoOutlinePx = ClampI(g_cfg.dialogVideoOutlinePx, 0, 8);
 }
@@ -2108,11 +2110,11 @@ extern "C" void OnGameLoad() {
     g_dlgLastSoundAt = 0;
     g_pendingDlgN = 0;
     g_dlgDirty++;
-    g_dlgWasPaused = 0;
     LeaveCriticalSection(&g_dlgLock);
 }
 
 static void SetLoading(int on) {
+    if (on) Loadout_OnLoading();
     g_loadStarted = on ? 1 : 0;
     OnGameLoad();
     g_pauseTrustShown = 0;
@@ -2200,6 +2202,11 @@ static int NativeBarkLeaf(DWORD hid) {
     return 0;
 }
 
+// The line on screen as it was asked for, to put it up again in another text language.
+struct DlgAsked { bool valid; void* sound; std::wstring script, name, soundName; int locId; char locSec[96]; char bark[80]; int barkFlags; };
+static DlgAsked g_dlgAsked;
+static int g_dlgRedo;   // ShowDialogLine putting the line on screen up again (DialogRelocalize)
+
 static void ShowDialogLine(void* sound, const wchar_t* scriptText, int locId = -1,
                            const wchar_t* nameOver = 0, const BarkLine* barkOver = 0,
                            int barkFlags = 0) {
@@ -2219,8 +2226,8 @@ static void ShowDialogLine(void* sound, const wchar_t* scriptText, int locId = -
     if (!barkOver && (IsSeqPlayName(sname) || IsRandomPlayName(sname))) return;
     // only native-language lines: shown by their sound (a line put up from its text alone has none)
     if (g_cfg.dialogOnlyNative && !(barkFlags & BARK_LEAF_NATIVE) && !NativeDialogSound(sname)) return;
-    if (GameIsLoading() || GameIsPaused()) return;
-    if (sound && !scriptText && !IsNpcBarkName(sname) && DialogSoundSeen(sound)) return;
+    if (!g_dlgRedo && (GameIsLoading() || GameIsPaused())) return;
+    if (!g_dlgRedo && sound && !scriptText && !IsNpcBarkName(sname) && DialogSoundSeen(sound)) return;
     char section[96] = {};
     int fromSound = sname[0] && !(scriptText && scriptText[0]);
     int soundCom = sname[0] && wcsstr(sname, L"COM_") != 0;
@@ -2260,7 +2267,7 @@ static void ShowDialogLine(void* sound, const wchar_t* scriptText, int locId = -
             return;
         section[0] = 0;
     }
-    if (fromSound && g_dlgFromLocalize) {
+    if (fromSound && g_dlgFromLocalize && !g_dlgRedo) {
         int cur = OverlayPriNow();
         int want = (barkFlags & BARK_LEAF_WT) ? PRI_WT : DialogPri(sname, section[0] ? section : 0);
         if (cur > PRI_BARK && want <= cur && !(want == PRI_BARK && cur == PRI_CNV)) return;
@@ -2287,7 +2294,7 @@ static void ShowDialogLine(void* sound, const wchar_t* scriptText, int locId = -
     if (!src) return;
     const char* locsec = line ? line->section : section;
     int pri = (barkFlags & BARK_LEAF_WT) ? PRI_WT : DialogPri(sname, locsec);
-    if (PriBlocked(pri, OverlayPriNow())) {
+    if (!g_dlgRedo && PriBlocked(pri, OverlayPriNow())) {
         return;
     }
 
@@ -2370,11 +2377,57 @@ static void ShowDialogLine(void* sound, const wchar_t* scriptText, int locId = -
         ? SpeakerColorIndex(locsec, speaker, cueCode) : 0;
     g_dlgPri = pri;
     g_dlgSoundObj = sound;
-    g_dlgShownAt = GetTickCount();
-    g_dlgHideAt = g_dlgShownAt + (DWORD)dur;
+    if (!g_dlgRedo) {                                    // (put up again: its time stays)
+        g_dlgShownAt = GetTickCount();
+        g_dlgHideAt = g_dlgShownAt + (DWORD)dur;
+    }
     g_dlgFromLocalize = !fromSound;
     g_dlgDirty++;
     LeaveCriticalSection(&g_dlgLock);
+    if (!g_dlgRedo) {
+        g_dlgAsked.valid = true;
+        g_dlgAsked.sound = sound;
+        g_dlgAsked.script = scriptText ? scriptText : L"";
+        g_dlgAsked.name = nameOver ? nameOver : L"";
+        g_dlgAsked.soundName = sname;
+        g_dlgAsked.locId = locId;
+        snprintf(g_dlgAsked.locSec, sizeof g_dlgAsked.locSec, "%s", g_localizeSec);
+        snprintf(g_dlgAsked.bark, sizeof g_dlgAsked.bark, "%s", barkOver ? barkOver->play : "");
+        g_dlgAsked.barkFlags = barkFlags;
+    }
+}
+
+// The text language changed (settings page): the line on screen put up again in it (its lines
+// are read again on the way: g_locInited was cleared).
+static int IsSafeUObject(void* obj);
+
+// Not gated on the time it hides at: while the options are up that time has not been moved on
+// yet (Dialog_OnPresent does it once the game runs again), so the line looks gone when it is not.
+// A line long gone is only rewritten and stays hidden.
+static void DialogRelocalize() {
+    if (!g_dlgLockInit || !g_dlgAsked.valid || !g_dlgText[0]) return;
+    const DlgAsked a = g_dlgAsked;
+    void* sound = a.sound;
+    std::wstring name = a.name;
+    if (sound && !IsSafeUObject(sound)) {          // the sound is gone: its name stands in
+        sound = 0;
+        if (name.empty()) name = a.soundName;
+    }
+    EnsureLoc();
+    EnsureBarks();
+    if (!sound && !name.empty()) {
+        int mission = SoundMission(name.c_str());
+        if (mission >= 0 && mission <= 11) LoadMissionLoc(mission);
+    }
+    const BarkLine* bark = a.bark[0] ? FindBark(a.bark) : 0;
+    char sec[96];
+    snprintf(sec, sizeof sec, "%s", g_localizeSec);
+    snprintf(g_localizeSec, sizeof g_localizeSec, "%s", a.locSec);
+    g_dlgRedo = 1;
+    ShowDialogLine(sound, a.script.empty() ? 0 : a.script.c_str(), a.locId, name.empty() ? 0 : name.c_str(),
+                   bark, a.barkFlags);
+    g_dlgRedo = 0;
+    snprintf(g_localizeSec, sizeof g_localizeSec, "%s", sec);
 }
 
 static int BarkShownRecently(const char* key) {
@@ -2750,6 +2803,9 @@ extern "C" void OnDareLeafPlay(void* res, void* inst, void* params) {
     QueueLeafBark(inst, b, (bank == 0x130 ? BARK_LEAF_WT : 0) | (g_cfg.dialogOnlyNative ? BARK_LEAF_NATIVE : 0));
 }
 
+static void UrNoteLocalized(const wchar_t* sec, const wchar_t* key, const wchar_t* pkg, int optional, int path,
+                            const wchar_t* text);   // ui_reload.inc
+
 static const wchar_t* __cdecl H_Localize(const wchar_t* section, const wchar_t* key,
     const wchar_t* package, const wchar_t* lang, int optional, int pathFlag) {
     GameLocalizeFn fn = o_Localize ? o_Localize : (GameLocalizeFn)VA(SITE_LOCALIZE);
@@ -2760,6 +2816,7 @@ static const wchar_t* __cdecl H_Localize(const wchar_t* section, const wchar_t* 
     ToWide(eff, forced, 8);
     lang = forced;
     const wchar_t* s = fn(section, key, package, lang, optional, pathFlag);
+    UrNoteLocalized(section, key, package, optional, pathFlag, s);   // (ui_reload.inc)
     // Load (and other loc scans) call Localize for every Speech_ key. That is not a spoken
     // line — only Talk/Speech natives mean the line is actually playing.
     if (!g_inDlgNative || g_locLoading || !g_cfg.displayDialogs || !s || !s[0] || s[0] == L'<')
@@ -3191,14 +3248,14 @@ static void BlendCovOnto(unsigned* dst, const unsigned* src, int count, DWORD rg
 
 static void PaintGlyph(HDC hdc, unsigned* bits, unsigned* tmp, unsigned* out, int count,
                        RECT* r, const wchar_t* s, int fmt, int outlinePx,
-                       DWORD outlineRgb, DWORD fillRgb, unsigned masterA) {
+                       DWORD outlineRgb, DWORD fillRgb, unsigned masterA, unsigned outlineA) {
     if (outlinePx > 0) {
         memset(bits, 0, (size_t)count * 4);
         DrawWhiteOutline(hdc, r, s, fmt, outlinePx);
         memcpy(tmp, bits, (size_t)count * 4);
         memset(bits, 0, (size_t)count * 4);
         DrawWhiteText(hdc, r, s, fmt);
-        BlendCovOnto(out, tmp, count, outlineRgb, masterA);
+        BlendCovOnto(out, tmp, count, outlineRgb, masterA * outlineA / 255);
         BlendCovOnto(out, bits, count, fillRgb, masterA);
     } else {
         memset(bits, 0, (size_t)count * 4);
@@ -3217,6 +3274,7 @@ static int BuildDialogBitmap(IDirect3DDevice9* d, const wchar_t* full, const wch
     int bgAlpha = video ? g_cfg.dialogVideoBgAlpha : g_cfg.dialogBgAlpha;
     int outlinePx = video ? g_cfg.dialogVideoOutlinePx : g_cfg.dialogOutlinePx;
     DWORD outlineColor = video ? g_cfg.dialogVideoOutlineColor : g_cfg.dialogOutlineColor;
+    const unsigned outlineA = (unsigned)(video ? g_cfg.dialogVideoOutlineAlpha : g_cfg.dialogOutlineAlpha);
     if (!font) return 0;
     if (!full) return 0;
     int maxW = (int)(sw * g_cfg.dialogMaxWidthPct / 100);
@@ -3236,6 +3294,11 @@ static int BuildDialogBitmap(IDirect3DDevice9* d, const wchar_t* full, const wch
     } else {
         wcsncpy(draw, full, 767);
         wcsncpy(body, full, 767);
+        if (!video && g_cfg.hideSpeakerName) {      // a name the line itself starts with goes too
+            wchar_t lead[64] = {}, rest[768] = {};
+            SplitSpeaker(full, lead, 64, rest, 768);
+            if (lead[0] && rest[0]) { wcsncpy(draw, rest, 767); wcsncpy(body, rest, 767); }
+        }
     }
     name[63] = 0; body[767] = 0; draw[767] = 0;
 
@@ -3343,23 +3406,23 @@ static int BuildDialogBitmap(IDirect3DDevice9* d, const wchar_t* full, const wch
     if (!split) {
         RECT rc = {padX, padY, boxW - padX, boxH - padY};
         PaintGlyph(hdc, px, tmp, out, count, &rc, draw, DT_WORDBREAK | DT_CENTER | DT_NOPREFIX,
-                   outlinePx, outlineColor, bodyRgb, textA);
+                   outlinePx, outlineColor, bodyRgb, textA, outlineA);
     } else if (!wrap) {
         int x = (boxW - (hs.cx + bs.cx)) / 2;
         if (x < padX) x = padX;
         RECT nr = {x, padY, x + hs.cx + 2, boxH - padY};
         RECT brc = {x + hs.cx, padY, boxW - padX, boxH - padY};
         PaintGlyph(hdc, px, tmp, out, count, &nr, head, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX,
-                   outlinePx, outlineColor, nameRgb, textA);
+                   outlinePx, outlineColor, nameRgb, textA, outlineA);
         PaintGlyph(hdc, px, tmp, out, count, &brc, bodyStr, DT_WORDBREAK | DT_LEFT | DT_NOPREFIX,
-                   outlinePx, outlineColor, bodyRgb, textA);
+                   outlinePx, outlineColor, bodyRgb, textA, outlineA);
     } else {
         RECT nr = {padX, padY, boxW - padX, padY + hs.cy + 2};
         RECT brc = {padX, padY + hs.cy + 4, boxW - padX, boxH - padY};
         PaintGlyph(hdc, px, tmp, out, count, &nr, head, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX,
-                   outlinePx, outlineColor, nameRgb, textA);
+                   outlinePx, outlineColor, nameRgb, textA, outlineA);
         PaintGlyph(hdc, px, tmp, out, count, &brc, bodyStr, DT_WORDBREAK | DT_CENTER | DT_NOPREFIX,
-                   outlinePx, outlineColor, bodyRgb, textA);
+                   outlinePx, outlineColor, bodyRgb, textA, outlineA);
     }
 
     unsigned bgA = (unsigned)bgAlpha;
@@ -3432,29 +3495,22 @@ static int GameIsPaused() {
     return shown != 0;
 }
 
+// The back buffer's size, asked every time: a device reset may change it (a resolution change)
+// and keep the device.
 static int DlgBackSize(IDirect3DDevice9* d, UINT* sw, UINT* sh) {
-    static UINT w, h;
-    static IDirect3DDevice9* dev;
-    if (w && h && dev == d) {
-        *sw = w;
-        *sh = h;
-        return 1;
-    }
     IDirect3DSurface9* bb = 0;
     if (FAILED(d->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &bb)) || !bb) return 0;
     D3DSURFACE_DESC bd;
-    bb->GetDesc(&bd);
+    const bool got = SUCCEEDED(bb->GetDesc(&bd));
     bb->Release();
-    if (!bd.Width || !bd.Height) return 0;
-    w = bd.Width;
-    h = bd.Height;
-    dev = d;
-    *sw = w;
-    *sh = h;
+    if (!got || !bd.Width || !bd.Height) return 0;
+    *sw = bd.Width;
+    *sh = bd.Height;
     return 1;
 }
 
-static void DrawDialogQuad(IDirect3DDevice9* d, UINT sw, UINT sh) {
+// atX >= 0: centred on x = atX, its top at atY (settings_page.inc's preview); else at the bottom.
+static void DrawDialogQuad(IDirect3DDevice9* d, UINT sw, UINT sh, int atX = -1, int atY = 0) {
     if (!g_dlgTex || !g_dlgTexCapW || !g_dlgTexCapH) return;   // before any Get* AddRef
     DWORD zEn, zWr, ab, src, dst, at, cull, lit, fog, sten, scis, cwe, srgb;
     DWORD cop, ca1, ca2, aop, aa1, aa2, smin, smag, smip, fvf;
@@ -3501,6 +3557,10 @@ static void DrawDialogQuad(IDirect3DDevice9* d, UINT sw, UINT sh) {
     // Whole-pixel position and the D3D9 -0.5 texel offset: 1:1 texels, no bilinear blur.
     float x0 = (float)(((int)sw - (int)g_dlgTexW) / 2) - 0.5f;
     float y1 = (float)((int)sh - pad) - 0.5f;
+    if (atX >= 0) {
+        x0 = (float)(atX - (int)g_dlgTexW / 2) - 0.5f;
+        y1 = (float)(atY + (int)g_dlgTexH) - 0.5f;
+    }
     float y0 = y1 - (float)g_dlgTexH;
     float x1 = x0 + (float)g_dlgTexW;
     float u1 = (float)g_dlgTexW / (float)g_dlgTexCapW;
@@ -3607,22 +3667,39 @@ static void Dialog_OnPresent(IDirect3DDevice9* d) {
     if (MhOn() && !g_cfg.dialogOnMinimalHud) return;
 
     DWORD now = GetTickCount();
-    // Idle fast path (most frames): nothing on screen and no pause bookkeeping pending.
+    // The line's time on screen is taken from frame to frame while it is up, and only the time the
+    // game ran counts: the time it hides at moves on by the rest. Stood still: the pause menu up
+    // (GameIsPaused), or the level's time (LevelInfo.TimeSeconds) not moving (the menus' option
+    // pages, a resolution change or alt-tab resetting the device, a stall: frames not drawn).
+    static DWORD s_prevNow;
+    static float s_prevT;
+    static int   s_taken;                   // the last frame was taken (a line up then)
+    // Idle fast path (most frames): nothing on screen and nothing taken.
     // g_dlgHideAt is a single aligned DWORD; a stale read only delays the line by one frame.
-    if (!g_dlgWasPaused && (!g_dlgHideAt || now >= g_dlgHideAt)) return;
-    int paused = GameIsPaused();
-    if (paused) {
-        if (!g_dlgWasPaused) g_dlgPauseStart = now;
-        g_dlgWasPaused = 1;
-        return;
+    if (!s_taken && (!g_dlgHideAt || now >= g_dlgHideAt)) return;
+    const int paused = GameIsPaused();
+    float t = 0.0f;
+    const bool gameTime = LoLevelTime(LoLevelInfo(), &t) != 0;
+    if (s_taken) {
+        const DWORD wall = now - s_prevNow;
+        DWORD frozen = 0;
+        if (paused) {
+            frozen = wall;
+        } else if (gameTime && s_prevT >= 0.0f && t >= s_prevT) {
+            const float game = (t - s_prevT) * 1000.0f;
+            if (game <= 0.0f) frozen = wall;                                              // stood still
+            else if ((float)wall > game + 100.0f) frozen = (DWORD)((float)wall - game);   // a stall
+        }
+        if (frozen) {
+            EnterCriticalSection(&g_dlgLock);
+            if (g_dlgHideAt) g_dlgHideAt += frozen;
+            LeaveCriticalSection(&g_dlgLock);
+        }
     }
-    if (g_dlgWasPaused) {
-        DWORD pausedFor = now - g_dlgPauseStart;
-        EnterCriticalSection(&g_dlgLock);
-        if (g_dlgHideAt) g_dlgHideAt += pausedFor;
-        LeaveCriticalSection(&g_dlgLock);
-        g_dlgWasPaused = 0;
-    }
+    s_taken = g_dlgHideAt && now < g_dlgHideAt;
+    s_prevNow = now;
+    s_prevT = gameTime ? t : -1.0f;
+    if (paused || !s_taken) return;
 
     UINT sw = 0, sh = 0;
     if (!DlgBackSize(d, &sw, &sh)) return;

@@ -1,0 +1,121 @@
+; Splinter Cell: Chaos Theory Remaster - Polish texts (UTF-8).
+; Each line is Key=Text; a key missing here uses Remastered.int (English).
+
+[Menus]
+; Texts the remaster adds to the menus that the game has no translation for.
+Statistics=STATYSTYKI
+
+[Difficulties]
+; New game difficulties after EXPERT (EnableCustomDifficulties).
+Hardcore=HARDCORE
+Realistic=REALISTYCZNY
+IAmASplinterCell=JESTEM SPLINTER CELL
+
+[Loadout]
+; Mission briefing loadouts.
+CustomLoadout=WŁASNE WYPOSAŻENIE
+CustomLoadoutHint=LPM: WIĘCEJ   PPM: MNIEJ
+NoItemsLoadout=BEZ WYPOSAŻENIA
+BringSC20K=ZABIERZ SC-20K
+
+[Settings]
+; The REMASTERED settings page. On / Off: a checkbox's value where the game's own is too long.
+Default=DOMYŚLNY
+CatSubtitles=NAPISY
+CatCamera=KAMERA
+CatColor=KOREKCJA KOLORÓW
+Gamma=GAMMA
+ColorVisionModes=STOSUJ W TRYBACH WIDZENIA
+Back=WSTECZ
+CatSubtitleFont=CZCIONKA NAPISÓW
+CatVideoFont=CZCIONKA FILMÓW
+FontButton=CZCIONKA
+VideoFontButton=CZCIONKA FILMÓW
+EchelonComms=ŁĄCZNOŚĆ Z ECHELONEM
+Interrogations=PRZESŁUCHANIA
+Barks=OKRZYKI NPC
+OnlyNative=TYLKO KWESTIE W JĘZYKU OJCZYSTYM
+MinimalHud=PRZY MINIMALNYM HUD
+TextSize=ROZMIAR TEKSTU
+TextColor=KOLOR TEKSTU
+Backdrop=TŁO
+Bold=POGRUBIENIE
+Outline=OBRYS
+OutlineWidth=GRUBOŚĆ OBRYSU
+ViewNormal=NORMALNY
+ViewNight=NOKTOWIZJA
+ViewThermal=TERMOWIZJA
+ViewEmf=WIZJA EMF
+PreviewSpeaker=MÓWCA
+PreviewText=Przykładowa linia tekstu
+TextLanguage=JĘZYK TEKSTU
+AudioLanguage=JĘZYK DŹWIĘKU
+Dialogs=NAPISY
+VideoDialogs=NAPISY W FILMACH
+HideSpeaker=UKRYJ MÓWCĘ
+PyramidSize=ROZMIAR PIRAMIDY
+ReflectionQuality=JAKOŚĆ ODBIĆ
+ScreenshotKey=KLAWISZ ZRZUTÓW EKRANU
+PressKey=NACIŚNIJ KLAWISZ
+FieldOfView=POLE WIDZENIA
+DofStrength=SIŁA GŁĘBI OSTROŚCI
+DofFocusTime=CZAS OSTRZENIA (MS)
+DofFirstPerson=GŁĘBIA FPP
+DofFppMult=MNOŻNIK
+DofAiming=GŁĘBIA OSTROŚCI PRZY CELOWANIU
+DofCameras=GŁĘBIA OSTROŚCI W WIDOKU KAMER
+ShoulderLight=REAKTYWNE ŚWIATŁO NA RAMIENIU
+FishEye=BEZ EFEKTU RYBIEGO OKA
+CargoSway=BEZ KOŁYSANIA FRACHTOWCA
+
+[Screenshot]
+; The screenshot mode's panel (F2, EnableScreenshotMode).
+ShotTitle=TRYB ZRZUTÓW EKRANU
+ShotTabCamera=KAMERA
+ShotFocus=OSTROŚĆ
+ShotTabColor=KOLOR
+ShotFocal=OGNISKOWA
+ShotZoom=ZOOM CYFROWY
+ShotRoll=PRZECHYLENIE
+ShotVision=TRYB WIDZENIA
+ShotVisionNormal=NORMALNY
+ShotVisionNight=NOKTOWIZJA
+ShotVisionThermal=TERMOWIZJA
+ShotVisionEmf=WIDZENIE EMF
+ShotFishEye=EFEKT RYBIEGO OKA
+ShotGrain=ZIARNO OBRAZU
+ShotIso=ISO
+ShotSpeed=PRĘDKOŚĆ KAMERY
+ShotResetCamera=RESETUJ KAMERĘ
+ShotDof=GŁĘBIA OSTROŚCI
+ShotAperture=PRZYSŁONA
+ShotFocusMiddle=ŚRODEK
+ShotFocusPoint=WSKAZANY PUNKT
+ShotOn=WŁ.
+ShotOff=WYŁ.
+ShotFilter=FILTR
+ShotFilterNone=BRAK
+ShotFilterBW=CZARNO-BIAŁY
+ShotFilterSepia=SEPIA
+ShotFilterNoir=NOIR
+ShotFilterCold=ZIMNY
+ShotFilterWarm=CIEPŁY
+ShotFilterVintage=VINTAGE
+ShotExposure=EKSPOZYCJA
+ShotContrast=KONTRAST
+ShotSaturation=NASYCENIE
+ShotTemperature=TEMPERATURA
+ShotTint=ODCIEŃ
+ShotVignette=WINIETA
+ShotResetColor=RESETUJ KOLORY
+ShotHintFocus=Kliknij obraz, aby ustawić tam ostrość.
+ShotHintDof=Włącz GŁĘBIĘ OSTROŚCI, aby rozmyć według odległości.
+ShotTake=ZRÓB ZRZUT EKRANU
+ShotHide=UKRYJ INTERFEJS
+ShotExit=WYJDŹ
+ShotHelp1=Prawy przycisk myszy: rozglądanie    WASD: ruch
+ShotHelp2=Q / E: w dół / w górę    Shift / Ctrl: szybciej / wolniej
+ShotHelp3=Kółko: prędkość kamery    Tab: następna karta
+ShotSaved=ZAPISANO
+ShotFailed=NIE UDAŁO SIĘ ZAPISAĆ ZRZUTU
+ShotBusy=TRWA ZAPISYWANIE, SPRÓBUJ PONOWNIE

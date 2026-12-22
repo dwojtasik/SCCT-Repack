@@ -1,0 +1,121 @@
+; Splinter Cell: Chaos Theory Remaster - Hungarian texts (UTF-8).
+; Each line is Key=Text; a key missing here uses Remastered.int (English).
+
+[Menus]
+; Texts the remaster adds to the menus that the game has no translation for.
+Statistics=STATISZTIKA
+
+[Difficulties]
+; New game difficulties after EXPERT (EnableCustomDifficulties).
+Hardcore=HARDCORE
+Realistic=VALÓSÁGHŰ
+IAmASplinterCell=SPLINTER CELL VAGYOK
+
+[Loadout]
+; Mission briefing loadouts.
+CustomLoadout=EGYÉNI FELSZERELÉS
+CustomLoadoutHint=BAL: TÖBB   JOBB: KEVESEBB
+NoItemsLoadout=NINCS FELSZERELÉS
+BringSC20K=SC-20K VITELE
+
+[Settings]
+; The REMASTERED settings page. On / Off: a checkbox's value where the game's own is too long.
+Default=ALAPÉRTELMEZETT
+CatSubtitles=FELIRATOK
+CatCamera=KAMERA
+CatColor=SZÍNKORREKCIÓ
+Gamma=GAMMA
+ColorVisionModes=LÁTÁSMÓDOKBAN IS
+Back=VISSZA
+CatSubtitleFont=FELIRATOK BETŰTÍPUSA
+CatVideoFont=VIDEÓK BETŰTÍPUSA
+FontButton=BETŰTÍPUS
+VideoFontButton=VIDEÓ BETŰTÍPUS
+EchelonComms=ECHELON ÜZENETEI
+Interrogations=KIHALLGATÁSOK
+Barks=NJK BEKIABÁLÁSOK
+OnlyNative=CSAK ANYANYELVI SOROK
+MinimalHud=MINIMÁLIS HUD ESETÉN
+TextSize=SZÖVEGMÉRET
+TextColor=SZÖVEG SZÍNE
+Backdrop=HÁTTÉR
+Bold=FÉLKÖVÉR
+Outline=KÖRVONAL
+OutlineWidth=KÖRVONAL MÉRETE
+ViewNormal=NORMÁL
+ViewNight=ÉJJELLÁTÓ
+ViewThermal=HŐKAMERA
+ViewEmf=EMF LÁTÁS
+PreviewSpeaker=BESZÉLŐ
+PreviewText=Példa szövegsor
+TextLanguage=SZÖVEG NYELVE
+AudioLanguage=HANG NYELVE
+Dialogs=FELIRATOK
+VideoDialogs=VIDEÓK FELIRATAI
+HideSpeaker=NÉV ELREJTÉSE
+PyramidSize=PIRAMIS MÉRETE
+ReflectionQuality=TÜKRÖZŐDÉS MINŐSÉGE
+ScreenshotKey=KÉPERNYŐKÉP GOMB
+PressKey=NYOMJ MEG EGY GOMBOT
+FieldOfView=LÁTÓMEZŐ
+DofStrength=MÉLYSÉGÉLESSÉG ERŐSSÉGE
+DofFocusTime=FÓKUSZÁLÁSI IDŐ (MS)
+DofFirstPerson=MÉLYSÉG FPS
+DofFppMult=SZORZÓ
+DofAiming=MÉLYSÉGÉLESSÉG CÉLZÁSKOR
+DofCameras=MÉLYSÉGÉLESSÉG KAMERANÉZETBEN
+ShoulderLight=REAGÁLÓ VÁLLFÉNY
+FishEye=HALSZEMOPTIKA NÉLKÜL
+CargoSway=TEHERHAJÓ RINGATÁSA NÉLKÜL
+
+[Screenshot]
+; The screenshot mode's panel (F2, EnableScreenshotMode).
+ShotTitle=KÉPERNYŐKÉP MÓD
+ShotTabCamera=KAMERA
+ShotFocus=FÓKUSZ
+ShotTabColor=SZÍNEK
+ShotFocal=FÓKUSZTÁVOLSÁG
+ShotZoom=DIGITÁLIS ZOOM
+ShotRoll=DŐLÉS
+ShotVision=LÁTÁSMÓD
+ShotVisionNormal=NORMÁL
+ShotVisionNight=ÉJJELLÁTÓ
+ShotVisionThermal=HŐKAMERA
+ShotVisionEmf=EMF LÁTÁS
+ShotFishEye=HALSZEMEFFEKTUS
+ShotGrain=KÉPZAJ
+ShotIso=ISO
+ShotSpeed=KAMERA SEBESSÉGE
+ShotResetCamera=KAMERA VISSZAÁLLÍTÁSA
+ShotDof=MÉLYSÉGÉLESSÉG
+ShotAperture=REKESZ
+ShotFocusMiddle=KÖZÉP
+ShotFocusPoint=KIJELÖLT PONT
+ShotOn=BE
+ShotOff=KI
+ShotFilter=SZŰRŐ
+ShotFilterNone=NINCS
+ShotFilterBW=FEKETE-FEHÉR
+ShotFilterSepia=SZÉPIA
+ShotFilterNoir=NOIR
+ShotFilterCold=HIDEG
+ShotFilterWarm=MELEG
+ShotFilterVintage=VINTAGE
+ShotExposure=EXPOZÍCIÓ
+ShotContrast=KONTRASZT
+ShotSaturation=TELÍTETTSÉG
+ShotTemperature=SZÍNHŐMÉRSÉKLET
+ShotTint=ÁRNYALAT
+ShotVignette=VIGNETTÁLÁS
+ShotResetColor=SZÍNEK VISSZAÁLLÍTÁSA
+ShotHintFocus=Kattints a képre az élesség beállításához.
+ShotHintDof=Kapcsold be a MÉLYSÉGÉLESSÉGET a távolság szerinti elmosáshoz.
+ShotTake=KÉPERNYŐKÉP KÉSZÍTÉSE
+ShotHide=FELÜLET ELREJTÉSE
+ShotExit=KILÉPÉS
+ShotHelp1=Jobb egérgomb: körülnézés    WASD: mozgás
+ShotHelp2=Q / E: le / fel    Shift / Ctrl: gyorsabban / lassabban
+ShotHelp3=Görgő: kamera sebessége    Tab: következő fül
+ShotSaved=MENTVE
+ShotFailed=A KÉPERNYŐKÉP NEM SIKERÜLT
+ShotBusy=MENTÉS FOLYAMATBAN, PRÓBÁLD ÚJRA

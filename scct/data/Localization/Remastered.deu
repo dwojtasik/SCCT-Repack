@@ -1,0 +1,121 @@
+; Splinter Cell: Chaos Theory Remaster - German texts (UTF-8).
+; Each line is Key=Text; a key missing here uses Remastered.int (English).
+
+[Menus]
+; Texts the remaster adds to the menus that the game has no translation for.
+Statistics=STATISTIKEN
+
+[Difficulties]
+; New game difficulties after EXPERT (EnableCustomDifficulties).
+Hardcore=HARDCORE
+Realistic=REALISTISCH
+IAmASplinterCell=ICH BIN EIN SPLINTER CELL
+
+[Loadout]
+; Mission briefing loadouts.
+CustomLoadout=EIGENE AUSRÜSTUNG
+CustomLoadoutHint=LMT: MEHR   RMT: WENIGER
+NoItemsLoadout=KEINE AUSRÜSTUNG
+BringSC20K=SC-20K MITNEHMEN
+
+[Settings]
+; The REMASTERED settings page. On / Off: a checkbox's value where the game's own is too long.
+Default=STANDARD
+CatSubtitles=UNTERTITEL
+CatCamera=KAMERA
+CatColor=FARBKORREKTUR
+Gamma=GAMMA
+ColorVisionModes=AUCH IN DEN SICHTMODI
+Back=ZURÜCK
+CatSubtitleFont=UNTERTITELSCHRIFT
+CatVideoFont=SCHRIFT DER VIDEOS
+FontButton=SCHRIFT
+VideoFontButton=VIDEOSCHRIFT
+EchelonComms=ECHELON-FUNKSPRÜCHE
+Interrogations=VERHÖRE
+Barks=NPC-ZURUFE
+OnlyNative=NUR MUTTERSPRACHLICHE ZEILEN
+MinimalHud=MIT MINIMALEM HUD
+TextSize=TEXTGRÖSSE
+TextColor=TEXTFARBE
+Backdrop=HINTERGRUND
+Bold=FETT
+Outline=UMRANDUNG
+OutlineWidth=UMRANDUNGSBREITE
+ViewNormal=NORMAL
+ViewNight=NACHTSICHT
+ViewThermal=WÄRMESICHT
+ViewEmf=EMF-SICHT
+PreviewSpeaker=SPRECHER
+PreviewText=Beispieltextzeile
+TextLanguage=TEXTSPRACHE
+AudioLanguage=AUDIOSPRACHE
+Dialogs=UNTERTITEL
+VideoDialogs=VIDEO-UNTERTITEL
+HideSpeaker=OHNE SPRECHER
+PyramidSize=PYRAMIDENGRÖSSE
+ReflectionQuality=SPIEGELUNGSQUALITÄT
+ScreenshotKey=SCREENSHOT-TASTE
+PressKey=TASTE DRÜCKEN
+FieldOfView=SICHTFELD
+DofStrength=STÄRKE DER TIEFENSCHÄRFE
+DofFocusTime=FOKUSSIERZEIT (MS)
+DofFirstPerson=TIEFENSCH. FPP
+DofFppMult=MULTIPLIKATOR
+DofAiming=TIEFENSCHÄRFE BEIM ZIELEN
+DofCameras=TIEFENSCHÄRFE IN KAMERAANSICHTEN
+ShoulderLight=REAKTIVE SCHULTERLAMPE
+FishEye=KEIN FISCHAUGENEFFEKT
+CargoSway=KEIN SCHWANKEN DES FRACHTERS
+
+[Screenshot]
+; The screenshot mode's panel (F2, EnableScreenshotMode).
+ShotTitle=SCREENSHOT-MODUS
+ShotTabCamera=KAMERA
+ShotFocus=FOKUS
+ShotTabColor=FARBE
+ShotFocal=BRENNWEITE
+ShotZoom=DIGITALZOOM
+ShotRoll=NEIGUNG
+ShotVision=SICHTMODUS
+ShotVisionNormal=NORMAL
+ShotVisionNight=NACHTSICHT
+ShotVisionThermal=WÄRMESICHT
+ShotVisionEmf=EMF-SICHT
+ShotFishEye=FISCHAUGENEFFEKT
+ShotGrain=BILDKÖRNUNG
+ShotIso=ISO
+ShotSpeed=KAMERAGESCHWINDIGKEIT
+ShotResetCamera=KAMERA ZURÜCKSETZEN
+ShotDof=TIEFENSCHÄRFE
+ShotAperture=BLENDE
+ShotFocusMiddle=MITTE
+ShotFocusPoint=GEKLICKTER PUNKT
+ShotOn=AN
+ShotOff=AUS
+ShotFilter=FILTER
+ShotFilterNone=KEINER
+ShotFilterBW=SCHWARZWEISS
+ShotFilterSepia=SEPIA
+ShotFilterNoir=NOIR
+ShotFilterCold=KALT
+ShotFilterWarm=WARM
+ShotFilterVintage=VINTAGE
+ShotExposure=BELICHTUNG
+ShotContrast=KONTRAST
+ShotSaturation=SÄTTIGUNG
+ShotTemperature=FARBTEMPERATUR
+ShotTint=TÖNUNG
+ShotVignette=VIGNETTE
+ShotResetColor=FARBEN ZURÜCKSETZEN
+ShotHintFocus=Ins Bild klicken, um dort zu fokussieren.
+ShotHintDof=TIEFENSCHÄRFE einschalten, um nach Entfernung zu verwischen.
+ShotTake=SCREENSHOT AUFNEHMEN
+ShotHide=UI AUSBLENDEN
+ShotExit=BEENDEN
+ShotHelp1=Rechte Maustaste: umsehen    WASD: bewegen
+ShotHelp2=Q / E: runter / hoch    Umschalt / Strg: schneller / langsamer
+ShotHelp3=Mausrad: Kamerageschwindigkeit    Tab: nächster Reiter
+ShotSaved=GESPEICHERT
+ShotFailed=SCREENSHOT FEHLGESCHLAGEN
+ShotBusy=SPEICHERT NOCH, BITTE ERNEUT VERSUCHEN

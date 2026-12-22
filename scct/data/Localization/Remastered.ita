@@ -1,0 +1,121 @@
+; Splinter Cell: Chaos Theory Remaster - Italian texts (UTF-8).
+; Each line is Key=Text; a key missing here uses Remastered.int (English).
+
+[Menus]
+; Texts the remaster adds to the menus that the game has no translation for.
+Statistics=STATISTICHE
+
+[Difficulties]
+; New game difficulties after EXPERT (EnableCustomDifficulties).
+Hardcore=ESTREMO
+Realistic=REALISTICO
+IAmASplinterCell=SONO UNO SPLINTER CELL
+
+[Loadout]
+; Mission briefing loadouts.
+CustomLoadout=PERSONALIZZATO
+CustomLoadoutHint=CLIC SX: PIÙ   CLIC DX: MENO
+NoItemsLoadout=NESSUN OGGETTO
+BringSC20K=PORTARE SC-20K
+
+[Settings]
+; The REMASTERED settings page. On / Off: a checkbox's value where the game's own is too long.
+Default=PREDEFINITO
+CatSubtitles=SOTTOTITOLI
+CatCamera=VISUALE
+CatColor=CORREZIONE COLORE
+Gamma=GAMMA
+ColorVisionModes=APPLICA ALLE MODALITÀ VISIVE
+Back=INDIETRO
+CatSubtitleFont=CARATTERE SOTTOTITOLI
+CatVideoFont=CARATTERE VIDEO
+FontButton=CARATTERE
+VideoFontButton=CARATTERE VIDEO
+EchelonComms=COMUNICAZIONI ECHELON
+Interrogations=INTERROGATORI
+Barks=BATTUTE DEI PNG
+OnlyNative=SOLO BATTUTE IN LINGUA NATIVA
+MinimalHud=CON HUD MINIMO
+TextSize=DIMENSIONE TESTO
+TextColor=COLORE TESTO
+Backdrop=SFONDO
+Bold=GRASSETTO
+Outline=CONTORNO
+OutlineWidth=SPESS. CONTORNO
+ViewNormal=NORMALE
+ViewNight=VISIONE NOTTURNA
+ViewThermal=VISIONE TERMICA
+ViewEmf=VISIONE EMF
+PreviewSpeaker=INTERLOCUTORE
+PreviewText=Riga di testo di esempio
+TextLanguage=LINGUA TESTO
+AudioLanguage=LINGUA AUDIO
+Dialogs=SOTTOTITOLI
+VideoDialogs=SOTTOTITOLI DEI VIDEO
+HideSpeaker=NASCONDI NOME
+PyramidSize=DIM. PIRAMIDE
+ReflectionQuality=QUALITÀ RIFLESSI
+ScreenshotKey=TASTO SCREENSHOT
+PressKey=PREMI UN TASTO
+FieldOfView=CAMPO VISIVO
+DofStrength=INTENSITÀ PROFONDITÀ DI CAMPO
+DofFocusTime=TEMPO DI MESSA A FUOCO (MS)
+DofFirstPerson=PROF. C. FPP
+DofFppMult=MOLTIPLICATORE
+DofAiming=PROF. DI CAMPO MIRANDO
+DofCameras=PROF. DI CAMPO NELLE TELECAMERE
+ShoulderLight=LUCE DA SPALLA REATTIVA
+FishEye=SENZA EFFETTO FISHEYE
+CargoSway=SENZA ROLLIO DEL CARGO
+
+[Screenshot]
+; The screenshot mode's panel (F2, EnableScreenshotMode).
+ShotTitle=MODALITÀ SCREENSHOT
+ShotTabCamera=CAMERA
+ShotFocus=MESSA A FUOCO
+ShotTabColor=COLORE
+ShotFocal=LUNGHEZZA FOCALE
+ShotZoom=ZOOM DIGITALE
+ShotRoll=INCLINAZIONE
+ShotVision=VISIONE
+ShotVisionNormal=NORMALE
+ShotVisionNight=VISIONE NOTTURNA
+ShotVisionThermal=VISIONE TERMICA
+ShotVisionEmf=VISIONE EMF
+ShotFishEye=EFFETTO FISHEYE
+ShotGrain=GRANA DELLA VISIONE
+ShotIso=ISO
+ShotSpeed=VELOCITÀ CAMERA
+ShotResetCamera=RIPRISTINA CAMERA
+ShotDof=PROFONDITÀ DI CAMPO
+ShotAperture=APERTURA
+ShotFocusMiddle=CENTRO
+ShotFocusPoint=PUNTO SCELTO
+ShotOn=SÌ
+ShotOff=NO
+ShotFilter=FILTRO
+ShotFilterNone=NESSUNO
+ShotFilterBW=BIANCO E NERO
+ShotFilterSepia=SEPPIA
+ShotFilterNoir=NOIR
+ShotFilterCold=FREDDO
+ShotFilterWarm=CALDO
+ShotFilterVintage=VINTAGE
+ShotExposure=ESPOSIZIONE
+ShotContrast=CONTRASTO
+ShotSaturation=SATURAZIONE
+ShotTemperature=TEMPERATURA
+ShotTint=TINTA
+ShotVignette=VIGNETTATURA
+ShotResetColor=RIPRISTINA COLORE
+ShotHintFocus=Fai clic sull'immagine per mettere a fuoco.
+ShotHintDof=Attiva la PROFONDITÀ DI CAMPO per sfocare in base alla distanza.
+ShotTake=SCATTA SCREENSHOT
+ShotHide=NASCONDI INTERFACCIA
+ShotExit=ESCI
+ShotHelp1=Tasto destro: guarda    WASD: muovi
+ShotHelp2=Q / E: giù / su    Maiusc / Ctrl: più veloce / più lento
+ShotHelp3=Rotellina: velocità    Tab: scheda successiva
+ShotSaved=SALVATO
+ShotFailed=SCREENSHOT NON RIUSCITO
+ShotBusy=SALVATAGGIO IN CORSO, RIPROVA

@@ -3,6 +3,8 @@
 // (part of every Windows 10/11 install).
 // ------------------------------------------------------------------------------------------------
 
+#include <string>
+
 static const char* HLSL_PS_COMMON =
     "sampler2D s0 : register(s0);\n"
     "sampler2D s1 : register(s1);\n"
@@ -25,6 +27,21 @@ static const char* HLSL_DOWN =
     "  float4 j = tex2D(s0, uv + t * float2(-1,-1)), k = tex2D(s0, uv + t * float2(1,-1));\n"
     "  float4 l = tex2D(s0, uv + t * float2(-1, 1)), m = tex2D(s0, uv + t * float2(1, 1));\n"
     "  return e * 0.125 + (a + c + g + i) * 0.03125 + (b + d + f + h) * 0.0625 + (j + k + l + m) * 0.125;\n"
+    "}\n";
+
+// HLSL_DOWN with the smoke mask (s1 alpha: how much smoke covers each pixel) taken off: the glow
+// of a light behind smoke is dimmed as the light itself is (glow_fix.inc).
+static const char* HLSL_DOWN_SMOKE =
+    "float4 main(float2 uv : TEXCOORD0) : COLOR0 {\n"
+    "  float2 t = c0.xy;\n"
+    "  float4 e = tex2D(s0, uv);\n"
+    "  float4 a = tex2D(s0, uv + t * float2(-2,-2)), b = tex2D(s0, uv + t * float2(0,-2)), c = tex2D(s0, uv + t * float2(2,-2));\n"
+    "  float4 d = tex2D(s0, uv + t * float2(-2, 0)), f = tex2D(s0, uv + t * float2(2, 0));\n"
+    "  float4 g = tex2D(s0, uv + t * float2(-2, 2)), h = tex2D(s0, uv + t * float2(0, 2)), i = tex2D(s0, uv + t * float2(2, 2));\n"
+    "  float4 j = tex2D(s0, uv + t * float2(-1,-1)), k = tex2D(s0, uv + t * float2(1,-1));\n"
+    "  float4 l = tex2D(s0, uv + t * float2(-1, 1)), m = tex2D(s0, uv + t * float2(1, 1));\n"
+    "  float4 s = e * 0.125 + (a + c + g + i) * 0.03125 + (b + d + f + h) * 0.0625 + (j + k + l + m) * 0.125;\n"
+    "  return s * (1.0 - tex2D(s1, uv).a);\n"
     "}\n";
 
 // 13-tap downsample with Karis average on rgb (anti-firefly); alpha uses the plain weights.
@@ -76,48 +93,80 @@ static const char* HLSL_BICUBIC =
 
 typedef HRESULT (WINAPI* D3DCompile_t)(LPCVOID, SIZE_T, LPCSTR, const void*, void*, LPCSTR, LPCSTR, UINT, UINT,
                                        ID3DBlob**, ID3DBlob**);
-static D3DCompile_t g_D3DCompile;
+static D3DCompile_t volatile g_D3DCompile;
 
+// (several threads may ask at once: 'tried' set only once a load was tried through)
 static bool LoadCompiler() {
-    static bool tried;
-    if (tried) return g_D3DCompile != 0;
-    tried = true;
+    static volatile bool tried;
+    if (g_D3DCompile) return true;
+    if (tried) return false;
     const char* dlls[] = {"d3dcompiler_47.dll", "d3dcompiler_46.dll", "d3dcompiler_43.dll"};
+    D3DCompile_t f = 0;
     for (const char* name : dlls) {
         HMODULE m = LoadLibraryA(name);
         if (!m) continue;
-        g_D3DCompile = (D3DCompile_t)GetProcAddress(m, "D3DCompile");
-        if (g_D3DCompile) break;
+        f = (D3DCompile_t)GetProcAddress(m, "D3DCompile");
+        if (f) break;
     }
-    return g_D3DCompile != 0;
+    g_D3DCompile = f;
+    tried = true;
+    return f != 0;
 }
 
-// Returns compiled bytecode (caller releases) or 0.
+// Returns compiled bytecode (caller releases) or 0 (the compiler's message logged).
 static ID3DBlob* CompileHLSL(const char* body, const char* target) {
     if (!LoadCompiler()) return 0;
-    char src[8192];
-    snprintf(src, sizeof src, "%s%s", target[0] == 'p' ? HLSL_PS_COMMON : "", body);
+    std::string src = target[0] == 'p' ? HLSL_PS_COMMON : "";
+    src += body;
     ID3DBlob *code = 0, *err = 0;
-    HRESULT hr = g_D3DCompile(src, strlen(src), 0, 0, 0, "main", target, 1 << 15 /* OPTIMIZATION_LEVEL3 */, 0, &code, &err);
+    HRESULT hr = g_D3DCompile(src.data(), src.size(), 0, 0, 0, "main", target, 1 << 15 /* OPTIMIZATION_LEVEL3 */, 0,
+                              &code, &err);
+    if (FAILED(hr)) {
+        RLog("shader not compiled (%s, %08lX): %.400s", target, (unsigned long)hr,
+             err ? (const char*)err->GetBufferPointer() : "no message");
+        if (code) code->Release();
+        code = 0;
+    }
     if (err) err->Release();
-    if (FAILED(hr)) { if (code) code->Release(); return 0; }
     return code;
 }
 
 // Bytecode is compiled once per process and kept: a new device (resolution change) creates the
 // shaders from it without compiling again.
 struct HlslBlob { const char* body; char ps; ID3DBlob* blob; };
-static HlslBlob g_hlslBlobs[16];
+static HlslBlob g_hlslBlobs[64];
 static int      g_hlslBlobN;
 
-static const DWORD* HlslCode(const char* body, bool ps) {
+// Compiles may also run on threads of their own (shaders compiled ahead: glow_fix.inc's soft
+// shadows, dof.inc's depth of field and SMAA). The list is locked; compiles run outside the lock, so
+// a long one does not hold up the others (the same source compiled twice at once: one kept). A
+// source that failed is not compiled again (its blob 0).
+static volatile LONG g_hlslLock;
+struct HlslLock {
+    HlslLock() { while (InterlockedExchange(&g_hlslLock, 1)) Sleep(0); }
+    ~HlslLock() { InterlockedExchange(&g_hlslLock, 0); }
+};
+
+static HlslBlob* HlslFind(const char* body, bool ps) {
     for (int i = 0; i < g_hlslBlobN; i++)
-        if (g_hlslBlobs[i].body == body && g_hlslBlobs[i].ps == ps) return (const DWORD*)g_hlslBlobs[i].blob->GetBufferPointer();
-    if (g_hlslBlobN >= 16) return 0;
+        if (g_hlslBlobs[i].body == body && g_hlslBlobs[i].ps == ps) return &g_hlslBlobs[i];
+    return 0;
+}
+
+static const DWORD* HlslCode(const char* body, bool ps) {
+    {
+        HlslLock lock;
+        if (HlslBlob* h = HlslFind(body, ps)) return h->blob ? (const DWORD*)h->blob->GetBufferPointer() : 0;
+    }
     ID3DBlob* b = CompileHLSL(body, ps ? "ps_3_0" : "vs_3_0");
-    if (!b) return 0;
+    HlslLock lock;
+    if (HlslBlob* h = HlslFind(body, ps)) {
+        if (b) b->Release();
+        return h->blob ? (const DWORD*)h->blob->GetBufferPointer() : 0;
+    }
+    if (g_hlslBlobN >= 64) { if (b) b->Release(); return 0; }
     g_hlslBlobs[g_hlslBlobN++] = {body, (char)ps, b};
-    return (const DWORD*)b->GetBufferPointer();
+    return b ? (const DWORD*)b->GetBufferPointer() : 0;
 }
 
 static bool MakePS(IDirect3DDevice9* dev, const char* hlsl, IDirect3DPixelShader9** out) {

@@ -532,6 +532,12 @@ static void EffectiveGameLanguage(char* out, int n) {
     snprintf(out, n, "%s", g_effGameLang);
 }
 
+// The text language changed (settings page): the effective ones worked out again.
+static void ResetTextLanguage() {
+    g_effTextReady = 0;
+    g_effGameReady = 0;
+}
+
 static void RememberLoadedAudio(const char* lang) {
     if (!lang || !lang[0] || !lang[1] || !lang[2]) return;
     StoreLang3(g_loadedAudioLang, lang);
@@ -797,6 +803,7 @@ static int CopyFallbackW(const wchar_t* src, wchar_t* dst, int n) {
 
 static HANDLE WINAPI H_CreateFileA(LPCSTR name, DWORD acc, DWORD share, LPSECURITY_ATTRIBUTES sa,
                                    DWORD disp, DWORD flags, HANDLE tmpl) {
+    if (const char* menu = RsMenuRedirectA(name)) name = menu;   // settings_page.inc
     char buf[MAX_PATH];
     if (CopyFallbackA(name, buf, MAX_PATH)) name = buf;
     return o_CreateFileA(name, acc, share, sa, disp, flags, tmpl);
@@ -804,18 +811,21 @@ static HANDLE WINAPI H_CreateFileA(LPCSTR name, DWORD acc, DWORD share, LPSECURI
 
 static HANDLE WINAPI H_CreateFileW(LPCWSTR name, DWORD acc, DWORD share, LPSECURITY_ATTRIBUTES sa,
                                    DWORD disp, DWORD flags, HANDLE tmpl) {
+    if (const wchar_t* menu = RsMenuRedirectW(name)) name = menu;   // settings_page.inc
     wchar_t buf[MAX_PATH];
     if (CopyFallbackW(name, buf, MAX_PATH)) name = buf;
     return o_CreateFileW(name, acc, share, sa, disp, flags, tmpl);
 }
 
 static DWORD WINAPI H_GetFileAttributesA(LPCSTR name) {
+    if (const char* menu = RsMenuRedirectA(name)) name = menu;   // settings_page.inc
     char buf[MAX_PATH];
     if (CopyFallbackA(name, buf, MAX_PATH)) name = buf;
     return o_GetFileAttributesA(name);
 }
 
 static DWORD WINAPI H_GetFileAttributesW(LPCWSTR name) {
+    if (const wchar_t* menu = RsMenuRedirectW(name)) name = menu;   // settings_page.inc
     wchar_t buf[MAX_PATH];
     if (CopyFallbackW(name, buf, MAX_PATH)) name = buf;
     return o_GetFileAttributesW(name);

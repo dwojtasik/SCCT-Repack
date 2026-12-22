@@ -45,6 +45,22 @@ struct Config {
     int   reduceThermalBloom;   // [Pyramid] ReduceThermalBlooming: thermal coarse glow levels follow Size
     int   disableCargoSway; // 1 = clear ALevelInfo::bCameraRocking (cargo ship)
     int   disableFishEye;   // 1 = no fisheye warp on NV / thermal / optic / cam goggles
+    int   aimingDof;           // [Effects] ApplyDoFToAiming: depth of field while aiming
+    float aimingDofStrength;   // ... DepthOfFieldStrength: blur radius x this
+    float dofFppMult;          // ... FPPDoFStrengthMultiplier: x this for the always-on first person blur (not aiming)
+    int   fieldOfView;         // [Camera] FieldOfView: the player's field of view (degrees, horizontal at 16:9)
+    float aimingDofFocusMs;    // ... DepthOfFieldFocusTime: ms for the focus to move (0 = instant)
+    float dofFocusStart;       // ... DepthOfFieldFocusStartDepth / EndDepth: depth steps (linearized, 0..1)
+    float dofFocusEnd;         //     the focus time grows from (0 ms) / reaches DepthOfFieldFocusTime at
+    int   dofCameras;          // ... ApplyDoFToCameras: in the EEV, sticky camera and optic cable views
+    int   dofFirstPerson;      // ... ApplyDoFToFirstPersonMode: all the time in first person (at Sam's eyes)
+    int   dofOn;               // any of the three (dof.inc's hooks are installed)
+    int   ccVision;            // [ColorCorrection] ApplyToVisionModes: also night vision, thermal, EMF, camera views
+    int   ccExposure;          // ... Exposure: EV x 10 (-20..20)
+    int   ccGamma;             // ... Gamma: x 10 (-10..10; up: brighter mid-tones)
+    int   ccContrast;          // ... Contrast: % (50..150)
+    int   ccSaturation;        // ... Saturation: % (0..200)
+    int   ccTemperature;       // ... Temperature: -100 (cold) .. 100 (warm)
     float pistolReticleSettleMult;  // 0 = always focused, 1 = original
     float rifleReticleSettleMult;   // 0 = always focused, 1 = original
     float pistolMovePenaltyMult;    // reticle spread while moving: 0 = none, 1 = original
@@ -63,6 +79,8 @@ struct Config {
     int   opsatStatistics;           // 1 = MISSION STATISTICS in the OPSAT (live mission statistics page)
     int   opsatCentering;            // 1 = OPSAT main menu centered in its panel
     int   fixBathhouseVent;          // 1 = Bathhouse vent room sightings not counted as identified
+    int   fixParticleSorting;        // 1 = particles drawn after the translucent meshes of their group
+    int   fixMoonNightVision;        // 1 = Seoul 2's moon drawn in night vision
     int   reactiveShoulderLight;     // 1 = shoulder light: default / yellow visible / red identified
     int   shoulderYellowHue;         // Unreal hue 0-255 for visible (orange)
     int   shoulderRedHue;            // Unreal hue 0-255 for identified
@@ -71,6 +89,8 @@ struct Config {
     int   customDifficulties;        // 1 = HARDCORE and REALISTIC new game difficulties
     int   minimalHud;                // 1 = only the interaction box and the gadget selection
     int   firstPersonMode;           // 1 = first person camera (SplinterCell3Settings.ini in memory)
+    int   screenshotMode;            // 1 = screenshot mode (screenshot.inc)
+    int   screenshotKey;             // its key: kShotKeys' (ScreenshotModeKey, F2 by default)
     int   displayDialogs;   // 1 = overlay spoken P_* loc lines at the bottom of the screen
     char  textLangOverride[8];       // [Localization] OverrideTextLanguage; empty = Settings.ini
     char  audioLangOverride[8];      // [Localization] OverrideAudioLanguage; empty = Settings.ini
@@ -94,12 +114,14 @@ struct Config {
     DWORD dialogColor;
     int   dialogOutlinePx;           // 0 = no outline
     DWORD dialogOutlineColor;
+    int   dialogOutlineAlpha;        // 0 = invisible, 1-255 = outline alpha (x the text's)
     int   dialogVideoFontSize;
     int   dialogVideoBold;
     int   dialogVideoAlpha;
     DWORD dialogVideoColor;
     int   dialogVideoOutlinePx;      // 0 = no outline
     DWORD dialogVideoOutlineColor;
+    int   dialogVideoOutlineAlpha;
     int   dialogVideoBgAlpha;
     DWORD dialogVideoBgColor;
     DWORD dialogSpeakerColor[12];
@@ -107,9 +129,10 @@ struct Config {
     int   dialogSpeakerColors;        // 1 = per-speaker colours, 0 = first colour only
     int   dialogMatchLineColor;       // 1 = body uses the speaker colour too
     int   dialogSpeakerColorN;
+    int   reflQuality;                // [Effects] ReflectionQuality: flat reflections' size, % of the scene's (0: off, the game's cubemaps)
 };
 static void LoadDialogConfig(const char* ini);
-static void LoLoadLocKeys(const char* ini);   // loadout.inc: [LocalizationKeys]
+static void LoLoadLocKeys();   // loadout.inc: Localization\Remastered.<lang>
 static Config g_cfg;
 
 static const int BASE_WIDTH = 256;   // width of the original glow base level
@@ -121,8 +144,48 @@ static float IniF(const char* sec, const char* key, float def, const char* ini) 
     return (float)atof(buf);
 }
 
+// [Effects] ReflectionQuality: one of 100, 75, 50, 25, 0 (the nearest; below 13: off).
+static int ReflQualityStep(int q) { return q >= 88 ? 100 : q >= 63 ? 75 : q >= 38 ? 50 : q >= 13 ? 25 : 0; }
+
 static int IniI(const char* sec, const char* key, int def, const char* ini) {
     return GetPrivateProfileIntA(sec, key, def, ini);
+}
+
+// The keys the screenshot mode can be on ([Gameplay] ScreenshotModeKey: name; the settings page's
+// SCREENSHOT MODE KEY, bound by a key press): the function keys (not F12: the mode's picture), the
+// letters and digits (not the mode's own: W A S D Q E H), the numeric pad's digits, the editing
+// keys, Pause and Scroll Lock (the game's key codes: the virtual keys').
+struct ShotKey { const char* name; const wchar_t* label; int vk; };
+static const ShotKey kShotKeys[] = {
+    {"F1", L"F1", VK_F1}, {"F2", L"F2", VK_F2}, {"F3", L"F3", VK_F3}, {"F4", L"F4", VK_F4},
+    {"F5", L"F5", VK_F5}, {"F6", L"F6", VK_F6}, {"F7", L"F7", VK_F7}, {"F8", L"F8", VK_F8},
+    {"F9", L"F9", VK_F9}, {"F10", L"F10", VK_F10}, {"F11", L"F11", VK_F11},
+    {"B", L"B", 'B'}, {"C", L"C", 'C'}, {"F", L"F", 'F'}, {"G", L"G", 'G'}, {"I", L"I", 'I'}, {"J", L"J", 'J'},
+    {"K", L"K", 'K'}, {"L", L"L", 'L'}, {"M", L"M", 'M'}, {"N", L"N", 'N'}, {"O", L"O", 'O'}, {"P", L"P", 'P'},
+    {"R", L"R", 'R'}, {"T", L"T", 'T'}, {"U", L"U", 'U'}, {"V", L"V", 'V'}, {"X", L"X", 'X'}, {"Y", L"Y", 'Y'},
+    {"Z", L"Z", 'Z'},
+    {"0", L"0", '0'}, {"1", L"1", '1'}, {"2", L"2", '2'}, {"3", L"3", '3'}, {"4", L"4", '4'},
+    {"5", L"5", '5'}, {"6", L"6", '6'}, {"7", L"7", '7'}, {"8", L"8", '8'}, {"9", L"9", '9'},
+    {"NumPad0", L"NUM 0", VK_NUMPAD0}, {"NumPad1", L"NUM 1", VK_NUMPAD1}, {"NumPad2", L"NUM 2", VK_NUMPAD2},
+    {"NumPad3", L"NUM 3", VK_NUMPAD3}, {"NumPad4", L"NUM 4", VK_NUMPAD4}, {"NumPad5", L"NUM 5", VK_NUMPAD5},
+    {"NumPad6", L"NUM 6", VK_NUMPAD6}, {"NumPad7", L"NUM 7", VK_NUMPAD7}, {"NumPad8", L"NUM 8", VK_NUMPAD8},
+    {"NumPad9", L"NUM 9", VK_NUMPAD9},
+    {"Insert", L"INSERT", VK_INSERT}, {"Delete", L"DELETE", VK_DELETE}, {"Home", L"HOME", VK_HOME},
+    {"End", L"END", VK_END}, {"PageUp", L"PAGE UP", VK_PRIOR}, {"PageDown", L"PAGE DOWN", VK_NEXT},
+    {"Pause", L"PAUSE", VK_PAUSE}, {"ScrollLock", L"SCROLL LOCK", VK_SCROLL},
+};
+static const int SHOT_KEY_N = (int)(sizeof kShotKeys / sizeof kShotKeys[0]);
+static const int SHOT_KEY_DEFAULT = 1;   // F2
+
+static int ShotKeyFind(int vk) {        // -1: not one of them
+    for (int i = 0; i < SHOT_KEY_N; i++)
+        if (kShotKeys[i].vk == vk) return i;
+    return -1;
+}
+
+static int ShotKeyIndex(int vk) {
+    const int i = ShotKeyFind(vk);
+    return i < 0 ? SHOT_KEY_DEFAULT : i;
 }
 
 // Remaster.log next to the DLL lists the hooks that could not be installed on this game build,
@@ -206,12 +269,15 @@ static bool EnhancedInstalled() {
     return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
 }
 
+static char g_iniPath[MAX_PATH];   // Remaster.ini (settings_page.inc writes it)
+
 static void LoadConfig(const char* dir) {
     char ini[MAX_PATH];
     snprintf(ini, sizeof ini, "%sRemaster.ini", dir);
+    snprintf(g_iniPath, sizeof g_iniPath, "%s", ini);
     snprintf(g_logPath, sizeof g_logPath, "%sRemaster.log", dir);
     DeleteFileA(g_logPath);
-    RLog("Remaster %s log", "2.0.1");
+    RLog("Remaster %s log", "2.1.0");
     g_cfg.enabled        = IniI("Bloom", "Enabled", 1, ini);
     g_cfg.fixDownsample  = IniI("Bloom", "FixDownsample", 1, ini);
     g_cfg.smoothUpsample = IniI("Bloom", "SmoothUpsample", 1, ini);
@@ -229,7 +295,40 @@ static void LoadConfig(const char* dir) {
     g_cfg.fp16           = IniI("Bloom", "UseFP16", 1, ini);
     g_cfg.pyramidSize       = IniI("Pyramid", "Size", 512, ini);
     g_cfg.reduceThermalBloom = IniI("Pyramid", "ReduceThermalBlooming", 1, ini) ? 1 : 0;
+    g_cfg.aimingDof         = IniI("Effects", "ApplyDoFToAiming", 1, ini) ? 1 : 0;
+    g_cfg.aimingDofStrength = IniF("Effects", "DepthOfFieldStrength", 1.0f, ini);
+    if (!(g_cfg.aimingDofStrength >= 0.0f)) g_cfg.aimingDofStrength = 0.0f;
+    if (g_cfg.aimingDofStrength > 4.0f) g_cfg.aimingDofStrength = 4.0f;
+    g_cfg.dofFppMult = IniF("Effects", "FPPDoFStrengthMultiplier", 0.5f, ini);
+    if (!(g_cfg.dofFppMult >= 0.0f)) g_cfg.dofFppMult = 0.0f;
+    if (g_cfg.dofFppMult > 4.0f) g_cfg.dofFppMult = 4.0f;
+    g_cfg.aimingDofFocusMs  = IniF("Effects", "DepthOfFieldFocusTime", 350.0f, ini);
+    if (!(g_cfg.aimingDofFocusMs >= 0.0f)) g_cfg.aimingDofFocusMs = 0.0f;
+    g_cfg.dofFocusStart     = IniF("Effects", "DepthOfFieldFocusStartDepth", 0.0f, ini);
+    g_cfg.dofFocusEnd       = IniF("Effects", "DepthOfFieldFocusEndDepth", 0.25f, ini);
+    if (!(g_cfg.dofFocusStart >= 0.0f)) g_cfg.dofFocusStart = 0.0f;
+    if (!(g_cfg.dofFocusEnd >= 0.0f)) g_cfg.dofFocusEnd = 0.0f;
+    if (g_cfg.dofFocusStart > 1.0f) g_cfg.dofFocusStart = 1.0f;
+    if (g_cfg.dofFocusEnd > 1.0f) g_cfg.dofFocusEnd = 1.0f;
+    g_cfg.dofCameras        = IniI("Effects", "ApplyDoFToCameras", 1, ini) ? 1 : 0;
+    g_cfg.reflQuality       = ReflQualityStep(IniI("Effects", "ReflectionQuality", 50, ini));
+    g_cfg.dofFirstPerson    = IniI("Effects", "ApplyDoFToFirstPersonMode", 1, ini) ? 1 : 0;
+    g_cfg.dofOn = (g_cfg.aimingDof || g_cfg.dofCameras || g_cfg.dofFirstPerson) && g_cfg.aimingDofStrength > 0.0f;
+    g_cfg.ccVision = IniI("ColorCorrection", "ApplyToVisionModes", 0, ini) ? 1 : 0;
+    {
+        auto clamp = [](int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; };
+        const float ev = IniF("ColorCorrection", "Exposure", 0.0f, ini);
+        g_cfg.ccExposure    = ev == ev ? clamp((int)floorf(ev * 10.0f + 0.5f), -20, 20) : 0;
+        const float gamma = IniF("ColorCorrection", "Gamma", 0.0f, ini);
+        g_cfg.ccGamma       = gamma == gamma ? clamp((int)floorf(gamma * 10.0f + 0.5f), -10, 10) : 0;
+        g_cfg.ccContrast    = clamp(IniI("ColorCorrection", "Contrast", 100, ini), 50, 150);
+        g_cfg.ccSaturation  = clamp(IniI("ColorCorrection", "Saturation", 100, ini), 0, 200);
+        g_cfg.ccTemperature = clamp(IniI("ColorCorrection", "Temperature", 0, ini), -100, 100);
+    }
     g_cfg.disableCargoSway  = IniI("Camera", "DisableCargoShipSway", 0, ini);
+    g_cfg.fieldOfView = IniI("Camera", "FieldOfView", 91, ini);
+    if (g_cfg.fieldOfView < 70) g_cfg.fieldOfView = 70;
+    if (g_cfg.fieldOfView > 120) g_cfg.fieldOfView = 120;
     g_cfg.disableFishEye    = IniI("Camera", "DisableFishEyeVision", 0, ini);
     g_cfg.pistolReticleSettleMult = IniF("Weapons", "PistolReticleSettleMult", 0.75f, ini);
     g_cfg.rifleReticleSettleMult  = IniF("Weapons", "RifleReticleSettleMult", 0.75f, ini);
@@ -257,11 +356,13 @@ static void LoadConfig(const char* dir) {
     if (hz > 1000) hz = 1000;
     g_cfg.highFpsTickrate = hz;
     g_cfg.enableCustomLoadouts = IniI("Gameplay", "EnableCustomLoadouts", 1, ini);
-    LoLoadLocKeys(ini);
+    LoLoadLocKeys();
     g_cfg.opsatStatistics = IniI("Gameplay", "EnableOpsatStatistics", 1, ini);
     g_cfg.opsatCentering  = IniI("Gameplay", "EnableOpsatCentering", 1, ini);
     g_cfg.fixBathhouseVent = IniI("Fixes", "FixBathhouseVentEnemySpotted",
                                   IniI("Gameplay", "FixBathhouseVentEnemySpotted", 1, ini), ini);
+    g_cfg.fixParticleSorting = IniI("Fixes", "FixParticleSorting", 1, ini);
+    g_cfg.fixMoonNightVision = IniI("Fixes", "FixMoonInNightVision", 1, ini);
     g_cfg.reactiveShoulderLight = IniI("Gameplay", "EnableReactiveShoulderLight", 1, ini);
     g_cfg.shoulderYellowHue  = IniI("Gameplay", "ShoulderLightVisibleHue", 30, ini) & 0xFF;
     g_cfg.shoulderRedHue     = IniI("Gameplay", "ShoulderLightIdentifiedHue", 0, ini) & 0xFF;
@@ -273,6 +374,14 @@ static void LoadConfig(const char* dir) {
                                          IniI("Gameplay", "EnableHardcoreDifficulty", 1, ini), ini), ini);
     g_cfg.minimalHud = IniI("Gameplay", "MinimalHUD", 0, ini);
     g_cfg.firstPersonMode = IniI("Gameplay", "EnableFirstPersonMode", 0, ini);
+    g_cfg.screenshotMode = IniI("Gameplay", "EnableScreenshotMode", 1, ini);
+    {
+        char k[32];
+        GetPrivateProfileStringA("Gameplay", "ScreenshotModeKey", "F2", k, sizeof k, ini);
+        g_cfg.screenshotKey = kShotKeys[SHOT_KEY_DEFAULT].vk;
+        for (int i = 0; i < SHOT_KEY_N; i++)
+            if (!_stricmp(k, kShotKeys[i].name)) g_cfg.screenshotKey = kShotKeys[i].vk;
+    }
     g_cfg.customMaxRifleAmmo   = IniI("Gameplay", "CustomLoadoutMaxRifleAmmoAmount", 300, ini);
     g_cfg.customMaxPistolAmmo  = IniI("Gameplay", "CustomLoadoutMaxPistolAmmoAmount", 100, ini);
     g_cfg.customMaxShotgunAmmo = IniI("Gameplay", "CustomLoadoutMaxShotgunAmmoAmount", 35, ini);
@@ -363,6 +472,7 @@ static void GlowFix_Release();
 static void Dialog_OnPresent(IDirect3DDevice9* d);
 static void Stats_OnPresent();   // stats.inc
 static void Hardcore_OnPresent();   // hardcore.inc
+static void Loadout_OnPresent();    // loadout.inc
 static void Hardcore_OnLevelTick(void* level);   // hardcore.inc
 static void MinimalHud_Apply();     // minimal_hud.inc
 static void ApplyShoulderLight(void* level);   // shoulder_light.inc
@@ -373,11 +483,41 @@ static void FirstPerson_OnPresent();                          // first_person.in
 static void FirstPerson_InstallSaveHook();                    // first_person.inc
 static void FirstPerson_InstallCamHooks();                    // first_person.inc
 static void Shoulder_OnDraw(IDirect3DDevice9* d);   // shoulder_light.inc
+static int Moon_Drawing();                         // seoul_moon.inc
+static int g_psSmokeDraw;                          // particle_sort.inc: a smoke draw (glow_fix.inc's mask)
+static void Moon_BeginDraw(IDirect3DDevice9* d);
+static void Moon_EndDraw(IDirect3DDevice9* d);
+static IDirect3DSurface9* Dof_MapRT(IDirect3DDevice9* d, IDirect3DSurface9* s);   // dof.inc
+static IDirect3DSurface9* Dof_MapDS(IDirect3DDevice9* d, IDirect3DSurface9* s);
+static IDirect3DSurface9* Dof_MapCopy(IDirect3DSurface9* s);
+static void Dof_OnPresent(IDirect3DDevice9* d);
+static void Dof_OnCreateDevice(IDirect3DDevice9* d);
+static void Dof_OnView(void* ctrl);
+static void Refl_Release();            // reflections.inc
+static void Dof_AfterPresent(IDirect3DDevice9* d);
+static void Dof_Release(bool keepShaders);
 static int  g_hcActive;   // hardcore.inc: the game in progress was started on HARDCORE (or REALISTIC)
 static int  g_hcRealistic;   // hardcore.inc: ... on REALISTIC (HARDCORE + minimal HUD)
 static int  g_hcSplinter;    // hardcore.inc: ... on I AM A SPLINTER CELL (REALISTIC in first person)
 static void Dialog_OnRelease();
 static bool ApplyDialogHooks();
+// screenshot.inc
+static int  Shot_Active();
+static int  Shot_HideHead();
+static void Shot_OnCalcView(int site, void* ctrl, void** viewActor, float* loc, int* rot);
+static int  Shot_SceneNode(int site, void* actor, float* x, float* y, float* z, int* pitch, int* yaw, int* roll,
+                           float* fov);
+static int  Shot_HoldLevel();
+static int  Shot_Dof(int* want, float* fx, float* fy, float* radius, float* coc);
+static void Shot_SceneEnd();
+static void Shot_OnPresent(IDirect3DDevice9* d);
+static void Shot_OnRelease(bool reset);
+// settings_page.inc
+static void RsPreview_OnPresent(IDirect3DDevice9* d);
+// color_correction.inc
+static void Cc_OnView(void* ctrl);
+static void Cc_SceneEnd();
+static void Cc_OnRelease(bool keepShaders);
 
 // keepShaders: the device is reset, not destroyed (device_reset.inc); shaders and the vertex
 // declaration survive IDirect3DDevice9::Reset, the state block and the render targets do not.
@@ -426,7 +566,7 @@ static bool Common_Ensure(IDirect3DDevice9* dev) {
 struct Vtx { float x, y, z, w, u, v; };
 
 // du / dv: shift of the source coordinates (glow_fix.inc: thermal levels aligned to the game's offsets).
-static void Pass(IDirect3DSurface9* rt, UINT w, UINT h, IDirect3DPixelShader9* ps,
+static HRESULT Pass(IDirect3DSurface9* rt, UINT w, UINT h, IDirect3DPixelShader9* ps,
                  IDirect3DTexture9* t0, IDirect3DTexture9* t1, const float* c, UINT nc,
                  float du = 0.0f, float dv = 0.0f) {
     IDirect3DDevice9* d = g_b.dev;
@@ -443,7 +583,7 @@ static void Pass(IDirect3DSurface9* rt, UINT w, UINT h, IDirect3DPixelShader9* p
         { 1 - hx,  1 + hy, 0, 1, 1 + du, dv},
         {-1 - hx, -1 + hy, 0, 1, du,     1 + dv},
         { 1 - hx, -1 + hy, 0, 1, 1 + du, 1 + dv}};
-    d->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(Vtx));
+    return d->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(Vtx));
 }
 
 static void SetCommonState(IDirect3DDevice9* d) {
@@ -622,17 +762,27 @@ static void PatchCall6(DWORD va, void* target);
 #include "loadout.inc"
 #include "stats.inc"
 #include "bathhouse.inc"
+#include "particle_sort.inc"
 #include "shoulder_light.inc"
 #include "hardcore.inc"
+#include "seoul_two.inc"
+#include "seoul_moon.inc"
 #include "first_person.inc"
+#include "reflections.inc"
 #include "minimal_hud.inc"
 #include "overlay_text.inc"
 #include "dialog.inc"
+#include "smaa.inc"
+#include "dof.inc"
+#include "color_correction.inc"
+#include "settings_page.inc"
 #include "lang_fallback.inc"
 #include "fonts.inc"
+#include "ui_reload.inc"
 #include "bink.inc"
 #include "loading_pump.inc"
 #include "video_transcript.inc"
+#include "screenshot.inc"
 #include "proxy.inc"
 
 extern "C" {
@@ -699,7 +849,11 @@ extern "C" HRESULT __stdcall FinalDraw_C(IDirect3DDevice9* dev, D3DPRIMITIVETYPE
 extern "C" void __stdcall OnRelease_C(BYTE*) {
     Dialog_OnRelease();
     Bloom_Release(g_srInReset != 0);
+    Dof_Release(g_srInReset != 0);
+    Shot_OnRelease(g_srInReset != 0);
+    Cc_OnRelease(g_srInReset != 0);
     Shoulder_OnDeviceRelease();
+    Refl_Release();
     LoadingPump_Release();
     g_builtThisFrame = false;
 }
@@ -890,7 +1044,10 @@ static bool InstallGameHooks() {
     ApplyLoadoutHooks();
     ApplyStatsHooks();
     ApplyBathhouseHooks();
+    ApplyParticleSortHooks();
+    ApplyMoonHooks();
     ApplyHardcoreHooks();
+    ApplySeoulTwoHooks();
     FirstPerson_InstallCamHooks();
     FirstPerson_InstallSaveHook();
     ApplyShoulderLightHooks();
@@ -898,6 +1055,13 @@ static bool InstallGameHooks() {
     ApplyMagmaKeyHook();
     ApplyDialogHooks();
     ApplyBink4K();
+    ApplyDofHooks();
+    ApplySoftLightHooks();
+    ApplySettingsPage();
+    ApplyUiReloadCodeHooks();   // (Enhanced SCCT has looked for its patterns)
+    ApplyScreenshotHooks();
+    ApplyReflectionHooks();
+    ApplyScreenQuadCoverage();
     if (g_cfg.enhanced && !GetModuleHandleA("EnhancedSCCT.asi"))
         RLog("Enhanced SCCT: EnhancedSCCT.asi not loaded (its fixes are not in place)");
     if (g_cfg.overrideBloom)
@@ -929,6 +1093,7 @@ static bool InstallGameHooks() {
     g_origRelease = VA(FUNC_RELEASE);
     PatchRel32(SITE_RELEASE, 0xE9, (void*)ReleaseThunk);
     if (!g_cfg.enhanced) ApplyDeviceResetHooks();
+    g_pyrReady = true;
     ApplyPyramidSize(g_cfg.pyramidSize);
     ApplyThermalSumHook();
     return true;
@@ -938,7 +1103,7 @@ static bool InstallGameHooks() {
 // Exports
 // ------------------------------------------------------------------------------------------------
 // Identifies the DLL (remaster_patch_exe checks for it before replacing / removing AVIFIL32.dll).
-extern "C" int Remaster_Version() { return 20001; }   // 2.0.1
+extern "C" int Remaster_Version() { return 20100; }   // 2.1.0
 
 // The Windows AVIFIL32.dll imports msvfw32.dll and msacm32.dll; mods such as Ultimate ASI Loader
 // (widescreen fix) are installed under those names next to the EXE. Import them too, so they are
@@ -967,6 +1132,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID) {
         ApplyFirstPersonMode();
         ApplySoundFallback();
         ApplyLocFonts();
+        ApplyUiReloadHooks();   // (before any menu package loads its fonts)
     }
     return TRUE;
 }

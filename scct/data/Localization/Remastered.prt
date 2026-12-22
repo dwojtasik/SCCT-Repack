@@ -1,0 +1,121 @@
+; Splinter Cell: Chaos Theory Remaster - Portuguese texts (UTF-8).
+; Each line is Key=Text; a key missing here uses Remastered.int (English).
+
+[Menus]
+; Texts the remaster adds to the menus that the game has no translation for.
+Statistics=ESTATÍSTICAS
+
+[Difficulties]
+; New game difficulties after EXPERT (EnableCustomDifficulties).
+Hardcore=EXTREMO
+Realistic=REALISTA
+IAmASplinterCell=SOU UM SPLINTER CELL
+
+[Loadout]
+; Mission briefing loadouts.
+CustomLoadout=PERSONALIZADO
+CustomLoadoutHint=ESQ.: MAIS   DIR.: MENOS
+NoItemsLoadout=SEM EQUIPAMENTO
+BringSC20K=LEVAR SC-20K
+
+[Settings]
+; The REMASTERED settings page. On / Off: a checkbox's value where the game's own is too long.
+Default=PADRÃO
+CatSubtitles=LEGENDAS
+CatCamera=CÂMERA
+CatColor=CORREÇÃO DE COR
+Gamma=GAMA
+ColorVisionModes=APLICAR AOS MODOS DE VISÃO
+Back=VOLTAR
+CatSubtitleFont=FONTE DAS LEGENDAS
+CatVideoFont=FONTE DOS VÍDEOS
+FontButton=FONTE
+VideoFontButton=FONTE DOS VÍDEOS
+EchelonComms=COMUNICAÇÕES DA ECHELON
+Interrogations=INTERROGATÓRIOS
+Barks=FALAS DOS NPCS
+OnlyNative=SÓ FALAS EM LÍNGUA NATIVA
+MinimalHud=COM HUD MÍNIMO
+TextSize=TAMANHO DO TEXTO
+TextColor=COR DO TEXTO
+Backdrop=FUNDO
+Bold=NEGRITO
+Outline=CONTORNO
+OutlineWidth=ESPES. CONTORNO
+ViewNormal=NORMAL
+ViewNight=VISÃO NOTURNA
+ViewThermal=VISÃO TÉRMICA
+ViewEmf=VISÃO EMF
+PreviewSpeaker=ORADOR
+PreviewText=Linha de texto de exemplo
+TextLanguage=IDIOMA DO TEXTO
+AudioLanguage=IDIOMA DO ÁUDIO
+Dialogs=LEGENDAS
+VideoDialogs=LEGENDAS DOS VÍDEOS
+HideSpeaker=OCULTAR NOME
+PyramidSize=TAMANHO PIRÂMIDE
+ReflectionQuality=QUALIDADE DOS REFLEXOS
+ScreenshotKey=TECLA DE CAPTURA
+PressKey=PRESSIONE UMA TECLA
+FieldOfView=CAMPO DE VISÃO
+DofStrength=INTENSIDADE PROF. DE CAMPO
+DofFocusTime=TEMPO DE FOCAGEM (MS)
+DofFirstPerson=PROF. C. FPP
+DofFppMult=MULTIPLICADOR
+DofAiming=PROF. DE CAMPO AO MIRAR
+DofCameras=PROF. DE CAMPO NAS CÂMERAS
+ShoulderLight=LUZ DE OMBRO REATIVA
+FishEye=SEM EFEITO OLHO DE PEIXE
+CargoSway=SEM BALANÇO DO CARGUEIRO
+
+[Screenshot]
+; The screenshot mode's panel (F2, EnableScreenshotMode).
+ShotTitle=MODO DE CAPTURA
+ShotTabCamera=CÂMERA
+ShotFocus=FOCO
+ShotTabColor=COR
+ShotFocal=DISTÂNCIA FOCAL
+ShotZoom=ZOOM DIGITAL
+ShotRoll=INCLINAÇÃO
+ShotVision=VISÃO
+ShotVisionNormal=NORMAL
+ShotVisionNight=VISÃO NOTURNA
+ShotVisionThermal=VISÃO TÉRMICA
+ShotVisionEmf=VISÃO EMF
+ShotFishEye=EFEITO OLHO DE PEIXE
+ShotGrain=GRÃO DA VISÃO
+ShotIso=ISO
+ShotSpeed=VELOCIDADE DA CÂMERA
+ShotResetCamera=REDEFINIR CÂMERA
+ShotDof=PROFUNDIDADE DE CAMPO
+ShotAperture=ABERTURA
+ShotFocusMiddle=CENTRO
+ShotFocusPoint=PONTO ESCOLHIDO
+ShotOn=SIM
+ShotOff=NÃO
+ShotFilter=FILTRO
+ShotFilterNone=NENHUM
+ShotFilterBW=PRETO E BRANCO
+ShotFilterSepia=SÉPIA
+ShotFilterNoir=NOIR
+ShotFilterCold=FRIO
+ShotFilterWarm=QUENTE
+ShotFilterVintage=VINTAGE
+ShotExposure=EXPOSIÇÃO
+ShotContrast=CONTRASTE
+ShotSaturation=SATURAÇÃO
+ShotTemperature=TEMPERATURA
+ShotTint=MATIZ
+ShotVignette=VINHETA
+ShotResetColor=REDEFINIR COR
+ShotHintFocus=Clique na imagem para focar nesse ponto.
+ShotHintDof=Ative a PROFUNDIDADE DE CAMPO para desfocar pela distância.
+ShotTake=CAPTURAR TELA
+ShotHide=OCULTAR INTERFACE
+ShotExit=SAIR
+ShotHelp1=Botão direito: olhar    WASD: mover
+ShotHelp2=Q / E: descer / subir    Shift / Ctrl: mais rápido / mais lento
+ShotHelp3=Roda: velocidade    Tab: próxima aba
+ShotSaved=SALVO
+ShotFailed=FALHA NA CAPTURA
+ShotBusy=AINDA SALVANDO, TENTE DE NOVO

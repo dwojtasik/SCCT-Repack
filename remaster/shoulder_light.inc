@@ -13,6 +13,7 @@
 //             until the level ends; they come back with a loaded save, so a load (LOADGAME /
 //             QUICKLOAD) shows the loaded game's state.
 // Unreal colours: Hue 0-255 (0 red, ~20 orange, ~40 yellow), Saturation 0 = full colour .. 255 = white.
+// Off on I AM A SPLINTER CELL (hardcore.inc g_hcSplinter): the light keeps its own colour there.
 //
 // SamC (SamC_Glow_Radio) draws the goggle lenses and the shoulder light with one glow material,
 // so its colour cannot be changed there. The glow is the base texture (SamC_D) times the material
@@ -356,7 +357,7 @@ static void Shoulder_OnDraw(IDirect3DDevice9* d) {
     BYTE* mat = g_slHsvMat;
     if (!mat) return;
     g_slHsvMat = 0;
-    if (mat != g_slSamC || g_slTex || g_slTexBad || !g_cfg.reactiveShoulderLight) return;
+    if (mat != g_slSamC || g_slTex || g_slTexBad || !g_cfg.reactiveShoulderLight || g_hcSplinter) return;
     IDirect3DBaseTexture9* bt = 0;
     if (FAILED(d->GetTexture(0, &bt)) || !bt) return;
     if (bt->GetType() != D3DRTYPE_TEXTURE) { bt->Release(); return; }
@@ -435,6 +436,15 @@ static int SlIdentified(BYTE* ctrl) {
 // hardcore.inc H_HcGameExec: a save is being loaded.
 static void SlOnLoadCommand() { g_slLoadPending = 1; }
 
+// The light turned off (the settings page, I AM A SPLINTER CELL): the materials and SamC_D get
+// their own colours back.
+static void Shoulder_Off() {
+    SlPaint(SL_DEFAULT);
+    SlPaintTex(SL_DEFAULT);
+    g_slState = -1;
+    g_slLevelInfo = 0;   // (on again: the materials are collected anew)
+}
+
 // Called after every level tick (gameplay.inc LevelTick_C).
 static void ApplyShoulderLight(void* level) {
     if (!g_cfg.reactiveShoulderLight || !g_getFullName) return;
@@ -444,6 +454,10 @@ static void ApplyShoulderLight(void* level) {
         g_slSamC = 0;
         SlReleaseTex();
         g_slTexBad = 0;
+        return;
+    }
+    if (g_hcSplinter) {                        // I AM A SPLINTER CELL: the light's own colour
+        if (g_slState >= 0) Shoulder_Off();
         return;
     }
     void* info = LevelInfoOf(level);
@@ -475,8 +489,11 @@ static void ApplyShoulderLight(void* level) {
     }
 }
 
+// At start-up, or later when the settings page turns the light on (settings_page.inc).
 static void ApplyShoulderLightHooks() {
-    if (!g_cfg.reactiveShoulderLight) return;
+    static int s_hooked;
+    if (!g_cfg.reactiveShoulderLight || s_hooked) return;
+    s_hooked = 1;
     const BYTE call[1] = {0xE8};
     for (int k = 0; k < 2; k++)
         if (!Check(SL_SITE_HSV[k], call, 1) || Rel32Target(SL_SITE_HSV[k]) != VA(SL_FUNC_HSV)) {
@@ -486,4 +503,3 @@ static void ApplyShoulderLightHooks() {
     g_slHsvFn = VA(SL_FUNC_HSV);
     for (int k = 0; k < 2; k++) PatchRel32(SL_SITE_HSV[k], 0xE8, (void*)SlHsvThunk);
 }
-

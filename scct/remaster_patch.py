@@ -18,11 +18,22 @@ read from ``Remaster.ini``:
     [Localization] OverrideTextLanguage / OverrideAudioLanguage (empty = Settings.ini)
     [Pyramid]   Size of the coarse glow pyramid (bloom and vision modes), ReduceThermalBlooming
     [Bloom]     glow fixes for every post-process path, modern HDR bloom
-    [Camera]    DisableCargoShipSway / DisableFishEyeVision
+    [Effects]   DepthOfFieldStrength, DepthOfFieldFocusTime / FocusStartDepth / FocusEndDepth,
+                ApplyDoFToAiming / ApplyDoFToCameras / ApplyDoFToFirstPersonMode,
+                FPPDoFStrengthMultiplier (the always-on FPP blur's strength),
+                ReflectionQuality (flat reflections on wet ground, puddles, pools: 100 / 75 / 50 / 25 %
+                of the screen's resolution, 0 = the game's cubemaps)
+                (depth of field while aiming, in the camera views and in first person;
+                the game's MSAA kept where the driver can resolve its depth, else SMAA)
+    [ColorCorrection] ApplyToVisionModes (the normal view only by default), Exposure, Gamma,
+                Contrast, Saturation, Temperature (the 3D view, before the HUD)
+    [Camera]    FieldOfView (player's field of view), DisableCargoShipSway / DisableFishEyeVision
     [Weapons]   Pistol/RifleAccuracyBase, Pistol/RifleMoveSpeedPenaltyMult,
                 Pistol/RifleReticleSettleMult
     [Fixes]     HighFpsForcedTickrate - hanging-lamp / cable / rope Tick Hz (0 = original),
                 FixBathhouseVentEnemySpotted (Bathhouse vent sighting not counted)
+                FixParticleSorting (smoke drawn over mirrors, glass and the glow of lights behind it)
+                FixMoonInNightVision (Seoul 2's moon shown in night vision)
     [Gameplay]  EnableCustomLoadouts, CustomLoadoutMax*Amount (CUSTOM briefing loadout),
                 EnableOpsatStatistics (OPSAT MISSION STATISTICS page),
                 EnableOpsatCentering (OPSAT menu centered),
@@ -30,8 +41,13 @@ read from ``Remaster.ini``:
                 EnableCustomDifficulties (HARDCORE: EXPERT without saving; REALISTIC: + minimal HUD;
                 I AM A SPLINTER CELL: + first person),
                 MinimalHUD (reticle, interaction box and gadget selection only),
-                EnableFirstPersonMode (first person camera, always on)
+                EnableFirstPersonMode (first person camera, always on),
+                EnableScreenshotMode (frozen game, free camera, photo settings, PNG shots),
+                ScreenshotModeKey (its key, F2 by default)
     [UI]        DisplayDialogs overlay, DialogShowVideos Bink transcript, DialogShowBarks P_Barks cues
+
+The remaster's own texts (menu entries, the REMASTERED settings page) are in
+``Localization\\Remastered.<lang>`` (UTF-8), installed with the DLL.
 
 4K Bink support is always on (no INI key).
 
@@ -54,6 +70,8 @@ RMST_NAME = b".rmst\x00\x00\x00"  # section added by older versions of this patc
 REMASTER_BAK_SUFFIX = ".remaster.bak"
 
 DLL_SOURCE = Path(__file__).resolve().parent / "data" / "Remaster.dll"
+TEXTS_SOURCE = Path(__file__).resolve().parent / "data" / "Localization"  # Remastered.<lang>
+TEXTS_GLOB = "Remastered.*"
 PROXY_NAME = "AVIFIL32.dll"  # name the game loads the remaster under
 LEGACY_DLL_NAME = "Remaster.dll"  # name used by older versions
 DLL_MARKER = "Remaster_Version"  # export that identifies the remaster DLL
@@ -140,6 +158,8 @@ DialogColor=FFFFFF
 DialogOutlinePixels=1
 ; Color of outline
 DialogOutlineColor=000000
+; 0 = invisible, 1-255 = outline alpha
+DialogOutlineAlpha=255
 ; 0 = no backdrop, 1-255 = background alpha
 DialogBackgroundAlpha=0
 DialogBackgroundColor=000000
@@ -154,6 +174,8 @@ DialogVideoColor=FFFFFF
 DialogVideoOutlinePixels=1
 ; Color of outline
 DialogVideoOutlineColor=000000
+; 0 = invisible, 1-255 = outline alpha
+DialogVideoOutlineAlpha=255
 ; 0 = no backdrop, 1-255 = backdrop alpha
 DialogVideoBackgroundAlpha=128
 DialogVideoBackgroundColor=000000
@@ -173,7 +195,65 @@ DialogSpeakerUseDifferentColors=1
 DialogMatchEntireLineColorWithSpeaker=0
 
 
+[Effects]
+; ----------------------------------------------------------------------------------------------------
+; Depth of Field
+; ----------------------------------------------------------------------------------------------------
+; Blur strength: 1 = default, 2 = twice as wide, 0.5 = half
+DepthOfFieldStrength=1.0
+; Milliseconds for the focus to move to a new distance (0 = instant focus)
+DepthOfFieldFocusTime=350
+; Focus time follows linearized depth values between <0,1>
+; Focus time starts at "StartDepth" with value of 0 ms
+; Focus time ends at "EndDepth" with value set in DepthOfFieldFocusTime
+; In-between the value goes linearly between 0ms and DepthOfFieldFocusTime
+DepthOfFieldFocusStartDepth=0.0
+DepthOfFieldFocusEndDepth=0.25
+; 1 = applies DoF to aiming
+; 0 = off
+ApplyDoFToAiming=1
+; 1 = applies DoF to camera views: EEV, sticky cameras and the optic cable
+; 0 = off
+ApplyDoFToCameras=1
+; 1 = applies DoF to FPP mode (always ON)
+; 0 = off
+ApplyDoFToFirstPersonMode=1
+; Strength of the always-on FPP depth of field: DepthOfFieldStrength x this
+; (aiming in FPP keeps the full DepthOfFieldStrength)
+FPPDoFStrengthMultiplier=0.5
+; ----------------------------------------------------------------------------------------------------
+; Reflections
+; ----------------------------------------------------------------------------------------------------
+; Wet ground, puddles, pools and polished floors (the surfaces the game gives a cubemap reflection,
+; facing up) reflect the scene around them: the reflection's resolution in % of the screen's,
+; 100, 75, 50 or 25 (also on the REMASTERED settings tab)
+; 0 = off (the game's cubemaps)
+ReflectionQuality=50
+; ----------------------------------------------------------------------------------------------------
+
+
+[ColorCorrection]
+; Colour correction of the 3D view (not the HUD, menus or subtitles); also on the REMASTERED
+; settings tab (COLOR CORRECTION). Every value neutral = no correction drawn.
+; 1 = also in the vision modes (night vision, thermal, EMF) and the goggles' camera views
+; 0 = the normal view only
+ApplyToVisionModes=0
+; Brightness in EV: -2.0 (darker) - 2.0 (brighter), 0 = unchanged
+Exposure=0.0
+; Mid-tones: -1.0 (darker) - 1.0 (brighter), 0 = unchanged
+Gamma=0.0
+; Percent: 50 - 150, 100 = unchanged
+Contrast=100
+; Percent: 0 (black and white) - 200, 100 = unchanged
+Saturation=100
+; White balance: -100 (cold, blue) - 100 (warm, orange), 0 = unchanged
+Temperature=0
+
+
 [Camera]
+; Horizontal field of view in degrees on a 16:9 screen (Enhanced SCCT keeps the same vertical
+; view on other screens). 70 - 120; the game's own is 91 (75 on a 4:3 screen)
+FieldOfView=91
 ; 0 = keep cargo-ship camera rocking (original)
 ; 1 = disable it (clears bCameraRocking on 02_CargoShip)
 DisableCargoShipSway=0
@@ -210,6 +290,15 @@ HighFpsForcedTickrate=35
 ;     not count as TIMES IDENTIFIED AS INTRUDER (the guard still reacts)
 ; 0 = original
 FixBathhouseVentEnemySpotted=1
+; 1 = smoke and other particles in front of mirrors and glass always cover them (the game
+;     could draw a mirror over the smoke in front of it, depending on the angle), and smoke dims
+;     the glow of lights behind it
+; 0 = original
+FixParticleSorting=1
+; 1 = Seoul 2's moon also shows in night vision (it was drawn into the glow only, and night
+;     vision has no glow)
+; 0 = original
+FixMoonInNightVision=1
 
 
 [Gameplay]
@@ -283,97 +372,21 @@ MinimalHUD=0
 ;     modified). I AM A SPLINTER CELL (EnableCustomDifficulties) is always first person.
 ; 0 = original camera
 EnableFirstPersonMode=0
-
-
-[LocalizationKeys]
-; Texts the remaster adds to the menus that the game has no translation for.
-; One line per language: <Key>.<language code>=<text> (codes as in [Localization]);
-; a language without a line uses the .int (English) one. Save this file as UTF-8.
-; CUSTOM entry of the mission briefing loadouts (also starts the editor title)
-CustomLoadout.cze=VLASTNÍ VÝBAVA
-CustomLoadout.deu=EIGENE AUSRÜSTUNG
-CustomLoadout.esp=PERSONALIZADO
-CustomLoadout.fra=PERSONNALISÉ
-CustomLoadout.hun=EGYÉNI FELSZERELÉS
-CustomLoadout.int=CUSTOM
-CustomLoadout.ita=PERSONALIZZATO
-CustomLoadout.pol=WŁASNE WYPOSAŻENIE
-CustomLoadout.prt=PERSONALIZADO
-CustomLoadout.rus=СВОЁ СНАРЯЖЕНИЕ
-CustomLoadout.svk=VLASTNÁ VÝBAVA
-; Mouse hint shown after it in the editor title
-CustomLoadoutHint.cze=LTM: VÍCE   PTM: MÉNĚ
-CustomLoadoutHint.deu=LMT: MEHR   RMT: WENIGER
-CustomLoadoutHint.esp=CLIC IZQ: MÁS   CLIC DER: MENOS
-CustomLoadoutHint.fra=CLIC G. : PLUS   CLIC D. : MOINS
-CustomLoadoutHint.hun=BAL: TÖBB   JOBB: KEVESEBB
-CustomLoadoutHint.int=LEFT CLICK: MORE   RIGHT CLICK: LESS
-CustomLoadoutHint.ita=CLIC SX: PIÙ   CLIC DX: MENO
-CustomLoadoutHint.pol=LPM: WIĘCEJ   PPM: MNIEJ
-CustomLoadoutHint.prt=ESQ.: MAIS   DIR.: MENOS
-CustomLoadoutHint.rus=ЛКМ: БОЛЬШЕ   ПКМ: МЕНЬШЕ
-CustomLoadoutHint.svk=ĽTM: VIAC   PTM: MENEJ
-; HARDCORE new game difficulty
-Hardcore.cze=HARDCORE
-Hardcore.deu=HARDCORE
-Hardcore.esp=EXTREMO
-Hardcore.fra=HARDCORE
-Hardcore.hun=HARDCORE
-Hardcore.int=HARDCORE
-Hardcore.ita=ESTREMO
-Hardcore.pol=HARDCORE
-Hardcore.prt=EXTREMO
-Hardcore.rus=ХАРДКОР
-Hardcore.svk=HARDCORE
-; REALISTIC new game difficulty (HARDCORE + minimal HUD)
-Realistic.cze=REALISTICKÁ
-Realistic.deu=REALISTISCH
-Realistic.esp=REALISTA
-Realistic.fra=RÉALISTE
-Realistic.hun=VALÓSÁGHŰ
-Realistic.int=REALISTIC
-Realistic.ita=REALISTICO
-Realistic.pol=REALISTYCZNY
-Realistic.prt=REALISTA
-Realistic.rus=РЕАЛИСТИЧНЫЙ
-Realistic.svk=REALISTICKÁ
-; I AM A SPLINTER CELL new game difficulty (REALISTIC in first person; SPLINTER CELL stays
-; untranslated)
-IAmASplinterCell.cze=JSEM SPLINTER CELL
-IAmASplinterCell.deu=ICH BIN EIN SPLINTER CELL
-IAmASplinterCell.esp=SOY UN SPLINTER CELL
-IAmASplinterCell.fra=JE SUIS UN SPLINTER CELL
-IAmASplinterCell.hun=SPLINTER CELL VAGYOK
-IAmASplinterCell.int=I AM A SPLINTER CELL
-IAmASplinterCell.ita=SONO UNO SPLINTER CELL
-IAmASplinterCell.pol=JESTEM SPLINTER CELL
-IAmASplinterCell.prt=SOU UM SPLINTER CELL
-IAmASplinterCell.rus=Я - SPLINTER CELL
-IAmASplinterCell.svk=SOM SPLINTER CELL
-; CUSTOM briefing loadout while playing HARDCORE (no ammo, no gadgets)
-NoItemsLoadout.cze=BEZ VYBAVENÍ
-NoItemsLoadout.deu=KEINE AUSRÜSTUNG
-NoItemsLoadout.esp=SIN EQUIPO
-NoItemsLoadout.fra=AUCUN ÉQUIPEMENT
-NoItemsLoadout.hun=NINCS FELSZERELÉS
-NoItemsLoadout.int=NO ITEMS
-NoItemsLoadout.ita=NESSUN OGGETTO
-NoItemsLoadout.pol=BEZ WYPOSAŻENIA
-NoItemsLoadout.prt=SEM EQUIPAMENTO
-NoItemsLoadout.rus=БЕЗ СНАРЯЖЕНИЯ
-NoItemsLoadout.svk=BEZ VÝBAVY
-; STATISTICS entry of the OPSAT menu (EnableOpsatStatistics)
-Statistics.cze=STATISTIKY
-Statistics.deu=STATISTIKEN
-Statistics.esp=ESTADÍSTICAS
-Statistics.fra=STATISTIQUES
-Statistics.hun=STATISZTIKA
-Statistics.int=STATISTICS
-Statistics.ita=STATISTICHE
-Statistics.pol=STATYSTYKI
-Statistics.prt=ESTATÍSTICAS
-Statistics.rus=СТАТИСТИКА
-Statistics.svk=ŠTATISTIKY
+; 1 = screenshot mode on its key (ScreenshotModeKey; in a level, outside the menus): the game
+;     freezes, the HUD and the subtitles are hidden and a free camera comes up with a settings
+;     panel: focal length (field of view), digital zoom, roll, vision mode, vision grain, ISO,
+;     depth of field (aperture, focus point) and colour correction (filter, exposure, contrast,
+;     saturation, temperature, tint, vignette). The game's vision keys switch the vision mode too.
+;     Right mouse + mouse: look, WASD: move, Q / E: down / up, Shift / Ctrl: faster / slower,
+;     H: hide the panel, Enter: take a screenshot (PNG in System\\Screenshots), Esc / its key:
+;     back to the game.
+; 0 = off
+EnableScreenshotMode=1
+; The screenshot mode's key (also on the REMASTER tab: SCREENSHOT MODE KEY, click it and press the
+;     key): F1 ... F11, a letter or digit (not W A S D Q E H), NumPad0 ... NumPad9, Insert, Delete,
+;     Home, End, PageUp, PageDown, Pause, ScrollLock.
+; The key no longer does what the game has on it (F2: ShowDebug).
+ScreenshotModeKey=F2
 
 
 [Pyramid]
@@ -417,100 +430,68 @@ FixLuminanceSource=1
 UseFP16=1
 """
 
-LOCALIZATION_KEYS_BLOCK = """
-[LocalizationKeys]
-; Texts the remaster adds to the menus that the game has no translation for.
-; One line per language: <Key>.<language code>=<text> (codes as in [Localization]);
-; a language without a line uses the .int (English) one. Save this file as UTF-8.
-; CUSTOM entry of the mission briefing loadouts (also starts the editor title)
-CustomLoadout.cze=VLASTNÍ VÝBAVA
-CustomLoadout.deu=EIGENE AUSRÜSTUNG
-CustomLoadout.esp=PERSONALIZADO
-CustomLoadout.fra=PERSONNALISÉ
-CustomLoadout.hun=EGYÉNI FELSZERELÉS
-CustomLoadout.int=CUSTOM
-CustomLoadout.ita=PERSONALIZZATO
-CustomLoadout.pol=WŁASNE WYPOSAŻENIE
-CustomLoadout.prt=PERSONALIZADO
-CustomLoadout.rus=СВОЁ СНАРЯЖЕНИЕ
-CustomLoadout.svk=VLASTNÁ VÝBAVA
-; Mouse hint shown after it in the editor title
-CustomLoadoutHint.cze=LTM: VÍCE   PTM: MÉNĚ
-CustomLoadoutHint.deu=LMT: MEHR   RMT: WENIGER
-CustomLoadoutHint.esp=CLIC IZQ: MÁS   CLIC DER: MENOS
-CustomLoadoutHint.fra=CLIC G. : PLUS   CLIC D. : MOINS
-CustomLoadoutHint.hun=BAL: TÖBB   JOBB: KEVESEBB
-CustomLoadoutHint.int=LEFT CLICK: MORE   RIGHT CLICK: LESS
-CustomLoadoutHint.ita=CLIC SX: PIÙ   CLIC DX: MENO
-CustomLoadoutHint.pol=LPM: WIĘCEJ   PPM: MNIEJ
-CustomLoadoutHint.prt=ESQ.: MAIS   DIR.: MENOS
-CustomLoadoutHint.rus=ЛКМ: БОЛЬШЕ   ПКМ: МЕНЬШЕ
-CustomLoadoutHint.svk=ĽTM: VIAC   PTM: MENEJ
-; HARDCORE new game difficulty
-Hardcore.cze=HARDCORE
-Hardcore.deu=HARDCORE
-Hardcore.esp=EXTREMO
-Hardcore.fra=HARDCORE
-Hardcore.hun=HARDCORE
-Hardcore.int=HARDCORE
-Hardcore.ita=ESTREMO
-Hardcore.pol=HARDCORE
-Hardcore.prt=EXTREMO
-Hardcore.rus=ХАРДКОР
-Hardcore.svk=HARDCORE
-; REALISTIC new game difficulty (HARDCORE + minimal HUD)
-Realistic.cze=REALISTICKÁ
-Realistic.deu=REALISTISCH
-Realistic.esp=REALISTA
-Realistic.fra=RÉALISTE
-Realistic.hun=VALÓSÁGHŰ
-Realistic.int=REALISTIC
-Realistic.ita=REALISTICO
-Realistic.pol=REALISTYCZNY
-Realistic.prt=REALISTA
-Realistic.rus=РЕАЛИСТИЧНЫЙ
-Realistic.svk=REALISTICKÁ
-; I AM A SPLINTER CELL new game difficulty (REALISTIC in first person; SPLINTER CELL stays
-; untranslated)
-IAmASplinterCell.cze=JSEM SPLINTER CELL
-IAmASplinterCell.deu=ICH BIN EIN SPLINTER CELL
-IAmASplinterCell.esp=SOY UN SPLINTER CELL
-IAmASplinterCell.fra=JE SUIS UN SPLINTER CELL
-IAmASplinterCell.hun=SPLINTER CELL VAGYOK
-IAmASplinterCell.int=I AM A SPLINTER CELL
-IAmASplinterCell.ita=SONO UNO SPLINTER CELL
-IAmASplinterCell.pol=JESTEM SPLINTER CELL
-IAmASplinterCell.prt=SOU UM SPLINTER CELL
-IAmASplinterCell.rus=Я - SPLINTER CELL
-IAmASplinterCell.svk=SOM SPLINTER CELL
-; CUSTOM briefing loadout while playing HARDCORE (no ammo, no gadgets)
-NoItemsLoadout.cze=BEZ VYBAVENÍ
-NoItemsLoadout.deu=KEINE AUSRÜSTUNG
-NoItemsLoadout.esp=SIN EQUIPO
-NoItemsLoadout.fra=AUCUN ÉQUIPEMENT
-NoItemsLoadout.hun=NINCS FELSZERELÉS
-NoItemsLoadout.int=NO ITEMS
-NoItemsLoadout.ita=NESSUN OGGETTO
-NoItemsLoadout.pol=BEZ WYPOSAŻENIA
-NoItemsLoadout.prt=SEM EQUIPAMENTO
-NoItemsLoadout.rus=БЕЗ СНАРЯЖЕНИЯ
-NoItemsLoadout.svk=BEZ VÝBAVY
-; STATISTICS entry of the OPSAT menu (EnableOpsatStatistics)
-Statistics.cze=STATISTIKY
-Statistics.deu=STATISTIKEN
-Statistics.esp=ESTADÍSTICAS
-Statistics.fra=STATISTIQUES
-Statistics.hun=STATISZTIKA
-Statistics.int=STATISTICS
-Statistics.ita=STATISTICHE
-Statistics.pol=STATYSTYKI
-Statistics.prt=ESTATÍSTICAS
-Statistics.rus=СТАТИСТИКА
-Statistics.svk=ŠTATISTIKY
+EFFECTS_BLOCK = """
+[Effects]
+; ----------------------------------------------------------------------------------------------------
+; Depth of Field
+; ----------------------------------------------------------------------------------------------------
+; Blur strength: 1 = default, 2 = twice as wide, 0.5 = half
+DepthOfFieldStrength=1.0
+; Milliseconds for the focus to move to a new distance (0 = instant focus)
+DepthOfFieldFocusTime=350
+; Focus time follows linearized depth values between <0,1>
+; Focus time starts at "StartDepth" with value of 0 ms
+; Focus time ends at "EndDepth" with value set in DepthOfFieldFocusTime
+; In-between the value goes linearly between 0ms and DepthOfFieldFocusTime
+DepthOfFieldFocusStartDepth=0.0
+DepthOfFieldFocusEndDepth=0.25
+; 1 = applies DoF to aiming
+; 0 = off
+ApplyDoFToAiming=1
+; 1 = applies DoF to camera views: EEV, sticky cameras and the optic cable
+; 0 = off
+ApplyDoFToCameras=1
+; 1 = applies DoF to FPP mode (always ON)
+; 0 = off
+ApplyDoFToFirstPersonMode=1
+; Strength of the always-on FPP depth of field: DepthOfFieldStrength x this
+; (aiming in FPP keeps the full DepthOfFieldStrength)
+FPPDoFStrengthMultiplier=0.5
+; ----------------------------------------------------------------------------------------------------
+; Reflections
+; ----------------------------------------------------------------------------------------------------
+; Wet ground, puddles, pools and polished floors (the surfaces the game gives a cubemap reflection,
+; facing up) reflect the scene around them: the reflection's resolution in % of the screen's,
+; 100, 75, 50 or 25 (also on the REMASTERED settings tab)
+; 0 = off (the game's cubemaps)
+ReflectionQuality=50
+; ----------------------------------------------------------------------------------------------------
+"""
+
+COLOR_CORRECTION_BLOCK = """
+[ColorCorrection]
+; Colour correction of the 3D view (not the HUD, menus or subtitles); also on the REMASTERED
+; settings tab (COLOR CORRECTION). Every value neutral = no correction drawn.
+; 1 = also in the vision modes (night vision, thermal, EMF) and the goggles' camera views
+; 0 = the normal view only
+ApplyToVisionModes=0
+; Brightness in EV: -2.0 (darker) - 2.0 (brighter), 0 = unchanged
+Exposure=0.0
+; Mid-tones: -1.0 (darker) - 1.0 (brighter), 0 = unchanged
+Gamma=0.0
+; Percent: 50 - 150, 100 = unchanged
+Contrast=100
+; Percent: 0 (black and white) - 200, 100 = unchanged
+Saturation=100
+; White balance: -100 (cold, blue) - 100 (warm, orange), 0 = unchanged
+Temperature=0
 """
 
 CAMERA_PHYSICS_BLOCK = """
 [Camera]
+; Horizontal field of view in degrees on a 16:9 screen (Enhanced SCCT keeps the same vertical
+; view on other screens). 70 - 120; the game's own is 91 (75 on a 4:3 screen)
+FieldOfView=91
 ; 0 = keep cargo-ship camera rocking (original)
 ; 1 = disable it (clears bCameraRocking on 02_CargoShip)
 DisableCargoShipSway=0
@@ -545,6 +526,15 @@ HighFpsForcedTickrate=35
 ;     not count as TIMES IDENTIFIED AS INTRUDER (the guard still reacts)
 ; 0 = original
 FixBathhouseVentEnemySpotted=1
+; 1 = smoke and other particles in front of mirrors and glass always cover them (the game
+;     could draw a mirror over the smoke in front of it, depending on the angle), and smoke dims
+;     the glow of lights behind it
+; 0 = original
+FixParticleSorting=1
+; 1 = Seoul 2's moon also shows in night vision (it was drawn into the glow only, and night
+;     vision has no glow)
+; 0 = original
+FixMoonInNightVision=1
 
 [Gameplay]
 ; 1 = add CUSTOM to the mission briefing loadouts (Redding's recommendation, Stealth,
@@ -617,6 +607,21 @@ MinimalHUD=0
 ;     modified). I AM A SPLINTER CELL (EnableCustomDifficulties) is always first person.
 ; 0 = original camera
 EnableFirstPersonMode=0
+; 1 = screenshot mode on its key (ScreenshotModeKey; in a level, outside the menus): the game
+;     freezes, the HUD and the subtitles are hidden and a free camera comes up with a settings
+;     panel: focal length (field of view), digital zoom, roll, vision mode, vision grain, ISO,
+;     depth of field (aperture, focus point) and colour correction (filter, exposure, contrast,
+;     saturation, temperature, tint, vignette). The game's vision keys switch the vision mode too.
+;     Right mouse + mouse: look, WASD: move, Q / E: down / up, Shift / Ctrl: faster / slower,
+;     H: hide the panel, Enter: take a screenshot (PNG in System\\Screenshots), Esc / its key:
+;     back to the game.
+; 0 = off
+EnableScreenshotMode=1
+; The screenshot mode's key (also on the REMASTER tab: SCREENSHOT MODE KEY, click it and press the
+;     key): F1 ... F11, a letter or digit (not W A S D Q E H), NumPad0 ... NumPad9, Insert, Delete,
+;     Home, End, PageUp, PageDown, Pause, ScrollLock.
+; The key no longer does what the game has on it (F2: ShowDebug).
+ScreenshotModeKey=F2
 """
 
 LOCALIZATION_BLOCK = """
@@ -676,6 +681,8 @@ DialogColor=FFFFFF
 DialogOutlinePixels=1
 ; Color of outline
 DialogOutlineColor=000000
+; 0 = invisible, 1-255 = outline alpha
+DialogOutlineAlpha=255
 ; 0 = no backdrop, 1-255 = backdrop alpha
 DialogBackgroundAlpha=0
 DialogBackgroundColor=000000
@@ -960,6 +967,32 @@ def _migrate_ini_keys(text: str) -> str:
                 text = text + "\n" + insert
             else:
                 text = text[: nl + 1] + insert + text[nl + 1 :]
+    if "FPPDoFStrengthMultiplier=" not in text:
+        m = re.search(r"(?m)^ApplyDoFToFirstPersonMode=.*\n", text)
+        if m is not None:
+            text = text[: m.end()] + """; Strength of the always-on FPP depth of field: DepthOfFieldStrength x this
+; (aiming in FPP keeps the full DepthOfFieldStrength)
+FPPDoFStrengthMultiplier=0.5
+""" + text[m.end():]
+    if "ReflectionQuality=" not in text:
+        m = re.search(r"(?m)^FPPDoFStrengthMultiplier=.*\n", text) or re.search(r"(?im)^\[Effects\][ \t]*\n", text)
+        if m is not None:
+            text = text[: m.end()] + """; ----------------------------------------------------------------------------------------------------
+; Reflections
+; ----------------------------------------------------------------------------------------------------
+; Wet ground, puddles, pools and polished floors (the surfaces the game gives a cubemap reflection,
+; facing up) reflect the scene around them: the reflection's resolution in % of the screen's,
+; 100, 75, 50 or 25 (also on the REMASTERED settings tab)
+; 0 = off (the game's cubemaps)
+ReflectionQuality=50
+""" + text[m.end():]
+    if "FieldOfView=" not in text:
+        m = re.search(r"(?im)^\[Camera\][ \t]*\n", text)
+        if m is not None:
+            text = text[: m.end()] + """; Horizontal field of view in degrees on a 16:9 screen (Enhanced SCCT keeps the same vertical
+; view on other screens). 70 - 120; the game's own is 91 (75 on a 4:3 screen)
+FieldOfView=91
+""" + text[m.end():]
     if "DisableFishEyeVision=" not in text:
         needle = "DisableCargoShipSway="
         i = text.find(needle)
@@ -1391,6 +1424,34 @@ MinimalHUD=0
 ; 0 = original camera
 EnableFirstPersonMode=0
 """ + text[m.end():]
+    if "EnableScreenshotMode=" not in text:
+        m = re.search(r"(?m)^EnableFirstPersonMode=.*\n", text)
+        if m is not None:
+            text = text[: m.end()] + """; 1 = screenshot mode on its key (ScreenshotModeKey; in a level, outside the menus): the game
+;     freezes, the HUD and the subtitles are hidden and a free camera comes up with a settings
+;     panel: focal length (field of view), digital zoom, roll, vision mode, vision grain, ISO,
+;     depth of field (aperture, focus point) and colour correction (filter, exposure, contrast,
+;     saturation, temperature, tint, vignette). The game's vision keys switch the vision mode too.
+;     Right mouse + mouse: look, WASD: move, Q / E: down / up, Shift / Ctrl: faster / slower,
+;     H: hide the panel, Enter: take a screenshot (PNG in System\\Screenshots), Esc / its key:
+;     back to the game.
+; 0 = off
+EnableScreenshotMode=1
+; The screenshot mode's key (also on the REMASTER tab: SCREENSHOT MODE KEY, click it and press the
+;     key): F1 ... F11, a letter or digit (not W A S D Q E H), NumPad0 ... NumPad9, Insert, Delete,
+;     Home, End, PageUp, PageDown, Pause, ScrollLock.
+; The key no longer does what the game has on it (F2: ShowDebug).
+ScreenshotModeKey=F2
+""" + text[m.end():]
+    if "ScreenshotModeKey=" not in text:
+        m = re.search(r"(?m)^EnableScreenshotMode=.*\n", text)
+        if m is not None:
+            text = text[: m.end()] + """; The screenshot mode's key (also on the REMASTER tab: SCREENSHOT MODE KEY, click it and press the
+;     key): F1 ... F11, a letter or digit (not W A S D Q E H), NumPad0 ... NumPad9, Insert, Delete,
+;     Home, End, PageUp, PageDown, Pause, ScrollLock.
+; The key no longer does what the game has on it (F2: ShowDebug).
+ScreenshotModeKey=F2
+""" + text[m.end():]
     # EnableHardcoreDifficulty -> EnableCustomDifficulties (HARDCORE and REALISTIC), value kept
     text = re.sub(
         r"; 1 = add HARDCORE to the new game difficulties:.*?\nEnableHardcoreDifficulty=([^\n]*)\n",
@@ -1451,6 +1512,8 @@ IAmASplinterCell.svk=SOM SPLINTER CELL
             "DialogVideoOutlinePixels=1\n"
             "; Color of outline\n"
             "DialogVideoOutlineColor=000000\n"
+            "; 0 = invisible, 1-255 = outline alpha\n"
+            "DialogVideoOutlineAlpha=255\n"
             "; 0 = no backdrop, 1-255 = backdrop alpha\n"
             "DialogVideoBackgroundAlpha=128\n"
             "DialogVideoBackgroundColor=000000\n"
@@ -1493,6 +1556,13 @@ IAmASplinterCell.svk=SOM SPLINTER CELL
                 text = text + "\n" + insert
             else:
                 text = text[: nl + 1] + insert + text[nl + 1 :]
+    for key, after in (("DialogOutlineAlpha", "DialogOutlineColor="), ("DialogVideoOutlineAlpha", "DialogVideoOutlineColor=")):
+        if key + "=" not in text:                           # the outline's alpha (settings page)
+            i = text.find("\n" + after)
+            if i >= 0:
+                nl = text.find("\n", i + 1)
+                insert = "; 0 = invisible, 1-255 = outline alpha\n" + key + "=255\n"
+                text = text + "\n" + insert if nl < 0 else text[: nl + 1] + insert + text[nl + 1 :]
     if "HighFpsForcedTickrate=" not in text:
         if "FixHighFPSForcedTickrate=" in text:
             text = text.replace("FixHighFPSForcedTickrate=", "HighFpsForcedTickrate=")
@@ -1547,6 +1617,36 @@ IAmASplinterCell.svk=SOM SPLINTER CELL
             end = m.end()
             text = text[:end] + ("" if text[:end].endswith("\n") else "\n") + insert + text[end:]
     text = _move_to_fixes_section(text)
+    if "FixParticleSorting=" not in text:
+        m = re.search(r"(?m)^FixBathhouseVentEnemySpotted=.*(?:\n|$)", text)
+        if m is not None:
+            end = m.end()
+            text = text[:end] + ("" if text[:end].endswith("\n") else "\n") + """; 1 = smoke and other particles in front of mirrors and glass always cover them (the game
+;     could draw a mirror over the smoke in front of it, depending on the angle), and smoke dims
+;     the glow of lights behind it
+; 0 = original
+FixParticleSorting=1
+""" + text[end:]
+    text = text.replace(
+        ";     could draw a mirror over the smoke in front of it, depending on the angle)\n; 0 = original\nFixParticleSorting=",
+        ";     could draw a mirror over the smoke in front of it, depending on the angle), and smoke dims\n"
+        ";     the glow of lights behind it\n; 0 = original\nFixParticleSorting=",
+    )
+    if "FixMoonInNightVision=" not in text:
+        m = re.search(r"(?m)^FixParticleSorting=.*(?:\n|$)", text)
+        if m is not None:
+            end = m.end()
+            text = text[:end] + ("" if text[:end].endswith("\n") else "\n") + """; 1 = Seoul 2's moon also shows in night vision (it was drawn into the glow only, and night
+;     vision has no glow)
+; 0 = original
+FixMoonInNightVision=1
+""" + text[end:]
+    # [LocalizationKeys] is gone: the remaster's texts are in Localization\Remastered.<lang>
+    while m := re.search(r"(?im)^\[LocalizationKeys\][ \t]*(?:\n|$)", text):
+        nxt = re.search(r"(?m)^\[", text[m.end():])
+        end = m.end() + nxt.start() if nxt else len(text)
+        text = text[: m.start()] + text[end:]
+        text = text.rstrip("\n") + "\n"
     # [Debug] (EnableLog, FirstPersonAnimLook) is gone: the log is always written
     while m := re.search(r"(?im)^\[Debug\][ \t]*(?:\n|$)", text):
         nxt = re.search(r"(?m)^\[", text[m.end():])
@@ -1585,6 +1685,19 @@ _FIXES_DEFAULTS = {
         "; 0 = original\n"
         "FixBathhouseVentEnemySpotted=1\n"
     ),
+    "FixParticleSorting": (
+        "; 1 = smoke and other particles in front of mirrors and glass always cover them (the game\n"
+        ";     could draw a mirror over the smoke in front of it, depending on the angle), and smoke dims\n"
+        ";     the glow of lights behind it\n"
+        "; 0 = original\n"
+        "FixParticleSorting=1\n"
+    ),
+    "FixMoonInNightVision": (
+        "; 1 = Seoul 2's moon also shows in night vision (it was drawn into the glow only, and night\n"
+        ";     vision has no glow)\n"
+        "; 0 = original\n"
+        "FixMoonInNightVision=1\n"
+    ),
 }
 
 
@@ -1615,15 +1728,15 @@ def _move_to_fixes_section(text: str) -> str:
 
 
 def _append_missing_ini_sections(text: str) -> str | None:
-    """Add missing [Localization] (top, below [Mods]) / [Camera] / [Fixes] / [UI] / [LocalizationKeys]. None if present."""
+    """Add missing [Localization] (top, below [Mods]) / [Effects] / [ColorCorrection] (above [Camera]) /
+    [Camera] / [Fixes] / [UI].
+    None if present."""
     lower = text.lower()
     extra = ""
     if "[camera]" not in lower or "[fixes]" not in lower:
         extra += CAMERA_PHYSICS_BLOCK
     if "[ui]" not in lower and "displaydialogs=" not in lower:
         extra += UI_BLOCK
-    if "[localizationkeys]" not in lower:
-        extra += "\n" + LOCALIZATION_KEYS_BLOCK
     out = text
     changed = False
     if "[localization]" not in lower:
@@ -1640,6 +1753,22 @@ def _append_missing_ini_sections(text: str) -> str | None:
         changed = True
     if extra:
         out = out.rstrip() + "\n" + extra
+        changed = True
+    if "[effects]" not in lower:   # above [Camera]
+        block = EFFECTS_BLOCK.strip("\n")
+        m = re.search(r"(?im)^\[Camera\]", out)
+        if m:
+            out = out[: m.start()] + block + "\n\n\n" + out[m.start():]
+        else:
+            out = out.rstrip() + "\n\n\n" + block + "\n"
+        changed = True
+    if "[colorcorrection]" not in lower:   # below [Effects], above [Camera]
+        block = COLOR_CORRECTION_BLOCK.strip("\n")
+        m = re.search(r"(?im)^\[Camera\]", out)
+        if m:
+            out = out[: m.start()] + block + "\n\n\n" + out[m.start():]
+        else:
+            out = out.rstrip() + "\n\n\n" + block + "\n"
         changed = True
     if not changed:
         return None
@@ -1676,7 +1805,8 @@ def write_remaster_ini(ini_path: Path, size: int = DEFAULT_PYRAMID_SIZE) -> bool
 
 
 def patch_remaster_exe(path: Path, pyramid_size: int = DEFAULT_PYRAMID_SIZE) -> list[str]:
-    """Write the remaster (AVIFIL32.dll) and Remaster.ini next to splintercell3.exe.
+    """Write the remaster (AVIFIL32.dll), Remaster.ini and its texts (Localization\\Remastered.<lang>)
+    next to splintercell3.exe.
 
     Args:
         path (Path): Path to splintercell3.exe.
@@ -1709,6 +1839,13 @@ def patch_remaster_exe(path: Path, pyramid_size: int = DEFAULT_PYRAMID_SIZE) -> 
 
     shutil.copyfile(DLL_SOURCE, proxy)
     log.append(f"wrote {proxy}")
+    texts = sorted(TEXTS_SOURCE.glob(TEXTS_GLOB)) if TEXTS_SOURCE.is_dir() else []
+    if texts:
+        loc = path.parent / "Localization"
+        loc.mkdir(exist_ok=True)
+        for src in texts:
+            shutil.copyfile(src, loc / src.name)
+        log.append(f"wrote {len(texts)} remaster text files to {loc}")
     ini = path.parent / INI_NAME
     if write_remaster_ini(ini, pyramid_size):
         log.append(f"wrote {ini} [Pyramid] Size={pyramid_size}")
@@ -1718,7 +1855,8 @@ def patch_remaster_exe(path: Path, pyramid_size: int = DEFAULT_PYRAMID_SIZE) -> 
 
 
 def restore_remaster_exe(path: Path) -> list[str]:
-    """Remove the remaster (AVIFIL32.dll, Remaster.ini) and undo EXE patches of older versions.
+    """Remove the remaster (AVIFIL32.dll, Remaster.ini, Localization\\Remastered.<lang>) and undo EXE
+    patches of older versions.
 
     Args:
         path (Path): Path to splintercell3.exe.
@@ -1737,6 +1875,13 @@ def restore_remaster_exe(path: Path) -> list[str]:
         if is_remaster_dll(f):
             f.unlink()
             log.append(f"removed {f}")
+    loc = path.parent / "Localization"
+    if loc.is_dir():
+        texts = sorted(loc.glob(TEXTS_GLOB))
+        for f in texts:
+            f.unlink()
+        if texts:
+            log.append(f"removed {len(texts)} remaster text files from {loc}")
     ini = path.parent / INI_NAME
     if ini.is_file():
         ini.unlink()

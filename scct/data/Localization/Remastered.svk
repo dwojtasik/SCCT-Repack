@@ -1,0 +1,121 @@
+; Splinter Cell: Chaos Theory Remaster - Slovak texts (UTF-8).
+; Each line is Key=Text; a key missing here uses Remastered.int (English).
+
+[Menus]
+; Texts the remaster adds to the menus that the game has no translation for.
+Statistics=ŠTATISTIKY
+
+[Difficulties]
+; New game difficulties after EXPERT (EnableCustomDifficulties).
+Hardcore=HARDCORE
+Realistic=REALISTICKÁ
+IAmASplinterCell=SOM SPLINTER CELL
+
+[Loadout]
+; Mission briefing loadouts.
+CustomLoadout=VLASTNÁ VÝBAVA
+CustomLoadoutHint=ĽTM: VIAC   PTM: MENEJ
+NoItemsLoadout=BEZ VÝBAVY
+BringSC20K=VZIAŤ SC-20K
+
+[Settings]
+; The REMASTERED settings page. On / Off: a checkbox's value where the game's own is too long.
+Default=PREDVOLENÝ
+CatSubtitles=TITULKY
+CatCamera=KAMERA
+CatColor=KOREKCIA FARIEB
+Gamma=GAMA
+ColorVisionModes=POUŽIŤ AJ V REŽIMOCH VIDENIA
+Back=SPÄŤ
+CatSubtitleFont=PÍSMO TITULKOV
+CatVideoFont=PÍSMO VIDEÍ
+FontButton=PÍSMO
+VideoFontButton=PÍSMO VIDEÍ
+EchelonComms=KOMUNIKÁCIA S ECHELONOM
+Interrogations=VÝSLUCHY
+Barks=VÝKRIKY NPC
+OnlyNative=LEN REPLIKY V RODNOM JAZYKU
+MinimalHud=S MINIMÁLNYM HUD
+TextSize=VEĽKOSŤ TEXTU
+TextColor=FARBA TEXTU
+Backdrop=POZADIE
+Bold=TUČNÉ
+Outline=OBRYS
+OutlineWidth=ŠÍRKA OBRYSU
+ViewNormal=NORMÁLNY
+ViewNight=NOČNÉ VIDENIE
+ViewThermal=TERMÁLNE VIDENIE
+ViewEmf=EMF VIDENIE
+PreviewSpeaker=HOVORCA
+PreviewText=Ukážkový riadok textu
+TextLanguage=JAZYK TEXTU
+AudioLanguage=JAZYK ZVUKU
+Dialogs=TITULKY
+VideoDialogs=TITULKY VO VIDEÁCH
+HideSpeaker=SKRYŤ HOVORCU
+PyramidSize=VEĽKOSŤ PYRAMÍDY
+ReflectionQuality=KVALITA ODRAZOV
+ScreenshotKey=KLÁVES SNÍMOK
+PressKey=STLAČTE KLÁVES
+FieldOfView=ZORNÉ POLE
+DofStrength=SILA HĹBKY OSTROSTI
+DofFocusTime=ČAS ZAOSTRENIA (MS)
+DofFirstPerson=HĹBKA FPP
+DofFppMult=NÁSOBITEĽ
+DofAiming=HĹBKA OSTROSTI PRI MIERENÍ
+DofCameras=HĹBKA OSTROSTI V KAMERÁCH
+ShoulderLight=REAKTÍVNE SVETLO NA PLECI
+FishEye=BEZ EFEKTU RYBIEHO OKA
+CargoSway=BEZ HOJDANIA NÁKLADNEJ LODE
+
+[Screenshot]
+; The screenshot mode's panel (F2, EnableScreenshotMode).
+ShotTitle=REŽIM SNÍMOK OBRAZOVKY
+ShotTabCamera=KAMERA
+ShotFocus=ZAOSTRENIE
+ShotTabColor=FARBY
+ShotFocal=OHNISKOVÁ VZDIALENOSŤ
+ShotZoom=DIGITÁLNY ZOOM
+ShotRoll=NAKLONENIE
+ShotVision=REŽIM VIDENIA
+ShotVisionNormal=NORMÁLNY
+ShotVisionNight=NOČNÉ VIDENIE
+ShotVisionThermal=TERMOVÍZIA
+ShotVisionEmf=EMF VIDENIE
+ShotFishEye=EFEKT RYBIEHO OKA
+ShotGrain=ZRNITOSŤ OBRAZU
+ShotIso=ISO
+ShotSpeed=RÝCHLOSŤ KAMERY
+ShotResetCamera=OBNOVIŤ KAMERU
+ShotDof=HĹBKA OSTROSTI
+ShotAperture=CLONA
+ShotFocusMiddle=STRED
+ShotFocusPoint=ZVOLENÝ BOD
+ShotOn=ZAP.
+ShotOff=VYP.
+ShotFilter=FILTER
+ShotFilterNone=ŽIADNY
+ShotFilterBW=ČIERNOBIELY
+ShotFilterSepia=SÉPIA
+ShotFilterNoir=NOIR
+ShotFilterCold=STUDENÝ
+ShotFilterWarm=TEPLÝ
+ShotFilterVintage=VINTAGE
+ShotExposure=EXPOZÍCIA
+ShotContrast=KONTRAST
+ShotSaturation=SÝTOSŤ
+ShotTemperature=TEPLOTA
+ShotTint=ODTIEŇ
+ShotVignette=VINETA
+ShotResetColor=OBNOVIŤ FARBY
+ShotHintFocus=Kliknite do obrazu a zaostrite na ten bod.
+ShotHintDof=Zapnite HĹBKU OSTROSTI pre rozostrenie podľa vzdialenosti.
+ShotTake=ZHOTOVIŤ SNÍMKU
+ShotHide=SKRYŤ ROZHRANIE
+ShotExit=UKONČIŤ
+ShotHelp1=Pravé tlačidlo myši: rozhliadanie    WASD: pohyb
+ShotHelp2=Q / E: dole / hore    Shift / Ctrl: rýchlejšie / pomalšie
+ShotHelp3=Koliesko: rýchlosť kamery    Tab: ďalšia karta
+ShotSaved=ULOŽENÉ
+ShotFailed=SNÍMKU SA NEPODARILO ZHOTOVIŤ
+ShotBusy=PREBIEHA UKLADANIE, SKÚSTE ZNOVA

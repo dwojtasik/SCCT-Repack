@@ -43,6 +43,7 @@ With use of SCCT-Repack I was able to prepare some quality improvements for Spli
 - Remastered bloom (progressive mip-chain bloom) without blocky artifacts or shimmering when the camera moves, at any resolution.
 - New high resolution pyramid mips for high quality vision modes.
   - Thermal vision heat glow follows the pyramid size, so hot objects get less blooming at higher sizes (`ReduceThermalBlooming=1` in `[Pyramid]`, default; `0` keeps the original wide heat glow).
+- Soft shadows blurred at full resolution: no flickering when the camera moves, no halos or blocky edges around characters (Shader Model 3, all shadow qualities).
 - High FPS physics fix (`HighFpsForcedTickrate=35` in `Remaster.ini`).
   - Fixes ropes / hanging objects that are swaying too fast due to too high tickrate.
   - Possibly also solves issues with NPC pathfinding on high FPS.
@@ -74,6 +75,8 @@ With use of SCCT-Repack I was able to prepare some quality improvements for Spli
   <sup>2</sup> - Transcript from audio files with use of [Whisper](https://github.com/openai/whisper) AI<br>
   <sup>3</sup> - AI translated from english audio transcript as audio is not available for this language
 
+- REMASTER tab in the game settings menu (with Enhanced SCCT: second tab row, next to ENHANCED; without it: the fourth tab of the first row). SAVE writes `Remaster.ini` and applies the changes at once. Some settings stay in `Remaster.ini` only.
+  - The remaster's own texts (new menu entries, the REMASTER page) are translated for every supported language in `System\Localization\Remastered.<lang>` (UTF-8, `Key=Text`; a missing key falls back to `Remastered.int`).
 - Customizable dialog subtitles overlay for all supported languages (`DisplayDialogs=1` in `Remaster.ini`).
   - Conversation lines are displayed at the bottom of the screen, synced to the spoken audio.
   - Configurable speaker name display, text language, color, size, position and backdrop.
@@ -87,13 +90,20 @@ With use of SCCT-Repack I was able to prepare some quality improvements for Spli
   - In-game subtitles are hidden while the minimal HUD is on (`MinimalHUD`, REALISTIC, I AM A SPLINTER CELL); set `AllowInGameSubtitlesOnMinimalHud=1` in `Remaster.ini` to show them. Video subtitles are not affected.
 
 https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
+- Added depth of field that uses linearized depth to blur out-of-focus objects and supports autofocus feature - configurable in `Remaster.ini`.
+  - Always on in first person mode (`ApplyDoFToFirstPersonMode`), at half the strength by default (`FPPDoFStrengthMultiplier`; aiming keeps the full strength).
+  - Can be enabled in TPP and FPP views while aiming (`ApplyDoFToAiming` in `Remaster.ini`) and in the camera views - EEV, sticky cameras and the optic cable (`ApplyDoFToCameras`).
+  - With MSAA on, the scene keeps it: the game's multisampled depth is resolved for the blur (NvAPI on NVIDIA, RESZ on AMD / Intel). Where the driver cannot do that, the scene is drawn without MSAA while depth of field is on and [SMAA](https://github.com/iryoku/smaa) (1x, Ultra preset, edges found from both colour and depth) anti-aliases it instead.
+- Configurable field of view (`FieldOfView` in `Remaster.ini`: horizontal degrees on a 16:9 screen, 70 - 120, the game's own is 91 - 75 at 4:3, widened by Enhanced SCCT; also in the REMASTER settings tab). Zooming (binoculars, sniper scope) still works.
+- Colour correction of the 3D view (`[ColorCorrection]` in `Remaster.ini`, also on the REMASTER settings tab): exposure, gamma, contrast, saturation and temperature, before the HUD, menus and subtitles. The normal view only by default; `ApplyToVisionModes=1` also corrects night vision, thermal, EMF and the goggles' camera views.
+- Real reflections on flat ground surfaces: wet ground, puddles, pools and polished floors that showed the game's baked cubemaps reflect the scene around them. Their resolution is `ReflectionQuality` in `[Effects]` (100 / 75 / 50 / 25 % of the screen's, default 50).
 - Option to disable cargo ship camera sway (to do that set `DisableCargoShipSway=1` in `Remaster.ini`).
 - Option to disable the fish-eye warp effect (to do that set `DisableFishEyeVision=1` in `Remaster.ini`).
 - Option to modify pistol / rifle accuracy:
   - by setting focused reticle spread (weapon base accuracy) (`PistolAccuracyBase` / `RifleAccuracyBase` in `Remaster.ini`),
   - by adjusting reticle movement penalty multipliers (`PistolMoveSpeedPenaltyMult` / `RifleMoveSpeedPenaltyMult` in `Remaster.ini`),
   - by adjusting reticle settle time multipliers (`PistolReticleSettleMult` / `RifleReticleSettleMult` in `Remaster.ini`).
-- Custom loadouts in the mission briefing (`EnableCustomLoadouts` in `Remaster.ini`). With it picked, the equipped-gear list edits the kit in two tabs (the last row switches): WEAPONS (SC pistol ammo, launcher, foregrip, sniper and shotgun attachments with their ammo, wall mines) and GADGETS (sticky camera and shocker, airfoil rounds, gas, frag, flash and smoke grenades). Left click an item adds one, right click removes one. CUSTOM is always the last entry, after the loadouts another mod lists (Enhanced SCCT), and it is not offered on Enhanced SCCT's ELITE difficulty.
+- Custom loadouts in the mission briefing (`EnableCustomLoadouts` in `Remaster.ini`). With it picked, the equipped-gear list edits the kit in two tabs (the last row switches): WEAPONS (SC pistol ammo, launcher, foregrip, sniper and shotgun attachments with their ammo, wall mines, BRING SC-20K: YES by default; NO leaves the rifle and everything it needs behind) and GADGETS (sticky camera and shocker, airfoil rounds, gas, frag, flash and smoke grenades). Left click an item adds one, right click removes one. CUSTOM is always the last entry, after the loadouts another mod lists (Enhanced SCCT). It is not offered on Enhanced SCCT's ELITE difficulty: there the ELITE loadout itself becomes the "no items" kit (see below), with BRING SC-20K: YES by default.
   <p align="center">
     <img src="https://github.com/dwojtasik/SliderCompareHtml/blob/main/assets/SCCT-Repack/loadout.gif?raw=true" width="80%">
     <br>
@@ -102,18 +112,30 @@ https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
 - Option to display current mission statistics - same screen that is displayed after end of the level (`EnableOpsatStatistics` in `Remaster.ini`).
 - OPSAT menu centering (`EnableOpsatCentering` in `Remaster.ini`): the OPSAT main menu is moved up to the middle of its panel vertically.
 - Bathhouse vent fix (`FixBathhouseVentEnemySpotted` in `Remaster.ini`): in Bathhouse, the night vision guard below the vent room seeing Sam crawl in the vent no longer counts as TIMES IDENTIFIED AS INTRUDER (the guard still reacts the same way).
-- Reactive shoulder light (`EnableReactiveShoulderLight` in `Remaster.ini`), as in Double Agent v1: the radio light on Sam's shoulder keeps its colour while he is hidden, turns yellow while he is lit enough for the guards to see him and red once he has been identified as an intruder, an alarm has been raised or a body has been found (the statistics that lower the mission rating). Red stays until the end of the level.
+- Smoke is now visible in front of mirrors, glass and lights (`FixParticleSorting` in `Remaster.ini`).
+- Seoul 2's moon in night vision (`FixMoonInNightVision` in `Remaster.ini`): the moon in Seoul 2's night sky also shows in night vision, with a soft glow around it.
+- Seoul 2 as its own mission: once Bathhouse is unlocked, the mission list shows SEOUL 2 after SEOUL. It will start with all objectives from Seoul 1 filled and ghost statistics.
+- Reactive shoulder light (`EnableReactiveShoulderLight` in `Remaster.ini`), as in Double Agent v1: the radio light on Sam's shoulder keeps its colour while he is hidden, turns yellow while he is lit enough for the guards to see him and red once he has been identified as an intruder, an alarm has been raised or a body has been found (the statistics that lower the mission rating). Red stays until the end of the level. Not used on I AM A SPLINTER CELL.
 - Minimal HUD (`MinimalHUD` in `Remaster.ini`): only the reticle, the interaction box (top right), mission countdowns and the gadget selection while Ctrl is held stay on screen.
 - Added proper first person camera mode for whole game.
   - All Sam's actions were verified in FPP view and updated for immersive feel.
   - Movement was adjusted in FPP (sidestepping, aiming, move on pipes, corner peek).
   - FPP view can be enabled for any difficulty in Remaster.ini with EnableFirstPersonMode=1.
   - Saves are mostly compatible between TPP and FPP ones. There could be initial camera cut to new perspective though.
+- Screenshot mode (`EnableScreenshotMode` in `Remaster.ini`): press F2 in a level (or the key set in `ScreenshotModeKey`, or bound on the REMASTER tab: click SCREENSHOT MODE KEY and press a key) to freeze the game and take pictures with a free camera.
+  - The HUD, menus and subtitles are hidden; game input (pause menu, quick save / load, actions) is blocked until the mode ends.
+  - Camera: focal length (field of view), digital zoom, roll, vision mode (normal, night vision, thermal, EMF; the game's own vision keys work too), the goggles' fish-eye effect (starting as the `DisableFishEyeVision` setting is), ISO (brightness and film grain), camera speed.
+  - Depth of field: aperture (f/1.4 - f/22) and a focus point (click the picture, or the middle).
+  - Color: filters (black & white, sepia, noir, cold, warm, vintage), exposure, contrast, saturation, temperature, tint, vignette.
+  - Controls: right mouse + mouse to look, WASD to move, Q / E down / up, Shift / Ctrl faster / slower, wheel for the camera speed, Tab for the next tab, H to hide the panel, Enter for a screenshot, Esc or the screenshot mode key to go back to the game.
+  - Screenshots are saved as PNG (without the panel) in `System\Screenshots`.
+  - The panel opens in the bottom right corner (drag it by its title or its help text), keeps its size and place at any resolution and is translated for every supported language.
 - Added new difficulties (`EnableCustomDifficulties` in `Remaster.ini`), listed after the difficulties another mod adds (Enhanced SCCT's ELITE):
   - HARDCORE
     - based on EXPERT
     - saving is disabled
     - custom loadout is changed to "no items"
+    - "no items" has a BRING SC-20K row (NO by default): with NO, Sam starts with the SC pistol only, and SC-20K ammo and launcher rounds stay on the ground
   - REALISTIC
     - based on HARDCORE
     - minimal HUD is enforced
@@ -130,6 +152,7 @@ https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
     - limited hack time to 25% of expert
     - limited OCP charges to 5
     - mission statistics in OPSAT are disabled
+    - reactive shoulder light is disabled (the light keeps its own colour)
 
 Modification was tested on Steam and Ubisoft Connect version but should work with any DRM version.
 

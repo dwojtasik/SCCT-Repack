@@ -8,4 +8,4 @@ Shared helpers for SCCT UMD, Unreal package, and DARE audio roundtrips.
 :license: MIT, see LICENSE for more details.
 """
 
-__version__ = "2.0.1"
+__version__ = "2.1.0"

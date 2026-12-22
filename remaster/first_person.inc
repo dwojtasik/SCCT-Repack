@@ -129,6 +129,7 @@ static const float FP_HEAD_TO_EYES = 8.0f;  // head bone (top of the neck) up to
 // played (g_hcSplinter): g_fpActive, updated at every view (FpUpdateActive).
 static int g_fpInstalled;   // the hooks are installed
 static int g_fpActive;      // first person is on
+static int g_fpEyesView;    // ... and this frame's view is drawn from Sam's eyes (dof.inc ApplyDoFToFirstPersonMode)
 static int g_fpLevelLive;   // a view of the level drawn since the last map or save load began (FpLevelGone)
 
 struct FpString { wchar_t* data; int num; int max; };   // FString (TArray<TCHAR>, num with the 0)
@@ -3543,13 +3544,15 @@ static void FpUpdateActive() {
 
 static void FpCalcView(int site, void* ctrl, void** viewActor, float* loc, int* rot) {
     if (site == 0) {
+        g_fpEyesView = 0;
         g_fpLevelLive = 1;
         FpUpdateActive();
         static int s_offCamP = -2;
         if (ctrl && ObjPtrOk(ctrl)) FpPitchSpeed((BYTE*)ReadObjectProp(ctrl, L"m_camera", &s_offCamP));
     }
-    if (!g_fpActive) {              // first person off: only putting saved changes right
-        if (site == 0 && ctrl) FpRepairSaved(ctrl);
+    if (!g_fpActive || Shot_Active()) {   // first person off (only putting saved changes right),
+        if (site == 0 && ctrl && !g_fpActive) FpRepairSaved(ctrl);   // or the screenshot mode's camera:
+        if (site == 0 && g_fpActive) FpHideSam(ctrl, Shot_HideHead());   // his head shown once the camera left it
         ((FpCalcViewFn)VA(FP_FUNC_CALCVIEW))(ctrl, viewActor, loc, rot);
         return;
     }
@@ -3618,6 +3621,7 @@ static void FpCalcView(int site, void* ctrl, void** viewActor, float* loc, int* 
     if (site == 0 && own && rot) { g_fpViewYaw = rot[1]; g_fpViewPitch = rot[0]; g_fpHaveYaw = 1; g_fpYawTime = GetTickCount(); }
     if (site == 0 && own && (g_fpFree || g_fpFaceOnly) && rot) FpFaceView(rot[1]);
     const int fp = own && FpViewEyes(eyes, site == 0);
+    if (site == 0) g_fpEyesView = fp;
     if (site == 0 && own) {     // back to a wall, looking round its corner (FP_STW_PEEK_*)
         static HcBool s_peek = {-2, 0};
         static LARGE_INTEGER s_last, s_freq;
@@ -3751,7 +3755,13 @@ static void __attribute__((thiscall)) H_FpCalcView(void* ctrl, void** viewActor,
     const DWORD ret = (DWORD)__builtin_return_address(0) - 5;
     int site = 0;
     while (site < 5 && VA(FP_CALCVIEW_SITES[site]) != ret) site++;
+    if (site == 0) Fov_Note(ctrl);   // [Camera] FieldOfView: the game's DefaultFOV (gameplay.inc)
     FpCalcView(site, ctrl, viewActor, loc, rot);
+    Shot_OnCalcView(site, ctrl, viewActor, loc, rot);   // screenshot mode: its free camera
+    if (site == 0) Dof_OnView(ctrl);   // aiming: the scene drawn for its depth of field
+    if (site == 0) Moon_OnView(ctrl);  // Seoul 2's moon in night vision (seoul_moon.inc)
+    if (site == 0) Smoke_OnView(ctrl); // smoke over the glow of lights (particle_sort.inc)
+    if (site == 0) Cc_OnView(ctrl);    // colour correction: the normal view or a vision mode
     if (site == 0 && loc) {
         memcpy(g_viewLoc, loc, sizeof(g_viewLoc));
         g_viewLocAt = GetTickCount() | 1;
@@ -3764,10 +3774,12 @@ typedef void* (__attribute__((thiscall)) *FpSceneNodeFn)(void*, void*, void*, fl
 // local player's view (UGameEngine::Draw, the render device...) is drawn from Sam's eyes.
 static void* __attribute__((thiscall)) H_FpSceneNode(void* node, void* viewport, void* actor, float x, float y, float z,
                                                      int pitch, int yaw, int roll, float fov) {
-    if (!g_fpActive) return ((FpSceneNodeFn)VA(FP_FUNC_SCENENODE))(node, viewport, actor, x, y, z, pitch, yaw, roll, fov);
     const DWORD ret = (DWORD)__builtin_return_address(0) - 5;
     int site = 0;
     while (site < 8 && VA(FP_SCENENODE_SITES[site]) != ret) site++;
+    // screenshot mode (screenshot.inc): its free camera, else its view's field of view noted
+    if (Shot_SceneNode(site, actor, &x, &y, &z, &pitch, &yaw, &roll, &fov) || !g_fpActive)
+        return ((FpSceneNodeFn)VA(FP_FUNC_SCENENODE))(node, viewport, actor, x, y, z, pitch, yaw, roll, fov);
     const int own = FpOwnView(actor);
     float eyes[3];
     // the scenes drawn over the view from the game's own camera (the view of eventPlayerCalcView's
@@ -3861,10 +3873,18 @@ static void FpLoadHooks() {
 // DllMain: before the game reads any config file.
 static void ApplyFirstPersonMode() {
     const BYTE call[1] = {0xE8};
-    auto viewOnly = [&]() {         // off: the view hook only for FpRepairSaved
+    auto viewOnly = [&]() {         // off: the view hook only for FpRepairSaved (and the screenshot mode)
         for (int k = 0; k < 5; k++)
             if (!Check(FP_CALCVIEW_SITES[k], call, 1) || Rel32Target(FP_CALCVIEW_SITES[k]) != VA(FP_FUNC_CALCVIEW)) return;
         for (int k = 0; k < 5; k++) PatchRel32(FP_CALCVIEW_SITES[k], 0xE8, (void*)H_FpCalcView);
+        for (int k = 0; k < 8; k++)     // the field of view and the screenshot mode's camera: the scenes drawn from it
+            if (!Check(FP_SCENENODE_SITES[k], call, 1) || Rel32Target(FP_SCENENODE_SITES[k]) != VA(FP_FUNC_SCENENODE)) {
+                RLog("view: scene site %d not matching (FieldOfView and the screenshot mode off)", k);
+                g_cfg.screenshotMode = 0;
+                g_cfg.fieldOfView = 0;
+                return;
+            }
+        for (int k = 0; k < 8; k++) PatchRel32(FP_SCENENODE_SITES[k], 0xE8, (void*)H_FpSceneNode);
     };
     // installed for EnableFirstPersonMode, and for I AM A SPLINTER CELL (EnableCustomDifficulties)
     if (!g_cfg.firstPersonMode && !g_cfg.customDifficulties) { viewOnly(); return; }

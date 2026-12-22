@@ -26,7 +26,7 @@ if errorlevel 1 exit /b 1
 if errorlevel 1 exit /b 1
 "%PYI%" %OPTS% --name patch_exe --version-file "%~dp0%WORK%\version_patch_exe.txt" patch_exe.py
 if errorlevel 1 exit /b 1
-"%PYI%" %OPTS% --name remaster_patch_exe --version-file "%~dp0%WORK%\version_remaster_patch_exe.txt" --add-data "%~dp0scct\data\Remaster.dll;scct\data" remaster_patch_exe.py
+"%PYI%" %OPTS% --name remaster_patch_exe --version-file "%~dp0%WORK%\version_remaster_patch_exe.txt" --add-data "%~dp0scct\data\Remaster.dll;scct\data" --add-data "%~dp0scct\data\Localization;scct\data\Localization" remaster_patch_exe.py
 if errorlevel 1 exit /b 1
 
 rem The installer bundles 7zr.exe (7-Zip .7z extractor, LGPL): Enhanced SCCT releases are

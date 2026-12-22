@@ -2,7 +2,10 @@
 // pyramid_sites.h - game sites scaled by [Pyramid] Size (stock values, verified before patching).
 // cls: 0 = int 256 -> Size, 1 = int 128 -> Size/2, 2 = size float * k, 3 = texel float / k,
 //      4 = (f - 1) / k + 1  (k = Size / 256)
-// The fine levels (64/32/16) and the 600 px height of the intermediate are left stock.
+// The fine levels (64/32/16) and the 600 px height of the intermediate are left stock, and so are the
+// soft shadows' depth decode weights (1, 1/256: depth packed in two 8-bit channels, not a texel size;
+// 0x10C95AD2, 0x10C96632, 0x10C97D57, 0x10C992CA): scaled, every depth test of the soft shadows was
+// off (flickering shadows, light around Sam).
 // ------------------------------------------------------------------------------------------------
 struct PyrSite { DWORD va; DWORD stock; int cls; };
 static const PyrSite g_pyrSites[] = {
@@ -77,7 +80,6 @@ static const PyrSite g_pyrSites[] = {
     {0x10CA2976, 0x3C000000, 3},
     {0x10CA2981, 0x3F810000, 4},
     {0x10C94AD6, 0x3B800000, 3},
-    {0x10C95AD2, 0x3B800000, 3},
     {0x10C9E2F2, 0x3B000000, 3},
     {0x10C9E31E, 0x3B000000, 3},
     {0x10C9E34A, 0x3B000000, 3},
@@ -86,13 +88,10 @@ static const PyrSite g_pyrSites[] = {
     {0x10C9FFDE, 0x3B000000, 3},
     {0x10CA000A, 0x3B000000, 3},
     {0x10CA0036, 0x3B000000, 3},
-    {0x10C96632, 0x3B800000, 3},
     {0x10C96CAE, 0x3B800000, 3},
     {0x10C96CB6, 0x3F808000, 4},
     {0x10C96CCE, 0x3C000000, 3},
     {0x10C96CD6, 0x3F810000, 4},
-    {0x10C97D57, 0x3B800000, 3},
-    {0x10C992CA, 0x3B800000, 3},
     {0x10C96110, 0x3C000000, 3},
     {0x10C96138, 0x3F810000, 4},
     {0x10C96150, 0x3C000000, 3},
