@@ -6,7 +6,8 @@
 // ps_7535637C: wet ground, puddles, pools, polished floors...) that face up reflect the scene
 // instead of their baked cubemap, from up to RF_PLANES reflections a frame, of the floors in view:
 //   - the floors: each draw of that pass is drawn again into a small target of ours (RF_PROBE_W x
-//     RF_PROBE_H: each point's height and whether it faces up; Refl_ProbeBegin / Refl_ProbeEnd),
+//     RF_PROBE_H, with its own depth: the nearest surface's height at each point and whether it
+//     faces up; Refl_ProbeBegin / Refl_ProbeEnd),
 //     read back two frames later (Refl_OnPresent); the planes are the flat floors in view
 //     (ReflReadPlanes: many points at one height; slopes and uneven ground never are), kept while
 //     seen;
@@ -75,6 +76,7 @@ static struct RfState {
     IDirect3DTexture9* probeTex[RF_PROBE_RING] = {};
     IDirect3DSurface9* probeSurf[RF_PROBE_RING] = {};
     IDirect3DSurface9* probeSys = 0;
+    IDirect3DSurface9* probeDepth = 0;      // its depth (the nearest surface is the one kept)
     std::map<std::vector<DWORD>, IDirect3DPixelShader9*> probePS;   // the probe's shader of each variant (by its code; 0: not made)
     int probeFailed = 0;
     DWORD probeFrame[RF_PROBE_RING] = {};   // g_frameNo drawn in (0: not)
@@ -109,6 +111,7 @@ static void ReflCopiesRelease() {
 static void ReflProbeRelease() {
     for (int i = 0; i < RF_PROBE_RING; i++) { REL(g_rf.probeSurf[i]); REL(g_rf.probeTex[i]); g_rf.probeFrame[i] = 0; }
     REL(g_rf.probeSys);
+    REL(g_rf.probeDepth);
     for (auto& k : g_rf.probePS) REL(k.second);
     g_rf.probePS.clear();
     g_rf.probeFailed = 0;
@@ -773,7 +776,9 @@ static bool ReflProbeTargets(IDirect3DDevice9* d) {
     if (g_rf.probeFailed) return false;
     if (g_rf.probeSys) return true;
     g_internal = true;
-    bool ok = SUCCEEDED(d->CreateOffscreenPlainSurface(RF_PROBE_W, RF_PROBE_H, D3DFMT_G32R32F, D3DPOOL_SYSTEMMEM, &g_rf.probeSys, 0));
+    bool ok = SUCCEEDED(d->CreateOffscreenPlainSurface(RF_PROBE_W, RF_PROBE_H, D3DFMT_G32R32F, D3DPOOL_SYSTEMMEM, &g_rf.probeSys, 0)) &&
+              SUCCEEDED(d->CreateDepthStencilSurface(RF_PROBE_W, RF_PROBE_H, D3DFMT_D24X8, D3DMULTISAMPLE_NONE, 0, FALSE,
+                                                     &g_rf.probeDepth, 0));
     for (int i = 0; i < RF_PROBE_RING && ok; i++)
         ok = SUCCEEDED(d->CreateTexture(RF_PROBE_W, RF_PROBE_H, 1, D3DUSAGE_RENDERTARGET, D3DFMT_G32R32F, D3DPOOL_DEFAULT,
                                         &g_rf.probeTex[i], 0)) &&
@@ -809,11 +814,13 @@ static IDirect3DPixelShader9* ReflProbePS(IDirect3DDevice9* d, const RfVar& v) {
 static struct {
     IDirect3DSurface9 *rt, *ds;
     D3DVIEWPORT9 vp;
-    DWORD rs[8];
+    DWORD rs[9];
 } g_rfProbeSaved;
-static const D3DRENDERSTATETYPE RF_PROBE_RS[8] = {D3DRS_ZENABLE, D3DRS_ZWRITEENABLE, D3DRS_ALPHABLENDENABLE,
+// (its own depth tested and written: a surface hidden under the floor in view and drawn after it,
+// such as the sea below a cliff top, does not replace it)
+static const D3DRENDERSTATETYPE RF_PROBE_RS[9] = {D3DRS_ZENABLE, D3DRS_ZWRITEENABLE, D3DRS_ZFUNC, D3DRS_ALPHABLENDENABLE,
     D3DRS_ALPHATESTENABLE, D3DRS_STENCILENABLE, D3DRS_COLORWRITEENABLE, D3DRS_SRGBWRITEENABLE, D3DRS_SCISSORTESTENABLE};
-static const DWORD RF_PROBE_RS_SET[8] = {FALSE, FALSE, FALSE, FALSE, FALSE, 0xF, FALSE, FALSE};
+static const DWORD RF_PROBE_RS_SET[9] = {D3DZB_TRUE, TRUE, D3DCMP_LESSEQUAL, FALSE, FALSE, FALSE, 0xF, FALSE, FALSE};
 
 static bool Refl_ProbeBegin(IDirect3DDevice9* d) {
     if (!g_cfg.reflQuality || g_internal || g_rf.redirect || !g_curPS || d != g_rf.dev) return false;
@@ -829,13 +836,13 @@ static bool Refl_ProbeBegin(IDirect3DDevice9* d) {
     g_rfProbeSaved.ds = 0;
     d->GetDepthStencilSurface(&g_rfProbeSaved.ds);
     d->GetViewport(&g_rfProbeSaved.vp);
-    for (int i = 0; i < 8; i++) d->GetRenderState(RF_PROBE_RS[i], &g_rfProbeSaved.rs[i]);
+    for (int i = 0; i < 9; i++) d->GetRenderState(RF_PROBE_RS[i], &g_rfProbeSaved.rs[i]);
     g_internal = true;
     o_SetRenderTarget(d, 0, g_rf.probeSurf[slot]);
-    o_SetDepthStencilSurface(d, 0);
-    for (int i = 0; i < 8; i++) d->SetRenderState(RF_PROBE_RS[i], RF_PROBE_RS_SET[i]);
+    o_SetDepthStencilSurface(d, g_rf.probeDepth);
+    for (int i = 0; i < 9; i++) d->SetRenderState(RF_PROBE_RS[i], RF_PROBE_RS_SET[i]);
     if (g_rf.probeFrame[slot] != g_frameNo) {             // the frame's first: empty
-        d->Clear(0, 0, D3DCLEAR_TARGET, 0, 1.0f, 0);
+        d->Clear(0, 0, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, 0, 1.0f, 0);
         g_rf.probeFrame[slot] = g_frameNo;
         g_rf.probeEyeZ[slot] = g_rf.eyeZ;
     }
@@ -854,7 +861,7 @@ static bool Refl_ProbeBegin(IDirect3DDevice9* d) {
 
 static void Refl_ProbeEnd(IDirect3DDevice9* d) {
     o_SetPS(d, (IDirect3DPixelShader9*)g_curPS);
-    for (int i = 0; i < 8; i++) d->SetRenderState(RF_PROBE_RS[i], g_rfProbeSaved.rs[i]);
+    for (int i = 0; i < 9; i++) d->SetRenderState(RF_PROBE_RS[i], g_rfProbeSaved.rs[i]);
     o_SetRenderTarget(d, 0, g_rfProbeSaved.rt);
     o_SetDepthStencilSurface(d, g_rfProbeSaved.ds);
     o_SetViewport(d, &g_rfProbeSaved.vp);
@@ -866,7 +873,7 @@ static void Refl_ProbeEnd(IDirect3DDevice9* d) {
 // The probe drawn two frames ago read back: its points facing up, well below the eye (a surface
 // seen from under it, a roof's top drawn both sides, and what moves with the camera just under the
 // eye are no floors), by height. A flat floor: at least RF_FLAT_MIN points within RF_FLAT of one
-// height, at least half of those within 24 units of it (a slope, a hillside, uneven ground never
+// height, at least a quarter of those within 24 units of it (a slope, a hillside, uneven ground never
 // is: their heights spread); within 24 units of a floor found before, its points not counted and
 // four fifths of the rest within RF_FLAT (water a little below the floor around it is, the grass
 // beside a path is not). Up to RF_PLANES of them, RF_APART apart, the most points first: a
@@ -932,7 +939,7 @@ static void ReflReadPlanes(IDirect3DDevice9* d) {
             }
             // (spread: uneven ground; by another floor only what is flat as water: grass beside a
             // path is not)
-            if (beside ? 5 * n < 4 * around : 2 * n < around) continue;
+            if (beside ? 5 * n < 4 * around : 4 * n < around) continue;
             bestN = n; bestZ = zs[(lo + i) / 2];
         }
         if (!bestN) break;
