@@ -649,9 +649,7 @@ static void RsRowElems(int row, std::vector<RsElem>& out) {
         out.push_back({RsName("L_", r.key, "Value"), RS_E_VALUE, true, {x0 + RS_TRACK_W + 56, t + 1,
                                                                           x0 + RS_TRACK_W + 92, t + 21}});
     } else if (r.kind == RS_HEADER) {
-        const bool alone = !r.col && !(row + 1 < RS_ROW_N && RS_ROWS[row + 1].col);   // (no columns beside it: the row's width)
-        out.push_back({RsName("L_", r.key), RS_E_LABEL, true,
-                       {x0, t + 4, alone || x0 + RS_THIRD_W - 5 > 566 ? 566 : x0 + RS_THIRD_W - 5, t + 24}});
+        out.push_back({RsName("L_", r.key), RS_E_LABEL, true, {x0, t + 4, x0 + RS_THIRD_W - 5 < 566 ? x0 + RS_THIRD_W - 5 : 566, t + 24}});
     } else if (r.kind == RS_KEY) {                // LABEL    [ F2 ]  (a key binding, the controls page's cell)
         out.push_back({RsName("L_", r.key), RS_E_LABEL, true, {56, t + 4, RS_LIST_X - 10, t + 24}});
         out.push_back({RsName("B_", r.key), RS_E_CONTROL, false, {RS_LIST_X, t + 6, 0, 0}});
@@ -989,6 +987,23 @@ static bool RsBuildOptionsMenu(const std::string& in, std::string& out, std::str
             MgAdd(page, RsItem(t, RsName("B_", RS_CATS[c].key), p ? RS_CATS[c].blabel : RS_CATS[c].label, x, y,
                                MgCrc(RsPageName(c + 1).c_str()), p != 0));
             chain.push_back(RsName("B_", RS_CATS[c].key));
+        }
+        if (!p) {                                          // the version: in the middle of the room above the panel
+            MgNode label = t.sliderValue;
+            MgRename(label, "L_RsVersion");
+            const int y = (g_rsContentY + panelTop) / 2;
+            MgRect(label, 56, y - 10, 566, y + 10);
+            MgSet(label, "STRING", "VERSION");             // (settings_page.inc RsLocalize: with the number)
+            for (size_t i = 0; i < label.kids.size(); i++)          // centred, after its font
+                if (label.kids[i].tag == "FONTLINK") {
+                    MgNode a;
+                    a.tag = "ALIGNMENT";
+                    a.val = "CENTER";
+                    a.leaf = true;
+                    label.kids.insert(label.kids.begin() + i + 1, a);
+                    break;
+                }
+            MgAdd(page, label);
         }
         int picTop, picBottom;
         if (p && !strcmp(RS_CATS[p - 1].key, RS_PICTURE_CAT) && RsPictureRect(p - 1, picTop, picBottom)) {

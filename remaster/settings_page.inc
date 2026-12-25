@@ -1442,6 +1442,13 @@ static void __fastcall RsLocalize(BYTE* self, void*) {
         else RsMenuText(RS_CATS[c].key + 2, RS_CATS[c].label, t, 64);
         RsButtonText(RsChild(self, RsName("B_", RS_CATS[c].key)), t);
     }
+    if (!page) {                                                 // the version, above the panel
+        RsMenuText("Version", "VERSION", t, 48);
+        const size_t n = wcslen(t);
+        _snwprintf(t + n, 64 - n, L" %hs", REMASTER_VERSION);
+        t[63] = 0;
+        RsText(RsChild(self, "L_RsVersion"), t);
+    }
     if (page) {                                                  // the category as the title, BACK
         RsMenuText(RS_CATS[page - 1].key + 2, RS_CATS[page - 1].label, t, 64);
         RsText(RsChild(self, "L_Title"), t);

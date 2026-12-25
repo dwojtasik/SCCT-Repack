@@ -1413,20 +1413,6 @@ Statistics.svk=ŠTATISTIKY
                     + "; 1 = barely visible, 2 = partially, 3 = mostly, 4 = fully visible\n"
                     + "ShoulderLightVisibleLevel=1\n"
                     + text[m.end():])
-    text = text.replace(   # (GogglesLightColor was a palette index: now RRGGBB)
-        "; Sam's goggle and suit lights (as in the Widescreen Fix), the shoulder light too while the reactive\n"
-        "; shoulder light is not orange or red:\n"
-        "; 0 = their own colour (green), 1 = topaz, 2 = Voron red, 3 = navy, 4 = pink, 5 = violet,\n"
-        "; 6 = white, 7 = gold, 8 = amber, 9 = ghost blue\n",
-        "; Colour of Sam's goggle and suit lights as RRGGBB (as in the Widescreen Fix; also on the REMASTERED\n"
-        "; settings tab, GAMEPLAY), the shoulder light too while the reactive shoulder light is not orange or\n"
-        "; red. E.g. FFD437 topaz, FF3737 Voron red, 3766FF navy, FF3795 pink, B137FF violet, FFFFFF white,\n"
-        "; F3FF37 gold, FF9937 amber, 37E0FF ghost blue.\n"
-        "; 0 = their own colour (green)\n")
-    text = re.sub(   # (0 was their own colour: now Default, 0 is black)
-        r"(?m)^; 0 = their own colour \(green\)\nGogglesLightColor[ \t]*=[ \t]*0*[ \t]*$",
-        "; Default = their own colour (green)\nGogglesLightColor=Default", text)
-    text = text.replace("; 0 = their own colour (green)\nGogglesLightColor=", "; Default = their own colour (green)\nGogglesLightColor=")
     if "EnableReactiveShoulderLight=" in text and "GogglesLightColor=" not in text:
         m = re.search(r"(?m)^ShoulderLightSaturation=.*(?:\n|$)", text) or re.search(
             r"(?m)^EnableReactiveShoulderLight=.*(?:\n|$)", text)

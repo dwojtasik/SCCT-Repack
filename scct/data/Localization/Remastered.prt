@@ -26,6 +26,7 @@ CatCamera=CÂMERA
 CatColor=CORREÇÃO DE COR
 Gamma=GAMA
 Back=VOLTAR
+Version=VERSÃO
 CatSubtitleFont=FONTE DAS LEGENDAS
 CatVideoFont=FONTE DOS VÍDEOS
 FontButton=FONTE

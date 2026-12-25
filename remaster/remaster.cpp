@@ -21,6 +21,8 @@
 #include <string.h>
 #include <wchar.h>
 
+#define REMASTER_VERSION "2.1.3"   // (also remaster.rc, Remaster_Version, scct/__init__.py)
+
 // ------------------------------------------------------------------------------------------------
 // Config
 // ------------------------------------------------------------------------------------------------
@@ -285,7 +287,7 @@ static void LoadConfig(const char* dir) {
     snprintf(g_iniPath, sizeof g_iniPath, "%s", ini);
     snprintf(g_logPath, sizeof g_logPath, "%sRemaster.log", dir);
     DeleteFileA(g_logPath);
-    RLog("Remaster %s log", "2.1.3");
+    RLog("Remaster %s log", REMASTER_VERSION);
     g_cfg.enabled        = IniI("Bloom", "Enabled", 1, ini);
     g_cfg.fixDownsample  = IniI("Bloom", "FixDownsample", 1, ini);
     g_cfg.smoothUpsample = IniI("Bloom", "SmoothUpsample", 1, ini);

@@ -28,6 +28,7 @@ CatCamera=KAMERA
 CatColor=KOREKCE BAREV
 Gamma=GAMA
 Back=ZPĚT
+Version=VERZE
 CatSubtitleFont=PÍSMO TITULKŮ
 CatVideoFont=PÍSMO VIDEÍ
 FontButton=PÍSMO

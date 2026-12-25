@@ -26,6 +26,7 @@ CatCamera=CÁMARA
 CatColor=CORRECCIÓN DE COLOR
 Gamma=GAMMA
 Back=VOLVER
+Version=VERSIÓN
 CatSubtitleFont=FUENTE DE SUBTÍTULOS
 CatVideoFont=FUENTE DE VÍDEOS
 FontButton=FUENTE

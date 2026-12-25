@@ -26,6 +26,7 @@ CatCamera=КАМЕРА
 CatColor=ЦВЕТОКОРРЕКЦИЯ
 Gamma=ГАММА
 Back=НАЗАД
+Version=ВЕРСИЯ
 CatSubtitleFont=ШРИФТ СУБТИТРОВ
 CatVideoFont=ШРИФТ ВИДЕО
 FontButton=ШРИФТ

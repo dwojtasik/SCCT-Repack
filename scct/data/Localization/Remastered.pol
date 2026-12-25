@@ -26,6 +26,7 @@ CatCamera=KAMERA
 CatColor=KOREKCJA KOLORÓW
 Gamma=GAMMA
 Back=WSTECZ
+Version=WERSJA
 CatSubtitleFont=CZCIONKA NAPISÓW
 CatVideoFont=CZCIONKA FILMÓW
 FontButton=CZCIONKA

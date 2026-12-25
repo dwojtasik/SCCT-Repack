@@ -556,11 +556,6 @@ static int SuitKind(BYTE* mat) {
     if (pkg && !_wcsnicmp(pkg + 1, L"ESam_TEX.", 9)) {
         const wchar_t* n = NameLeaf(buf);
         k = !wcscmp(n, L"SamC_Glow_Radio") ? SK_SAMC : SlIsRadioGlow(n) ? SK_RADIO : SK_SUIT;
-        static int s_logged;
-        if (s_logged < 24) {
-            s_logged++;
-            RLog("light: suit light %ls (%s)", n, k == SK_SAMC ? "goggles and shoulder" : k == SK_RADIO ? "shoulder" : "suit");
-        }
     }
     g_skKind[mat] = (char)k;
     return k;
