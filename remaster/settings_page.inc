@@ -204,7 +204,8 @@ static const wchar_t* RsMenuRedirectW(const wchar_t* name) {
 
 // ---------------------------------------------------------------------------- settings
 enum {   // RS_ROWS' order (settings_menu.h)
-    RS_TEXT_LANG, RS_AUDIO_LANG, RS_PYRAMID, RS_REFLECTIONS, RS_SHOT_KEY, RS_SHOULDER,
+    RS_TEXT_LANG, RS_AUDIO_LANG, RS_PYRAMID, RS_REFLECTIONS, RS_SHOT_KEY,
+    RS_GOGGLES, RS_GOGGLES_R, RS_GOGGLES_G, RS_GOGGLES_B, RS_INDICATORS, RS_SHOULDER, RS_SKIP_KEY,
     RS_DIALOGS, RS_VIDEO_DIALOGS, RS_COMMS, RS_INTERROGATIONS, RS_BARKS, RS_ONLY_NATIVE, RS_MINIMAL_HUD,
     RS_DIALOG_FONT, RS_DIALOG_OUTLINE, RS_DIALOG_BOLD, RS_HIDE_SPEAKER,
     RS_DIALOG_COLOR_HEAD, RS_DIALOG_OL_HEAD, RS_DIALOG_BACK_HEAD,
@@ -215,10 +216,42 @@ enum {   // RS_ROWS' order (settings_menu.h)
     RS_VIDEO_R, RS_VIDEO_OL_R, RS_VIDEO_BG_R, RS_VIDEO_G, RS_VIDEO_OL_G, RS_VIDEO_BG_G,
     RS_VIDEO_B, RS_VIDEO_OL_B, RS_VIDEO_BG_B, RS_VIDEO_A, RS_VIDEO_OL_A, RS_VIDEO_BG_A,
     RS_FOV, RS_DOF_STRENGTH, RS_DOF_FOCUS, RS_DOF_FP, RS_DOF_FPP_MULT, RS_DOF_AIM, RS_DOF_CAM, RS_FISHEYE, RS_CARGO,
-    RS_CC_VISION, RS_CC_EXPOSURE, RS_CC_GAMMA, RS_CC_CONTRAST, RS_CC_SATURATION, RS_CC_TEMPERATURE
+    RS_CC_EXPOSURE, RS_CC_GAMMA, RS_CC_CONTRAST, RS_CC_SATURATION, RS_CC_TEMPERATURE
 };
 static_assert(RS_CC_TEMPERATURE + 1 == RS_ROW_N, "RS_ROWS and its names differ");
 static int g_rsPending[RS_ROW_N];   // the rows' values being set (all the pages')
+
+// The COLOR CORRECTION page: its picture's view (CC_VIEW_*, its arrows), whose values its rows
+// show and set; every view's values being set (as the rows': g_rsPending holds the shown view's).
+static const int RS_CC_N = 5;
+static const int RS_CC_ROWS[RS_CC_N] = {RS_CC_EXPOSURE, RS_CC_GAMMA, RS_CC_CONTRAST, RS_CC_SATURATION, RS_CC_TEMPERATURE};
+static int g_rsCcView;
+static int g_rsCcPending[4][RS_CC_N];
+
+// The goggles light colour as its R, G, B rows have it (pending).
+static DWORD RsGogglesPending() {
+    return (DWORD)(ClampI(g_rsPending[RS_GOGGLES_R], 0, 255) << 16 | ClampI(g_rsPending[RS_GOGGLES_G], 0, 255) << 8 |
+                   ClampI(g_rsPending[RS_GOGGLES_B], 0, 255));
+}
+
+// The goggles light colour's list (0 DEFAULT: the game's own lights, 1 CUSTOM) and its R, G, B rows
+// kept in step (pending): a preset picked sets the rows to its colour (CUSTOM shown), DEFAULT sets
+// them to the game's green (shown, the game's own lights used); the rows moved: CUSTOM. True: the
+// rows changed.
+static bool RsGogglesSync(int row) {
+    if (row == RS_GOGGLES) {
+        const int i = g_rsPending[RS_GOGGLES];
+        DWORD rgb = RsGogglesPending();
+        if (i >= 2 && i < 2 + SUIT_COLOR_N) rgb = kSuitColors[i - 2].rgb;
+        else if (!i) rgb = SUIT_OWN_COLOR;
+        g_rsPending[RS_GOGGLES] = i ? 1 : 0;
+        const bool changed = rgb != RsGogglesPending();
+        for (int k = 0; k < 3; k++) g_rsPending[RS_GOGGLES_R + k] = (int)(rgb >> (16 - 8 * k) & 0xFF);
+        return changed;
+    }
+    if (row >= RS_GOGGLES_R && row <= RS_GOGGLES_B) g_rsPending[RS_GOGGLES] = 1;
+    return false;
+}
 static const char* const RS_LANG_CODES[12] = {"", "int", "fra", "deu", "esp", "ita", "pol", "rus", "cze", "hun", "prt", "svk"};
 // Each language by its own name in plain letters (the menu font holds one language's letters).
 static const wchar_t* const RS_LANG_PLAIN[12] = {L"", L"ENGLISH", L"FRANCAIS", L"DEUTSCH", L"ESPANOL", L"ITALIANO",
@@ -235,6 +268,8 @@ static int RsLangIndex(const char* code) {
 
 static int RsItemCount(int row) {
     if (row == RS_SHOT_KEY) return SHOT_KEY_N;          // (remaster.cpp kShotKeys)
+    if (row == RS_INDICATORS) return 3;
+    if (row == RS_GOGGLES) return 2 + SUIT_COLOR_N;     // DEFAULT, CUSTOM, shoulder_light.inc kSuitColors
     return row == RS_PYRAMID || row == RS_REFLECTIONS ? 5 : (row == RS_TEXT_LANG || row == RS_AUDIO_LANG) ? 12 : 0;
 }
 
@@ -326,6 +361,11 @@ static int RsCurrent(int row) {
         case RS_DIALOG_OUTLINE: return ClampI(g_cfg.dialogOutlinePx, 0, 8);
         case RS_VIDEO_OUTLINE: return ClampI(g_cfg.dialogVideoOutlinePx, 0, 8);
         case RS_SHOULDER:      return g_cfg.reactiveShoulderLight ? 1 : 0;
+        case RS_SKIP_KEY:      return g_cfg.skipPressAnyKey ? 1 : 0;
+        case RS_GOGGLES:       return g_cfg.gogglesCustom ? 1 : 0;   // (CUSTOM / DEFAULT)
+        case RS_GOGGLES_R: case RS_GOGGLES_G: case RS_GOGGLES_B:
+            return (int)(g_cfg.gogglesLightColor >> (16 - 8 * (row - RS_GOGGLES_R)) & 0xFF);
+        case RS_INDICATORS:    return ClampI(g_cfg.blacklistIndicators, 0, 2);
         case RS_DIALOG_FONT:   return ClampI(g_cfg.dialogFontSize - RS_FONT_MIN, 0, 80);
         case RS_VIDEO_FONT:    return ClampI(g_cfg.dialogVideoFontSize - RS_FONT_MIN, 0, 80);
         case RS_FOV:           return ClampI(g_cfg.fieldOfView, 70, 120);
@@ -338,12 +378,11 @@ static int RsCurrent(int row) {
         case RS_CARGO:         return g_cfg.disableCargoSway ? 1 : 0;
         case RS_SHOT_KEY:      return ShotKeyIndex(g_cfg.screenshotKey);
         case RS_FISHEYE:       return g_cfg.disableFishEye ? 1 : 0;
-        case RS_CC_VISION:     return g_cfg.ccVision;
-        case RS_CC_EXPOSURE:   return g_cfg.ccExposure + 20;
-        case RS_CC_GAMMA:      return g_cfg.ccGamma + 10;
-        case RS_CC_CONTRAST:   return g_cfg.ccContrast;
-        case RS_CC_SATURATION: return g_cfg.ccSaturation;
-        case RS_CC_TEMPERATURE: return g_cfg.ccTemperature + 100;
+        case RS_CC_EXPOSURE:   return g_cfg.ccExposure[g_rsCcView] + 20;   // (the view shown)
+        case RS_CC_GAMMA:      return g_cfg.ccGamma[g_rsCcView] + 10;
+        case RS_CC_CONTRAST:   return g_cfg.ccContrast[g_rsCcView];
+        case RS_CC_SATURATION: return g_cfg.ccSaturation[g_rsCcView];
+        case RS_CC_TEMPERATURE: return g_cfg.ccTemperature[g_rsCcView] + 100;
     }
     int comp;
     const int g = RsColorGroup(row, comp);
@@ -361,6 +400,9 @@ static int RsDefault(int row) {
         case RS_PYRAMID:      return 1;
         case RS_REFLECTIONS:  return 2;   // (50 %)
         case RS_DIALOGS: case RS_VIDEO_DIALOGS: case RS_SHOULDER: return 1;
+        case RS_SKIP_KEY: case RS_INDICATORS: case RS_GOGGLES: return 0;
+        case RS_GOGGLES_R: case RS_GOGGLES_G: case RS_GOGGLES_B:   // (DEFAULT's: the game's green)
+            return (int)(SUIT_OWN_COLOR >> (16 - 8 * (row - RS_GOGGLES_R)) & 0xFF);
         case RS_HIDE_SPEAKER: case RS_COMMS: case RS_ONLY_NATIVE: case RS_MINIMAL_HUD: return 0;
         case RS_INTERROGATIONS: case RS_BARKS: return 1;
         case RS_DIALOG_BOLD: case RS_VIDEO_BOLD: case RS_DIALOG_OUTLINE: case RS_VIDEO_OUTLINE: return 1;
@@ -380,7 +422,6 @@ static int RsDefault(int row) {
         case RS_DOF_FP: case RS_DOF_AIM: case RS_DOF_CAM: return 1;
         case RS_CARGO: case RS_FISHEYE: return 0;
         case RS_SHOT_KEY:     return SHOT_KEY_DEFAULT;
-        case RS_CC_VISION:     return 0;
         case RS_CC_EXPOSURE:   return 20;
         case RS_CC_GAMMA:      return 10;
         case RS_CC_CONTRAST: case RS_CC_SATURATION: case RS_CC_TEMPERATURE: return 100;
@@ -528,6 +569,28 @@ static void RsApplyRow(int row, int v) {
             if (v) { ApplyShoulderLightHooks(); ApplyGameExecHook(); }
             else Shoulder_Off();
             break;
+        case RS_SKIP_KEY:                            // (gameplay.inc: from the next level loaded)
+            g_cfg.skipPressAnyKey = v;
+            RsWriteInt("Gameplay", "SkipPressAnyKeyToContinue", v);
+            ApplySkipPressAnyKey();
+            break;
+        case RS_GOGGLES:                             // (shoulder_light.inc: from the next drawn frame)
+        case RS_GOGGLES_R:
+        case RS_GOGGLES_G:
+        case RS_GOGGLES_B: {
+            g_cfg.gogglesCustom = g_rsPending[RS_GOGGLES] ? 1 : 0;
+            g_cfg.gogglesLightColor = g_cfg.gogglesCustom ? RsGogglesPending() : SUIT_OWN_COLOR;
+            char b[8];
+            snprintf(b, sizeof b, "%06X", (unsigned)g_cfg.gogglesLightColor);
+            WritePrivateProfileStringA("Gameplay", "GogglesLightColor", g_cfg.gogglesCustom ? b : "Default", g_iniPath);
+            ApplyShoulderLightHooks();
+            break;
+        }
+        case RS_INDICATORS:
+            g_cfg.blacklistIndicators = v;
+            RsWriteInt("Gameplay", "BlacklistIndicators", v);
+            ApplyShoulderLightHooks();
+            break;
         case RS_DIALOG_FONT:
             g_cfg.dialogFontSize = RS_FONT_MIN + v;
             RsWriteInt("Localization", "DialogFontSize", g_cfg.dialogFontSize);
@@ -589,38 +652,44 @@ static void RsApplyRow(int row, int v) {
             RsWriteInt("Camera", "DisableFishEyeVision", v);
             RsSetFishEye(v);
             break;
-        case RS_CC_VISION:                           // (color_correction.inc: from the next drawn frame)
-            g_cfg.ccVision = v;
-            RsWriteInt("ColorCorrection", "ApplyToVisionModes", v);
-            break;
-        case RS_CC_EXPOSURE: {
-            g_cfg.ccExposure = v - 20;
-            char b[16];
-            snprintf(b, sizeof b, "%.1f", g_cfg.ccExposure / 10.0f);
-            WritePrivateProfileStringA("ColorCorrection", "Exposure", b, g_iniPath);
-            break;
-        }
-        case RS_CC_GAMMA: {
-            g_cfg.ccGamma = v - 10;
-            char b[16];
-            snprintf(b, sizeof b, "%.1f", g_cfg.ccGamma / 10.0f);
-            WritePrivateProfileStringA("ColorCorrection", "Gamma", b, g_iniPath);
-            break;
-        }
-        case RS_CC_CONTRAST:
-            g_cfg.ccContrast = v;
-            RsWriteInt("ColorCorrection", "Contrast", v);
-            break;
-        case RS_CC_SATURATION:
-            g_cfg.ccSaturation = v;
-            RsWriteInt("ColorCorrection", "Saturation", v);
-            break;
-        case RS_CC_TEMPERATURE:
-            g_cfg.ccTemperature = v - 100;
-            RsWriteInt("ColorCorrection", "Temperature", v - 100);
-            break;
     }
 }
+
+// The COLOR CORRECTION page's rows: the shown view's values kept (the rows' now) / shown.
+static void RsCcStore() {
+    for (int k = 0; k < RS_CC_N; k++) g_rsCcPending[g_rsCcView][k] = g_rsPending[RS_CC_ROWS[k]];
+}
+static void RsCcLoad() {
+    for (int k = 0; k < RS_CC_N; k++) g_rsPending[RS_CC_ROWS[k]] = g_rsCcPending[g_rsCcView][k];
+}
+
+// A view's value k (RS_CC_ROWS' order) as in effect / as its row shows it.
+static int RsCcCurrent(int view, int k) {
+    switch (k) {
+        case 0:  return g_cfg.ccExposure[view] + 20;
+        case 1:  return g_cfg.ccGamma[view] + 10;
+        case 2:  return g_cfg.ccContrast[view];
+        case 3:  return g_cfg.ccSaturation[view];
+        default: return g_cfg.ccTemperature[view] + 100;
+    }
+}
+
+// ... put in effect and written to Remaster.ini (color_correction.inc: from the next drawn frame).
+static void RsCcApply(int view, int k, int v) {
+    static const char* const kNames[RS_CC_N] = {"Exposure", "Gamma", "Contrast", "Saturation", "Temperature"};
+    char key[64], b[16];
+    snprintf(key, sizeof key, "%s%s", CC_VIEW_PREFIX[view], kNames[k]);
+    switch (k) {
+        case 0:  g_cfg.ccExposure[view] = v - 20;     snprintf(b, sizeof b, "%.1f", (v - 20) / 10.0f); break;
+        case 1:  g_cfg.ccGamma[view] = v - 10;        snprintf(b, sizeof b, "%.1f", (v - 10) / 10.0f); break;
+        case 2:  g_cfg.ccContrast[view] = v;          snprintf(b, sizeof b, "%d", v); break;
+        case 3:  g_cfg.ccSaturation[view] = v;        snprintf(b, sizeof b, "%d", v); break;
+        default: g_cfg.ccTemperature[view] = v - 100; snprintf(b, sizeof b, "%d", v - 100); break;
+    }
+    WritePrivateProfileStringA("ColorCorrection", key, b, g_iniPath);
+}
+
+static bool RsIsCcRow(int row) { return row >= RS_CC_EXPOSURE && row <= RS_CC_TEMPERATURE; }
 
 // Depth of field on or off as the rows now say; its hooks put in the first time it is on.
 static void RsDofRecheck() {
@@ -742,6 +811,18 @@ static const wchar_t* RsOnOff(bool on) {
 static void RsItemText(int row, int i, wchar_t* out, int n) {
     if (row == RS_PYRAMID) { _snwprintf(out, n, L"%d", RS_PYRAMID_SIZES[i]); out[n - 1] = 0; return; }
     if (row == RS_SHOT_KEY) { _snwprintf(out, n, L"%ls", kShotKeys[i].label); out[n - 1] = 0; return; }
+    if (row == RS_GOGGLES) {
+        if (i >= 2) RsMenuText(kSuitColors[i - 2].key, kSuitColors[i - 2].label, out, n);
+        else if (i) RsMenuText("ColorCustom", "CUSTOM", out, n);
+        else RsMenuText("Default", "DEFAULT", out, n);
+        return;
+    }
+    if (row == RS_INDICATORS) {
+        if (i) RsMenuText(i == 1 ? "IndicatorsBlacklist" : "IndicatorsInverted", i == 1 ? "BLACKLIST" : "INVERTED", out, n);
+        else _snwprintf(out, n, L"%ls", RsOnOff(false));
+        out[n - 1] = 0;
+        return;
+    }
     if (row == RS_REFLECTIONS) {
         if (RS_REFL_QUALITIES[i]) _snwprintf(out, n, L"%d%%", RS_REFL_QUALITIES[i]);
         else _snwprintf(out, n, L"%ls", RsOnOff(false));
@@ -808,7 +889,11 @@ static void RsShowAll(BYTE* h) {
 
 static bool RsPendingDiffers() {
     for (int i = 0; i < RS_ROW_N; i++)
-        if (g_rsPending[i] != RsCurrent(i)) return true;
+        if (!RsIsCcRow(i) && g_rsPending[i] != RsCurrent(i)) return true;
+    RsCcStore();
+    for (int v = 0; v < 4; v++)
+        for (int k = 0; k < RS_CC_N; k++)
+            if (g_rsCcPending[v][k] != RsCcCurrent(v, k)) return true;
     return false;
 }
 
@@ -835,8 +920,7 @@ static void RsFocus(BYTE* h, BYTE* child) {
     if (child) ((RsFocusFn)VA(RS_FUNC_SET_FOCUS))(RsField<void*>(h, RS_H_PAGE), child);
 }
 
-// The COLOR CORRECTION page's picture: its view (0..3: normal, night vision, thermal, EMF).
-static int g_rsCcView;
+// The COLOR CORRECTION page's picture: its view's name (0..3: normal, night vision, thermal, EMF).
 static const char* const RS_VIEW_KEYS[4] = {"ViewNormal", "ViewNight", "ViewThermal", "ViewEmf"};
 static const char* const RS_VIEW_LABELS[4] = {"NORMAL", "NIGHT VISION", "THERMAL VISION", "EMF VISION"};
 
@@ -858,9 +942,13 @@ static bool __fastcall RsOnEvent(BYTE* self, void*, BYTE* event) {
             return true;
         }
     }
-    if (id == MgCrc("B_RsViewPrev") || id == MgCrc("B_RsViewNext")) {   // the picture's view
+    if (id == MgCrc("B_RsViewPrev") || id == MgCrc("B_RsViewNext")) {   // the picture's view: its values
+        RsCcStore();
         g_rsCcView = (g_rsCcView + (id == MgCrc("B_RsViewNext") ? 1 : 3)) % 4;
+        RsCcLoad();
         RsShowView(self);
+        for (int k = 0; k < RS_CC_N; k++)
+            if (RsRowOn(self, RS_CC_ROWS[k])) RsShowRow(self, RS_CC_ROWS[k]);
         RsHandled(self, true);
         return true;
     }
@@ -884,6 +972,11 @@ static bool __fastcall RsOnEvent(BYTE* self, void*, BYTE* event) {
                     wchar_t t[16];
                     RsSliderText(row, v, t, 16);
                     RsText(RsChild(self, RsName("L_", r.key, "Value")), t);
+                    if (row >= RS_GOGGLES_R && row <= RS_GOGGLES_B) {   // (the colour's list: CUSTOM / DEFAULT)
+                        const int was = g_rsPending[RS_GOGGLES];
+                        RsGogglesSync(row);
+                        if (was != g_rsPending[RS_GOGGLES]) RsShowRow(self, RS_GOGGLES);
+                    }
                     RsSetModified();
                 }
             }
@@ -917,6 +1010,8 @@ static bool __fastcall RsOnEvent(BYTE* self, void*, BYTE* event) {
                 const short i = RsField<short>(e, RS_LIST_SELECTED);
                 if (i >= 0 && i < RsItemCount(row)) {
                     g_rsPending[row] = i;
+                    if (RsGogglesSync(row))
+                        for (int k = RS_GOGGLES_R; k <= RS_GOGGLES_B; k++) RsShowRow(self, k);
                     RsShowRow(self, row);
                     RsSetModified();
                 }
@@ -1021,10 +1116,17 @@ asm(
 // (glow_fix.inc H_Present). Not while one of the page's dropdowns is open. Its texture is
 // dialog.inc's (owner 3: the game's lines build theirs again).
 // The COLOR CORRECTION page shows a picture of the game the same way, through the colour pass with
-// its values as they are being set (color_correction.inc Cc_DrawPreview), right of its sliders.
-static const int RS_CAT_SUB_FONT = 1, RS_CAT_VIDEO_FONT = 2, RS_CAT_COLOR = 4;   // RS_CATS
-extern "C" DWORD g_rsDrawElementFn, g_rsPreviewIds[3];
-DWORD g_rsDrawElementFn, g_rsPreviewIds[3];       // P_RsCatSubtitleFont, P_RsCatVideoFont, P_RsCatColor
+// its values as they are being set (color_correction.inc Cc_DrawPreview), right of its sliders; the
+// GAMEPLAY page the goggles' three lights in the colour of its R, G, B rows, right of them.
+static int RsCatIndex(const char* key) {
+    for (int c = 0; c < RS_CAT_N; c++)
+        if (!strcmp(RS_CATS[c].key, key)) return c;
+    return -2;
+}
+static const int RS_CAT_SUB_FONT = RsCatIndex("RsCatSubtitleFont"), RS_CAT_VIDEO_FONT = RsCatIndex("RsCatVideoFont"),
+                 RS_CAT_COLOR = RsCatIndex("RsCatColor"), RS_CAT_GAMEPLAY = RsCatIndex("RsCatGameplay");   // RS_CATS
+extern "C" DWORD g_rsDrawElementFn, g_rsPreviewIds[4];
+DWORD g_rsDrawElementFn, g_rsPreviewIds[4];       // P_RsCatSubtitleFont, P_RsCatVideoFont, P_RsCatColor, P_RsCatGameplay
 static BYTE* g_rsPreviewPage;                       // one of them drawn this frame
 static bool  g_rsPreviewDrawn;                      // its preview drawn this frame
 static IDirect3DDevice9* g_rsDev;                   // the device presenting (the last frame's)
@@ -1073,6 +1175,8 @@ asm(
     "    cmpl _g_rsPreviewIds+4, %eax\n"
     "    je 2f\n"
     "    cmpl _g_rsPreviewIds+8, %eax\n"
+    "    je 2f\n"
+    "    cmpl _g_rsPreviewIds+12, %eax\n"
     "    jne 1f\n"
     "2:  pushl %ecx\n"
     "    pushl %ecx\n"
@@ -1107,9 +1211,8 @@ static void RsPageToScreen(UINT sw, UINT sh, float& sx, float& sy, float& ox, fl
     oy = ((float)sh - 480.0f * sy) / 2.0f;
 }
 
-// The COLOR CORRECTION page's picture (settings_menu.h RsPictureRect) in the view its arrows chose:
-// the vision modes' corrected only with APPLY TO VISION MODES, as in the game. Kept 16 : 9 on a
-// stretched page, in the middle of its room.
+// The COLOR CORRECTION page's picture (settings_menu.h RsPictureRect) in the view its arrows chose,
+// with that view's values. Kept 16 : 9 on a stretched page, in the middle of its room.
 static void RsColorPreview(IDirect3DDevice9* d, BYTE* h) {
     int top, bottom;
     if (!RsPictureRect(RsPageOf(h) - 1, top, bottom)) return;
@@ -1122,11 +1225,65 @@ static void RsColorPreview(IDirect3DDevice9* d, BYTE* h) {
     const float hw = (RS_PIC_R - RS_PIC_L) / 2.0f * k, hh = (bottom - top) / 2.0f * k;
     static int s_shown = -1;                        // (its name on the page: when the view changed)
     if (s_shown != g_rsCcView) { s_shown = g_rsCcView; RsShowView(h); }
-    const bool on = !g_rsCcView || g_rsPending[RS_CC_VISION];
-    Cc_DrawPreview(d, sw, sh, g_rsCcView, cx - hw, cy - hh, cx + hw, cy + hh,
-                   on ? g_rsPending[RS_CC_EXPOSURE] - 20 : 0, on ? g_rsPending[RS_CC_GAMMA] - 10 : 0,
-                   on ? g_rsPending[RS_CC_CONTRAST] : 100, on ? g_rsPending[RS_CC_SATURATION] : 100,
-                   on ? g_rsPending[RS_CC_TEMPERATURE] - 100 : 0);
+    Cc_DrawPreview(d, sw, sh, g_rsCcView, cx - hw, cy - hh, cx + hw, cy + hh, g_rsPending[RS_CC_EXPOSURE] - 20,
+                   g_rsPending[RS_CC_GAMMA] - 10, g_rsPending[RS_CC_CONTRAST], g_rsPending[RS_CC_SATURATION],
+                   g_rsPending[RS_CC_TEMPERATURE] - 100);
+}
+
+// The GAMEPLAY page's goggle lights: the trifocal goggles' three lenses (one above two) lit in the
+// colour of its R, G, B rows as they are being set (DEFAULT: the game's green), as our suit
+// light shaders draw them (shoulder_light.inc: the colour, white in the lenses' cores), with their
+// glow, added onto the page right of the rows (columns 2 and 3 of their grid).
+static const char* const HLSL_GOGGLES_PREVIEW =
+    // c0.rgb = the colour, c0.w = the picture's width / height
+    "float Lens(float2 p, float2 c, float r) { float d = length(p - c) / r; return saturate(1.0 - d * d); }\n"
+    "float Glow(float2 p, float2 c, float r) { float d = length(p - c) / r; return exp(-d * d) * 0.35; }\n"
+    "float4 main(float2 uv : TEXCOORD0) : COLOR0 {\n"
+    "  float2 p = (uv - 0.5) * float2(c0.w, 1.0);\n"
+    "  float2 a = float2(0.0, -0.2), b = float2(-0.27, 0.17), e = float2(0.27, 0.17);\n"
+    "  float i = max(Lens(p, a, 0.13), max(Lens(p, b, 0.16), Lens(p, e, 0.16)));\n"
+    "  float g = Glow(p, a, 0.3) + Glow(p, b, 0.36) + Glow(p, e, 0.36);\n"
+    "  float peak = max(c0.r, max(c0.g, c0.b)), white = i * i * 0.4;\n"
+    "  return float4(c0.rgb * (i - white + g) + white * peak, 1.0);\n"
+    "}\n";
+
+static void RsGogglesPreview(IDirect3DDevice9* d) {
+    static IDirect3DDevice9* s_dev;
+    static IDirect3DPixelShader9* s_ps;
+    UINT sw = 0, sh = 0;
+    if (!d || g_internal || !DlgBackSize(d, &sw, &sh) || !Common_Ensure(d)) return;
+    if (s_dev != d) { s_dev = d; s_ps = 0; }          // (a new device: the old one is gone with its shader)
+    g_internal = true;
+    if (!s_ps && !MakePS(d, HLSL_GOGGLES_PREVIEW, &s_ps)) { g_internal = false; return; }
+    float sx, sy, ox, oy;
+    RsPageToScreen(sw, sh, sx, sy, ox, oy);
+    const float top = RsRowTop(RS_GOGGLES_R) - 2.0f, bottom = RsRowTop(RS_GOGGLES_B) + 22.0f;
+    const float left = (float)(RS_GOGGLES_X + RS_CELL_W + RS_GOGGLES_GAP);   // (settings_menu.h: right of the cells)
+    const float x0 = ox + left * sx, x1 = ox + (left + RS_GOGGLES_PIC_W) * sx;
+    const float y0 = oy + top * sy, y1 = oy + bottom * sy;
+    const DWORD rgb = RsGogglesPending();
+    const float c[4] = {(rgb >> 16 & 255) / 255.0f, (rgb >> 8 & 255) / 255.0f, (rgb & 255) / 255.0f,
+                        (x1 - x0) / (y1 - y0)};
+    IDirect3DSurface9* ds = 0;
+    d->GetDepthStencilSurface(&ds);
+    g_b.sb->Capture();
+    SetCommonState(d);
+    D3DVIEWPORT9 vp = {0, 0, sw, sh, 0.0f, 1.0f};
+    d->SetViewport(&vp);
+    d->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);   // (added onto the page)
+    d->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ONE);
+    d->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ONE);
+    d->SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
+    d->SetPixelShader(s_ps);
+    d->SetPixelShaderConstantF(0, c, 1);
+    const float cx0 = (x0 - 0.5f) / sw * 2.0f - 1.0f, cx1 = (x1 - 0.5f) / sw * 2.0f - 1.0f;
+    const float cy0 = 1.0f - (y0 - 0.5f) / sh * 2.0f, cy1 = 1.0f - (y1 - 0.5f) / sh * 2.0f;
+    Vtx v[4] = {{cx0, cy0, 0, 1, 0, 0}, {cx1, cy0, 0, 1, 1, 0}, {cx0, cy1, 0, 1, 0, 1}, {cx1, cy1, 0, 1, 1, 1}};
+    d->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(Vtx));
+    o_SetDepthStencilSurface(d, ds);
+    if (ds) ds->Release();
+    g_b.sb->Apply();
+    g_internal = false;
 }
 
 // The frame's present: the preview drawn now if the cursor's drawing did not (no cursor shown).
@@ -1135,7 +1292,7 @@ static void RsPreview_OnPresent(IDirect3DDevice9* d) {
     if (g_rsPreviewPage && !g_rsPreviewDrawn) RsPreviewDraw(d);
     static bool s_colorShown;                       // (the COLOR CORRECTION page opened: its normal view)
     const bool color = g_rsPreviewPage && RsField<DWORD>(g_rsPreviewPage, 0x14) == g_rsPreviewIds[2];
-    if (!color && s_colorShown) g_rsCcView = 0;
+    if (!color && s_colorShown && g_rsCcView) { RsCcStore(); g_rsCcView = 0; RsCcLoad(); }
     s_colorShown = color;
     g_rsPreviewPage = 0;
     g_rsPreviewDrawn = false;
@@ -1149,6 +1306,10 @@ static void RsPreviewDraw(IDirect3DDevice9* d) {
     if (!h) return;
     const int cat = RsPageOf(h) - 1;
     if (cat == RS_CAT_COLOR) { RsColorPreview(d, h); return; }
+    if (cat == RS_CAT_GAMEPLAY) {                 // (not over the colour's open dropdown: it opens over the picture)
+        if (!RsShown(RsChild(h, RsName("Lst_", RS_ROWS[RS_GOGGLES].key)))) RsGogglesPreview(d);
+        return;
+    }
     const bool video = cat == RS_CAT_VIDEO_FONT;
     if (cat != RS_CAT_SUB_FONT && !video) return;
     for (int row = 0; row < RS_ROW_N; row++)
@@ -1232,7 +1393,11 @@ static void __fastcall RsApply(BYTE* self, void*) {
     int n = 0;
     const bool text = g_rsPending[RS_TEXT_LANG] != RsCurrent(RS_TEXT_LANG);
     for (int i = 0; i < RS_ROW_N; i++)
-        if (g_rsPending[i] != RsCurrent(i)) { RsApplyRow(i, g_rsPending[i]); n++; }
+        if (!RsIsCcRow(i) && g_rsPending[i] != RsCurrent(i)) { RsApplyRow(i, g_rsPending[i]); n++; }
+    RsCcStore();                                                 // (the COLOR CORRECTION page: every view)
+    for (int v = 0; v < 4; v++)
+        for (int k = 0; k < RS_CC_N; k++)
+            if (g_rsCcPending[v][k] != RsCcCurrent(v, k)) { RsCcApply(v, k, g_rsCcPending[v][k]); n++; }
     if (text)                                                    // our pages in the new language at once
         RsEachHandler([](BYTE* o) { RsLocalize(o, 0); RsRelabelLists(o); RsShowAll(o); });
     if (n) RLog("settings page: %d setting(s) saved", n);
@@ -1243,6 +1408,8 @@ static void __fastcall RsApply(BYTE* self, void*) {
 static void RsRefreshAll() {
     g_rsCapRow = -1;
     for (int i = 0; i < RS_ROW_N; i++) g_rsPending[i] = RsCurrent(i);
+    for (int v = 0; v < 4; v++)
+        for (int k = 0; k < RS_CC_N; k++) g_rsCcPending[v][k] = RsCcCurrent(v, k);
     RsEachHandler([](BYTE* o) {
         RsCloseLists(o);
         RsShowAll(o);
@@ -1257,6 +1424,9 @@ static void __fastcall RsDefaults(BYTE* self, void*) {
     g_rsCapRow = -1;
     for (int i = 0; i < RS_ROW_N; i++)
         if (RsRowOn(self, i)) g_rsPending[i] = RsDefault(i);
+    if (RsRowOn(self, RS_CC_EXPOSURE))                           // (the COLOR CORRECTION page: every view)
+        for (int v = 0; v < 4; v++)
+            for (int k = 0; k < RS_CC_N; k++) g_rsCcPending[v][k] = RsDefault(RS_CC_ROWS[k]);
     RsEachHandler([](BYTE* o) { RsCloseLists(o); RsShowAll(o); });
     RsSetModified();
 }
@@ -1464,6 +1634,7 @@ static void ApplySettingsPage() {
     g_rsPreviewIds[0] = MgCrc(RsPageName(1 + RS_CAT_SUB_FONT).c_str());
     g_rsPreviewIds[1] = MgCrc(RsPageName(1 + RS_CAT_VIDEO_FONT).c_str());
     g_rsPreviewIds[2] = MgCrc(RsPageName(1 + RS_CAT_COLOR).c_str());
+    g_rsPreviewIds[3] = MgCrc(RsPageName(1 + RS_CAT_GAMEPLAY).c_str());
     g_rsDrawElementFn = VA(RS_FUNC_DRAW_ELEMENT);
     PatchRel32(RS_SITE_DRAW_ELEMENT, 0xE8, (void*)H_RsDrawElement);
     for (int k = 0; k < 2; k++) {

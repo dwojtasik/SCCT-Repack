@@ -732,6 +732,7 @@ extern "C" void __stdcall LevelTick_C(void* level, float dt) {
     ApplyWeaponReticle(LocalPlayerController(level));   // always: also resets values saved by older builds
     Hardcore_OnLevelTick(level);
     ApplyShoulderLight(level);
+    ApplySuitLights(level);
     MinimalHud_Apply();
 }
 
@@ -823,4 +824,26 @@ static float Fov_Scale(float fov) {
     if (fabsf(f - base) < 0.5f) return fov;
     const float out = atanf(tanf(fov * k) * tanf(f * k) / tanf(base * k)) / k;
     return out > 1.0f && out < 170.0f ? out : fov;
+}
+
+// ------------------------------------------------------------------------------------------------
+// [Gameplay] SkipPressAnyKeyToContinue, as in ThirteenAG's Widescreen Fix: the loading screen goes
+// on by itself once the level has loaded. Its two game flow events that wait for a key (0Ah and 08h,
+// sent to the game flow's vtable +14h) are sent as 1 (go on) instead; turned off, they are the
+// game's own again.
+// ------------------------------------------------------------------------------------------------
+static const DWORD SITE_PRESS_KEY[2]   = {0x10A42F9C, 0x10A4103E};   // push 0Ah / push 08h
+static const BYTE  PRESS_KEY_EVENT[2]  = {0x0A, 0x08};
+static const BYTE  PRESS_KEY_CALL[2][2] = {{0xFF, 0x50}, {0xFF, 0x52}};   // call [eax / edx + 14h]
+
+static void ApplySkipPressAnyKey() {
+    for (int k = 0; k < 2; k++) {
+        BYTE* p = (BYTE*)VA(SITE_PRESS_KEY[k]);
+        if (p[0] != 0x6A || memcmp(p + 2, PRESS_KEY_CALL[k], 2) || (p[1] != PRESS_KEY_EVENT[k] && p[1] != 1)) {
+            if (g_cfg.skipPressAnyKey) RLog("press any key: site %d not matching, left as is", k);
+            continue;
+        }
+        const BYTE ev = g_cfg.skipPressAnyKey ? 1 : PRESS_KEY_EVENT[k];
+        if (p[1] != ev) WriteMem((DWORD)(p + 1), &ev, 1);
+    }
 }

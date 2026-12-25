@@ -25,7 +25,6 @@ CatSubtitles=NAPISY
 CatCamera=KAMERA
 CatColor=KOREKCJA KOLORÓW
 Gamma=GAMMA
-ColorVisionModes=STOSUJ W TRYBACH WIDZENIA
 Back=WSTECZ
 CatSubtitleFont=CZCIONKA NAPISÓW
 CatVideoFont=CZCIONKA FILMÓW
@@ -67,6 +66,22 @@ DofCameras=GŁĘBIA OSTROŚCI W WIDOKU KAMER
 ShoulderLight=REAKTYWNE ŚWIATŁO NA RAMIENIU
 FishEye=BEZ EFEKTU RYBIEGO OKA
 CargoSway=BEZ KOŁYSANIA FRACHTOWCA
+CatGameplay=ROZGRYWKA
+GogglesColor=KOLOR ŚWIATEŁ GOGLI
+ColorCustom=WŁASNY
+ColorTopaz=TOPAZOWY
+ColorVoronRed=CZERWIEŃ VORONA
+ColorNavy=GRANATOWY
+ColorPink=RÓŻOWY
+ColorViolet=FIOLETOWY
+ColorWhite=BIAŁY
+ColorGold=ZŁOTY
+ColorAmber=BURSZTYNOWY
+ColorGhostBlue=WIDMOWY BŁĘKIT
+Indicators=WSKAŹNIKI JAK W BLACKLIST
+SkipPressKey=BEZ CZEKANIA NA KLAWISZ
+IndicatorsBlacklist=BLACKLIST
+IndicatorsInverted=ODWRÓCONE
 
 [Screenshot]
 ; The screenshot mode's panel (F2, EnableScreenshotMode).

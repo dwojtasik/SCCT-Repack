@@ -25,7 +25,6 @@ CatSubtitles=СУБТИТРЫ
 CatCamera=КАМЕРА
 CatColor=ЦВЕТОКОРРЕКЦИЯ
 Gamma=ГАММА
-ColorVisionModes=ПРИМЕНЯТЬ В РЕЖИМАХ ЗРЕНИЯ
 Back=НАЗАД
 CatSubtitleFont=ШРИФТ СУБТИТРОВ
 CatVideoFont=ШРИФТ ВИДЕО
@@ -67,6 +66,22 @@ DofCameras=ГЛУБИНА РЕЗКОСТИ В КАМЕРАХ
 ShoulderLight=РЕАГИРУЮЩИЙ ФОНАРЬ НА ПЛЕЧЕ
 FishEye=БЕЗ ЭФФЕКТА «РЫБИЙ ГЛАЗ»
 CargoSway=БЕЗ КАЧКИ СУХОГРУЗА
+CatGameplay=ГЕЙМПЛЕЙ
+GogglesColor=ЦВЕТ ОГНЕЙ ОЧКОВ
+ColorCustom=СВОЙ
+ColorTopaz=ТОПАЗ
+ColorVoronRed=КРАСНЫЙ ВОРОН
+ColorNavy=ТЁМНО-СИНИЙ
+ColorPink=РОЗОВЫЙ
+ColorViolet=ФИОЛЕТОВЫЙ
+ColorWhite=БЕЛЫЙ
+ColorGold=ЗОЛОТОЙ
+ColorAmber=ЯНТАРНЫЙ
+ColorGhostBlue=ПРИЗРАЧНО-ГОЛУБОЙ
+Indicators=ИНДИКАТОРЫ КАК В BLACKLIST
+SkipPressKey=БЕЗ ОЖИДАНИЯ КЛАВИШИ
+IndicatorsBlacklist=BLACKLIST
+IndicatorsInverted=ОБРАТНЫЕ
 
 [Screenshot]
 ; The screenshot mode's panel (F2, EnableScreenshotMode).

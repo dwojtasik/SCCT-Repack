@@ -25,7 +25,6 @@ CatSubtitles=SUBTÍTULOS
 CatCamera=CÁMARA
 CatColor=CORRECCIÓN DE COLOR
 Gamma=GAMMA
-ColorVisionModes=APLICAR A LOS MODOS DE VISIÓN
 Back=VOLVER
 CatSubtitleFont=FUENTE DE SUBTÍTULOS
 CatVideoFont=FUENTE DE VÍDEOS
@@ -67,6 +66,22 @@ DofCameras=PROF. DE CAMPO EN CÁMARAS
 ShoulderLight=LUZ DE HOMBRO REACTIVA
 FishEye=SIN EFECTO OJO DE PEZ
 CargoSway=SIN BALANCEO DEL CARGUERO
+CatGameplay=JUGABILIDAD
+GogglesColor=COLOR DE LAS GAFAS
+ColorCustom=PERSONALIZADO
+ColorTopaz=TOPACIO
+ColorVoronRed=ROJO VORON
+ColorNavy=AZUL MARINO
+ColorPink=ROSA
+ColorViolet=VIOLETA
+ColorWhite=BLANCO
+ColorGold=ORO
+ColorAmber=ÁMBAR
+ColorGhostBlue=AZUL FANTASMA
+Indicators=INDICADORES DE BLACKLIST
+SkipPressKey=SIN ESPERAR UNA TECLA
+IndicatorsBlacklist=BLACKLIST
+IndicatorsInverted=INVERTIDOS
 
 [Screenshot]
 ; The screenshot mode's panel (F2, EnableScreenshotMode).

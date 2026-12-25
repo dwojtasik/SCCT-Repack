@@ -309,9 +309,10 @@ struct RsCatDef {
     const char* blabel;
 };
 static const RsCatDef RS_CATS[] = {
+    {"RsCatGameplay",     "GAMEPLAY", -1, 0, 0},
     {"RsCatSubtitles",    "SUBTITLES", -1, 0, 0},
-    {"RsCatSubtitleFont", "SUBTITLES FONT", 0, "FontButton", "FONT"},
-    {"RsCatVideoFont",    "VIDEO SUBTITLES FONT", 0, "VideoFontButton", "VIDEO FONT"},
+    {"RsCatSubtitleFont", "SUBTITLES FONT", 1, "FontButton", "FONT"},
+    {"RsCatVideoFont",    "VIDEO SUBTITLES FONT", 1, "VideoFontButton", "VIDEO FONT"},
     {"RsCatCamera",       "CAMERA", -1, 0, 0},
     {"RsCatColor",        "COLOR CORRECTION", -1, 0, 0},
 };
@@ -341,66 +342,71 @@ static const RsRowDef RS_ROWS[] = {
     {"RsPyramidSize",      RS_LIST,   "PYRAMID SIZE", 5, 0, -1, 0, 0},
     {"RsReflections",      RS_LIST,   "REFLECTION QUALITY", 5, 0, -1, 0, "ReflectionQuality"},
     {"RsScreenshotKey",    RS_KEY,    "SCREENSHOT MODE KEY", 0, 0, -1, 0, 0},
-    {"RsShoulderLight",    RS_CHECK,  "REACTIVE SHOULDER LIGHT", 0, 0, -1, 0, 0},
-    {"RsDialogs",          RS_CHECK,  "SUBTITLES", 0, 0, 0, 0, 0},
-    {"RsVideoDialogs",     RS_CHECK,  "VIDEO SUBTITLES", 0, 0, 0, 0, 0},
-    {"RsEchelonComms",     RS_CHECK,  "ECHELON COMMS", 0, 0, 0, 0, 0},
-    {"RsInterrogations",   RS_CHECK,  "INTERROGATIONS", 0, 0, 0, 0, 0},
-    {"RsBarks",            RS_CHECK,  "NPC CALLOUTS", 0, 0, 0, 0, 0},
-    {"RsOnlyNative",       RS_CHECK,  "NATIVE LANGUAGE LINES ONLY", 0, 0, 0, 0, 0},
-    {"RsMinimalHud",       RS_CHECK,  "WITH MINIMAL HUD", 0, 0, 0, 0, 0},
-    {"RsDialogFont",         RS_SLIDER, "TEXT SIZE", 80, 0, 1, 0, "TextSize"},
-    {"RsDialogOutline",      RS_SLIDER, "OUTLINE WIDTH", 8, 0, 1, 0, "OutlineWidth"},
-    {"RsDialogBold",         RS_CHECK,  "BOLD", 0, 0, 1, 0, "Bold"},
-    {"RsHideSpeaker",        RS_CHECK,  "HIDE SPEAKER", 0, 0, 1, 1, 0},
-    {"RsDialogColorHead",    RS_HEADER, "TEXT COLOR", 0, 0, 1, 0, "TextColor"},
-    {"RsDialogOutlineHead",  RS_HEADER, "OUTLINE", 0, 0, 1, 1, "Outline"},
-    {"RsDialogBackHead",     RS_HEADER, "BACKDROP", 0, 0, 1, 2, "Backdrop"},
-    {"RsDialogR",            RS_CELL,   "R", 255, 0, 1, 0, ""},
-    {"RsDialogOlR",          RS_CELL,   "R", 255, 0, 1, 1, ""},
-    {"RsDialogBgR",          RS_CELL,   "R", 255, 0, 1, 2, ""},
-    {"RsDialogG",            RS_CELL,   "G", 255, 0, 1, 0, ""},
-    {"RsDialogOlG",          RS_CELL,   "G", 255, 0, 1, 1, ""},
-    {"RsDialogBgG",          RS_CELL,   "G", 255, 0, 1, 2, ""},
-    {"RsDialogB",            RS_CELL,   "B", 255, 0, 1, 0, ""},
-    {"RsDialogOlB",          RS_CELL,   "B", 255, 0, 1, 1, ""},
-    {"RsDialogBgB",          RS_CELL,   "B", 255, 0, 1, 2, ""},
-    {"RsDialogA",            RS_CELL,   "A", 255, 0, 1, 0, ""},
-    {"RsDialogOlA",          RS_CELL,   "A", 255, 0, 1, 1, ""},
-    {"RsDialogBgA",          RS_CELL,   "A", 255, 0, 1, 2, ""},
-    {"RsVideoFont",         RS_SLIDER, "TEXT SIZE", 80, 0, 2, 0, "TextSize"},
-    {"RsVideoOutline",      RS_SLIDER, "OUTLINE WIDTH", 8, 0, 2, 0, "OutlineWidth"},
-    {"RsVideoBold",         RS_CHECK,  "BOLD", 0, 0, 2, 0, "Bold"},
-    {"RsVideoColorHead",    RS_HEADER, "TEXT COLOR", 0, 0, 2, 0, "TextColor"},
-    {"RsVideoOutlineHead",  RS_HEADER, "OUTLINE", 0, 0, 2, 1, "Outline"},
-    {"RsVideoBackHead",     RS_HEADER, "BACKDROP", 0, 0, 2, 2, "Backdrop"},
-    {"RsVideoR",            RS_CELL,   "R", 255, 0, 2, 0, ""},
-    {"RsVideoOlR",          RS_CELL,   "R", 255, 0, 2, 1, ""},
-    {"RsVideoBgR",          RS_CELL,   "R", 255, 0, 2, 2, ""},
-    {"RsVideoG",            RS_CELL,   "G", 255, 0, 2, 0, ""},
-    {"RsVideoOlG",          RS_CELL,   "G", 255, 0, 2, 1, ""},
-    {"RsVideoBgG",          RS_CELL,   "G", 255, 0, 2, 2, ""},
-    {"RsVideoB",            RS_CELL,   "B", 255, 0, 2, 0, ""},
-    {"RsVideoOlB",          RS_CELL,   "B", 255, 0, 2, 1, ""},
-    {"RsVideoBgB",          RS_CELL,   "B", 255, 0, 2, 2, ""},
-    {"RsVideoA",            RS_CELL,   "A", 255, 0, 2, 0, ""},
-    {"RsVideoOlA",          RS_CELL,   "A", 255, 0, 2, 1, ""},
-    {"RsVideoBgA",          RS_CELL,   "A", 255, 0, 2, 2, ""},
-    {"RsFieldOfView",      RS_SLIDER, "FIELD OF VIEW", 120, 70, 3, 0, 0},
-    {"RsDofStrength",      RS_SLIDER, "DEPTH OF FIELD STRENGTH", 40, 1, 3, 0, 0},
-    {"RsDofFocusTime",     RS_SLIDER, "DOF FOCUS TIME (MS)", 100, 0, 3, 0, 0},           // (x 10 ms)
-    {"RsDofFirstPerson",   RS_CHECK,  "FPP DOF", 0, 0, 3, 0, 0},
-    {"RsDofFppMult",       RS_HSLIDER, "MULTIPLIER", 20, 1, 3, 1, 0},                     // (x 0.1)
-    {"RsDofAiming",        RS_CHECK,  "DOF WHILE AIMING", 0, 0, 3, 0, 0},
-    {"RsDofCameras",       RS_CHECK,  "DOF IN CAMERA VIEWS", 0, 0, 3, 0, 0},
-    {"RsFishEye",          RS_CHECK,  "NO FISH-EYE VISION", 0, 0, 3, 0, 0},
-    {"RsCargoSway",        RS_CHECK,  "NO CARGO SHIP SWAY", 0, 0, 3, 0, 0},
-    {"RsColorVisionModes", RS_CHECK,  "APPLY TO VISION MODES", 0, 0, 4, 0, 0},
-    {"RsShotExposure",     RS_HSLIDER, "EXPOSURE", 40, 0, 4, 0, 0},      // (the screenshot mode's labels)
-    {"RsGamma",            RS_HSLIDER, "GAMMA", 20, 0, 4, 0, 0},
-    {"RsShotContrast",     RS_HSLIDER, "CONTRAST", 150, 50, 4, 0, 0},
-    {"RsShotSaturation",   RS_HSLIDER, "SATURATION", 200, 0, 4, 0, 0},
-    {"RsShotTemperature",  RS_HSLIDER, "TEMPERATURE", 200, 0, 4, 0, 0},
+    {"RsGogglesColor",     RS_LIST,   "GOGGLES LIGHT COLOR", 4, 0, 0, 0, 0},   // DEFAULT, CUSTOM, presets
+    {"RsGogglesR",         RS_CELL,   "R", 255, 0, 0, 0, ""},    // (the goggle lights right of them:
+    {"RsGogglesG",         RS_CELL,   "G", 255, 0, 0, 0, ""},    // settings_page.inc RsGogglesPreview)
+    {"RsGogglesB",         RS_CELL,   "B", 255, 0, 0, 0, ""},
+    {"RsIndicators",       RS_LIST,   "BLACKLIST INDICATORS", 3, 0, 0, 0, 0},
+    {"RsShoulderLight",    RS_CHECK,  "REACTIVE SHOULDER LIGHT", 0, 0, 0, 0, 0},
+    {"RsSkipPressKey",     RS_CHECK,  "SKIP PRESS ANY KEY", 0, 0, 0, 0, 0},
+    {"RsDialogs",          RS_CHECK,  "SUBTITLES", 0, 0, 1, 0, 0},
+    {"RsVideoDialogs",     RS_CHECK,  "VIDEO SUBTITLES", 0, 0, 1, 0, 0},
+    {"RsEchelonComms",     RS_CHECK,  "ECHELON COMMS", 0, 0, 1, 0, 0},
+    {"RsInterrogations",   RS_CHECK,  "INTERROGATIONS", 0, 0, 1, 0, 0},
+    {"RsBarks",            RS_CHECK,  "NPC CALLOUTS", 0, 0, 1, 0, 0},
+    {"RsOnlyNative",       RS_CHECK,  "NATIVE LANGUAGE LINES ONLY", 0, 0, 1, 0, 0},
+    {"RsMinimalHud",       RS_CHECK,  "WITH MINIMAL HUD", 0, 0, 1, 0, 0},
+    {"RsDialogFont",         RS_SLIDER, "TEXT SIZE", 80, 0, 2, 0, "TextSize"},
+    {"RsDialogOutline",      RS_SLIDER, "OUTLINE WIDTH", 8, 0, 2, 0, "OutlineWidth"},
+    {"RsDialogBold",         RS_CHECK,  "BOLD", 0, 0, 2, 0, "Bold"},
+    {"RsHideSpeaker",        RS_CHECK,  "HIDE SPEAKER", 0, 0, 2, 1, 0},
+    {"RsDialogColorHead",    RS_HEADER, "TEXT COLOR", 0, 0, 2, 0, "TextColor"},
+    {"RsDialogOutlineHead",  RS_HEADER, "OUTLINE", 0, 0, 2, 1, "Outline"},
+    {"RsDialogBackHead",     RS_HEADER, "BACKDROP", 0, 0, 2, 2, "Backdrop"},
+    {"RsDialogR",            RS_CELL,   "R", 255, 0, 2, 0, ""},
+    {"RsDialogOlR",          RS_CELL,   "R", 255, 0, 2, 1, ""},
+    {"RsDialogBgR",          RS_CELL,   "R", 255, 0, 2, 2, ""},
+    {"RsDialogG",            RS_CELL,   "G", 255, 0, 2, 0, ""},
+    {"RsDialogOlG",          RS_CELL,   "G", 255, 0, 2, 1, ""},
+    {"RsDialogBgG",          RS_CELL,   "G", 255, 0, 2, 2, ""},
+    {"RsDialogB",            RS_CELL,   "B", 255, 0, 2, 0, ""},
+    {"RsDialogOlB",          RS_CELL,   "B", 255, 0, 2, 1, ""},
+    {"RsDialogBgB",          RS_CELL,   "B", 255, 0, 2, 2, ""},
+    {"RsDialogA",            RS_CELL,   "A", 255, 0, 2, 0, ""},
+    {"RsDialogOlA",          RS_CELL,   "A", 255, 0, 2, 1, ""},
+    {"RsDialogBgA",          RS_CELL,   "A", 255, 0, 2, 2, ""},
+    {"RsVideoFont",         RS_SLIDER, "TEXT SIZE", 80, 0, 3, 0, "TextSize"},
+    {"RsVideoOutline",      RS_SLIDER, "OUTLINE WIDTH", 8, 0, 3, 0, "OutlineWidth"},
+    {"RsVideoBold",         RS_CHECK,  "BOLD", 0, 0, 3, 0, "Bold"},
+    {"RsVideoColorHead",    RS_HEADER, "TEXT COLOR", 0, 0, 3, 0, "TextColor"},
+    {"RsVideoOutlineHead",  RS_HEADER, "OUTLINE", 0, 0, 3, 1, "Outline"},
+    {"RsVideoBackHead",     RS_HEADER, "BACKDROP", 0, 0, 3, 2, "Backdrop"},
+    {"RsVideoR",            RS_CELL,   "R", 255, 0, 3, 0, ""},
+    {"RsVideoOlR",          RS_CELL,   "R", 255, 0, 3, 1, ""},
+    {"RsVideoBgR",          RS_CELL,   "R", 255, 0, 3, 2, ""},
+    {"RsVideoG",            RS_CELL,   "G", 255, 0, 3, 0, ""},
+    {"RsVideoOlG",          RS_CELL,   "G", 255, 0, 3, 1, ""},
+    {"RsVideoBgG",          RS_CELL,   "G", 255, 0, 3, 2, ""},
+    {"RsVideoB",            RS_CELL,   "B", 255, 0, 3, 0, ""},
+    {"RsVideoOlB",          RS_CELL,   "B", 255, 0, 3, 1, ""},
+    {"RsVideoBgB",          RS_CELL,   "B", 255, 0, 3, 2, ""},
+    {"RsVideoA",            RS_CELL,   "A", 255, 0, 3, 0, ""},
+    {"RsVideoOlA",          RS_CELL,   "A", 255, 0, 3, 1, ""},
+    {"RsVideoBgA",          RS_CELL,   "A", 255, 0, 3, 2, ""},
+    {"RsFieldOfView",      RS_SLIDER, "FIELD OF VIEW", 120, 70, 4, 0, 0},
+    {"RsDofStrength",      RS_SLIDER, "DEPTH OF FIELD STRENGTH", 40, 1, 4, 0, 0},
+    {"RsDofFocusTime",     RS_SLIDER, "DOF FOCUS TIME (MS)", 100, 0, 4, 0, 0},           // (x 10 ms)
+    {"RsDofFirstPerson",   RS_CHECK,  "FPP DOF", 0, 0, 4, 0, 0},
+    {"RsDofFppMult",       RS_HSLIDER, "MULTIPLIER", 20, 1, 4, 1, 0},                     // (x 0.1)
+    {"RsDofAiming",        RS_CHECK,  "DOF WHILE AIMING", 0, 0, 4, 0, 0},
+    {"RsDofCameras",       RS_CHECK,  "DOF IN CAMERA VIEWS", 0, 0, 4, 0, 0},
+    {"RsFishEye",          RS_CHECK,  "NO FISH-EYE VISION", 0, 0, 4, 0, 0},
+    {"RsCargoSway",        RS_CHECK,  "NO CARGO SHIP SWAY", 0, 0, 4, 0, 0},
+    {"RsShotExposure",     RS_HSLIDER, "EXPOSURE", 40, 0, 5, 0, 0},      // (the screenshot mode's labels)
+    {"RsGamma",            RS_HSLIDER, "GAMMA", 20, 0, 5, 0, 0},
+    {"RsShotContrast",     RS_HSLIDER, "CONTRAST", 150, 50, 5, 0, 0},
+    {"RsShotSaturation",   RS_HSLIDER, "SATURATION", 200, 0, 5, 0, 0},
+    {"RsShotTemperature",  RS_HSLIDER, "TEMPERATURE", 200, 0, 5, 0, 0},
 };
 static const int RS_ROW_N = (int)(sizeof RS_ROWS / sizeof RS_ROWS[0]);
 
@@ -608,12 +614,21 @@ static const int RS_THIRD_W  = 179;   // a column of a row split in three (its c
                                       // from the rows' left edge to their right one, 27 apart)
 static const int RS_TRACK_W  = 74;    // a grid cell's slider track (the whole row's: 475)
 static const int RS_HTRACK_W = 210;   // a half row's slider track
+static const int RS_CELL_W   = RS_TRACK_W + 92;   // a grid cell: its label, track and value
+
+// The GAMEPLAY page's goggles light colour: its R, G, B cells and the goggle lights' picture right
+// of them (settings_page.inc RsGogglesPreview), in the middle of the row together.
+static const int RS_GOGGLES_PIC_W = 150, RS_GOGGLES_GAP = 24;
+static const int RS_GOGGLES_X = 56 + (510 - (RS_CELL_W + RS_GOGGLES_GAP + RS_GOGGLES_PIC_W)) / 2;
+static bool RsIsGogglesCell(int row) {
+    return RS_ROWS[row].kind == RS_CELL && !strncmp(RS_ROWS[row].key, "RsGoggles", 9);
+}
 
 static void RsRowElems(int row, std::vector<RsElem>& out) {
     const RsRowDef& r = RS_ROWS[row];
     const int t = RsRowTop(row);
     const bool thirds = r.kind == RS_CELL || r.kind == RS_HEADER;
-    const int x0 = 56 + r.col * (thirds ? RS_THIRD_W : RS_HALF_W);
+    const int x0 = RsIsGogglesCell(row) ? RS_GOGGLES_X : 56 + r.col * (thirds ? RS_THIRD_W : RS_HALF_W);
     const bool half = r.col || (row + 1 < RS_ROW_N && RS_ROWS[row + 1].col);
     if (r.kind == RS_CHECK) {
         const int vx = half ? x0 + RS_HALF_W - 33 : RS_VALUE_X;    // (the right column's: RS_VALUE_X)
@@ -634,7 +649,9 @@ static void RsRowElems(int row, std::vector<RsElem>& out) {
         out.push_back({RsName("L_", r.key, "Value"), RS_E_VALUE, true, {x0 + RS_TRACK_W + 56, t + 1,
                                                                           x0 + RS_TRACK_W + 92, t + 21}});
     } else if (r.kind == RS_HEADER) {
-        out.push_back({RsName("L_", r.key), RS_E_LABEL, true, {x0, t + 4, x0 + RS_THIRD_W - 5 < 566 ? x0 + RS_THIRD_W - 5 : 566, t + 24}});
+        const bool alone = !r.col && !(row + 1 < RS_ROW_N && RS_ROWS[row + 1].col);   // (no columns beside it: the row's width)
+        out.push_back({RsName("L_", r.key), RS_E_LABEL, true,
+                       {x0, t + 4, alone || x0 + RS_THIRD_W - 5 > 566 ? 566 : x0 + RS_THIRD_W - 5, t + 24}});
     } else if (r.kind == RS_KEY) {                // LABEL    [ F2 ]  (a key binding, the controls page's cell)
         out.push_back({RsName("L_", r.key), RS_E_LABEL, true, {56, t + 4, RS_LIST_X - 10, t + 24}});
         out.push_back({RsName("B_", r.key), RS_E_CONTROL, false, {RS_LIST_X, t + 6, 0, 0}});

@@ -24,6 +24,10 @@
 // ------------------------------------------------------------------------------------------------
 // Config
 // ------------------------------------------------------------------------------------------------
+// [ColorCorrection]'s views: their keys' prefixes (the normal view's keys have none)
+enum { CC_VIEW_NORMAL, CC_VIEW_NIGHT, CC_VIEW_THERMAL, CC_VIEW_EMF };
+static const char* const CC_VIEW_PREFIX[4] = {"", "NightVision", "ThermalVision", "EMFVision"};
+
 struct Config {
     int   enhanced;        // Enhanced SCCT installed (System\plugins\EnhancedSCCT.asi): its fixes are left to it
     int   overrideBloom;   // [Mods] OverrideBloomAndPyramid: our bloom / pyramid, not Enhanced SCCT's glow
@@ -55,12 +59,12 @@ struct Config {
     int   dofCameras;          // ... ApplyDoFToCameras: in the EEV, sticky camera and optic cable views
     int   dofFirstPerson;      // ... ApplyDoFToFirstPersonMode: all the time in first person (at Sam's eyes)
     int   dofOn;               // any of the three (dof.inc's hooks are installed)
-    int   ccVision;            // [ColorCorrection] ApplyToVisionModes: also night vision, thermal, EMF, camera views
-    int   ccExposure;          // ... Exposure: EV x 10 (-20..20)
-    int   ccGamma;             // ... Gamma: x 10 (-10..10; up: brighter mid-tones)
-    int   ccContrast;          // ... Contrast: % (50..150)
-    int   ccSaturation;        // ... Saturation: % (0..200)
-    int   ccTemperature;       // ... Temperature: -100 (cold) .. 100 (warm)
+    // [ColorCorrection], per view (CC_VIEW_*: normal, night vision, thermal, EMF; keys CC_VIEW_PREFIX):
+    int   ccExposure[4];       // ... Exposure: EV x 10 (-20..20)
+    int   ccGamma[4];          // ... Gamma: x 10 (-10..10; up: brighter mid-tones)
+    int   ccContrast[4];       // ... Contrast: % (50..150)
+    int   ccSaturation[4];     // ... Saturation: % (0..200)
+    int   ccTemperature[4];    // ... Temperature: -100 (cold) .. 100 (warm)
     float pistolReticleSettleMult;  // 0 = always focused, 1 = original
     float rifleReticleSettleMult;   // 0 = always focused, 1 = original
     float pistolMovePenaltyMult;    // reticle spread while moving: 0 = none, 1 = original
@@ -86,6 +90,10 @@ struct Config {
     int   shoulderRedHue;            // Unreal hue 0-255 for identified
     int   shoulderSaturation;        // 0 = full colour .. 255 = white
     int   shoulderVisibleLevel;      // 1-4: VisBarely / Partially / Mostly / FullyThreshold for yellow
+    int   gogglesCustom;             // 1 = the suit lights in gogglesLightColor (shoulder_light.inc), 0 = the game's own
+    DWORD gogglesLightColor;         // RRGGBB (Default: SUIT_OWN_COLOR, the settings page's sliders)
+    int   blacklistIndicators;       // suit lights by visibility: 0 = off, 1 = dim when seen, 2 = dim when hidden
+    int   skipPressAnyKey;           // 1 = no PRESS ANY KEY TO CONTINUE after a level has loaded
     int   customDifficulties;        // 1 = HARDCORE and REALISTIC new game difficulties
     int   minimalHud;                // 1 = only the interaction box and the gadget selection
     int   firstPersonMode;           // 1 = first person camera (SplinterCell3Settings.ini in memory)
@@ -314,16 +322,16 @@ static void LoadConfig(const char* dir) {
     g_cfg.reflQuality       = ReflQualityStep(IniI("Effects", "ReflectionQuality", 50, ini));
     g_cfg.dofFirstPerson    = IniI("Effects", "ApplyDoFToFirstPersonMode", 1, ini) ? 1 : 0;
     g_cfg.dofOn = (g_cfg.aimingDof || g_cfg.dofCameras || g_cfg.dofFirstPerson) && g_cfg.aimingDofStrength > 0.0f;
-    g_cfg.ccVision = IniI("ColorCorrection", "ApplyToVisionModes", 0, ini) ? 1 : 0;
-    {
-        auto clamp = [](int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; };
-        const float ev = IniF("ColorCorrection", "Exposure", 0.0f, ini);
-        g_cfg.ccExposure    = ev == ev ? clamp((int)floorf(ev * 10.0f + 0.5f), -20, 20) : 0;
-        const float gamma = IniF("ColorCorrection", "Gamma", 0.0f, ini);
-        g_cfg.ccGamma       = gamma == gamma ? clamp((int)floorf(gamma * 10.0f + 0.5f), -10, 10) : 0;
-        g_cfg.ccContrast    = clamp(IniI("ColorCorrection", "Contrast", 100, ini), 50, 150);
-        g_cfg.ccSaturation  = clamp(IniI("ColorCorrection", "Saturation", 100, ini), 0, 200);
-        g_cfg.ccTemperature = clamp(IniI("ColorCorrection", "Temperature", 0, ini), -100, 100);
+    for (int v = 0; v < 4; v++) {
+        auto clamp = [](int x, int lo, int hi) { return x < lo ? lo : x > hi ? hi : x; };
+        auto key = [v](const char* name) { static char k[64]; snprintf(k, sizeof k, "%s%s", CC_VIEW_PREFIX[v], name); return k; };
+        const float ev = IniF("ColorCorrection", key("Exposure"), 0.0f, ini);
+        g_cfg.ccExposure[v]    = ev == ev ? clamp((int)floorf(ev * 10.0f + 0.5f), -20, 20) : 0;
+        const float gamma = IniF("ColorCorrection", key("Gamma"), 0.0f, ini);
+        g_cfg.ccGamma[v]       = gamma == gamma ? clamp((int)floorf(gamma * 10.0f + 0.5f), -10, 10) : 0;
+        g_cfg.ccContrast[v]    = clamp(IniI("ColorCorrection", key("Contrast"), 100, ini), 50, 150);
+        g_cfg.ccSaturation[v]  = clamp(IniI("ColorCorrection", key("Saturation"), 100, ini), 0, 200);
+        g_cfg.ccTemperature[v] = clamp(IniI("ColorCorrection", key("Temperature"), 0, ini), -100, 100);
     }
     g_cfg.disableCargoSway  = IniI("Camera", "DisableCargoShipSway", 0, ini);
     g_cfg.fieldOfView = IniI("Camera", "FieldOfView", 91, ini);
@@ -368,6 +376,14 @@ static void LoadConfig(const char* dir) {
     g_cfg.shoulderRedHue     = IniI("Gameplay", "ShoulderLightIdentifiedHue", 0, ini) & 0xFF;
     g_cfg.shoulderSaturation = IniI("Gameplay", "ShoulderLightSaturation", 0, ini) & 0xFF;
     g_cfg.shoulderVisibleLevel = IniI("Gameplay", "ShoulderLightVisibleLevel", 1, ini);
+    {
+        char hex[32];
+        GetPrivateProfileStringA("Gameplay", "GogglesLightColor", "Default", hex, sizeof hex, ini);
+        g_cfg.gogglesCustom = hex[0] && _stricmp(hex, "Default") != 0;
+        g_cfg.gogglesLightColor = g_cfg.gogglesCustom ? (DWORD)strtoul(hex, 0, 16) & 0xFFFFFF : 0x37FF4F;   // (RRGGBB, 0x too)
+    }
+    g_cfg.blacklistIndicators = IniI("Gameplay", "BlacklistIndicators", 0, ini);
+    g_cfg.skipPressAnyKey = IniI("Gameplay", "SkipPressAnyKeyToContinue", 0, ini);
     // EnableCustomDifficulties (older: EnableHardcoreDifficulty)
     g_cfg.customDifficulties = IniI("Gameplay", "EnableCustomDifficulties",
                                     IniI("Gameplay", "EnabledCustomDifficulties",
@@ -476,6 +492,7 @@ static void Loadout_OnPresent();    // loadout.inc
 static void Hardcore_OnLevelTick(void* level);   // hardcore.inc
 static void MinimalHud_Apply();     // minimal_hud.inc
 static void ApplyShoulderLight(void* level);   // shoulder_light.inc
+static void ApplySuitLights(void* level);      // shoulder_light.inc
 static void FirstPerson_BeforeActorTick(void* actor);         // first_person.inc
 static void FirstPerson_AfterActorTick(void* actor);          // first_person.inc
 static void FirstPerson_OnRenderTarget(IDirect3DDevice9* d, UINT w, UINT h);   // first_person.inc
@@ -483,6 +500,8 @@ static void FirstPerson_OnPresent();                          // first_person.in
 static void FirstPerson_InstallSaveHook();                    // first_person.inc
 static void FirstPerson_InstallCamHooks();                    // first_person.inc
 static void Shoulder_OnDraw(IDirect3DDevice9* d);   // shoulder_light.inc
+static bool Suit_BeginDraw(IDirect3DDevice9* d);   // shoulder_light.inc
+static void Suit_EndDraw(IDirect3DDevice9* d);
 static int Moon_Drawing();                         // seoul_moon.inc
 static int g_psSmokeDraw;                          // particle_sort.inc: a smoke draw (glow_fix.inc's mask)
 static void Moon_BeginDraw(IDirect3DDevice9* d);
@@ -1051,6 +1070,7 @@ static bool InstallGameHooks() {
     FirstPerson_InstallCamHooks();
     FirstPerson_InstallSaveHook();
     ApplyShoulderLightHooks();
+    ApplySkipPressAnyKey();
     ApplyMinimalHudHooks();
     ApplyMagmaKeyHook();
     ApplyDialogHooks();

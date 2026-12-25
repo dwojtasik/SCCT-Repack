@@ -25,7 +25,6 @@ CatSubtitles=SUBTITLES
 CatCamera=CAMERA
 CatColor=COLOR CORRECTION
 Gamma=GAMMA
-ColorVisionModes=APPLY TO VISION MODES
 Back=BACK
 CatSubtitleFont=SUBTITLES FONT
 CatVideoFont=VIDEO SUBTITLES FONT
@@ -67,6 +66,22 @@ DofCameras=DOF IN CAMERA VIEWS
 ShoulderLight=REACTIVE SHOULDER LIGHT
 FishEye=NO FISH-EYE VISION
 CargoSway=NO CARGO SHIP SWAY
+CatGameplay=GAMEPLAY
+GogglesColor=GOGGLES LIGHT COLOR
+ColorCustom=CUSTOM
+ColorTopaz=TOPAZ
+ColorVoronRed=VORON RED
+ColorNavy=NAVY
+ColorPink=PINK
+ColorViolet=VIOLET
+ColorWhite=WHITE
+ColorGold=GOLD
+ColorAmber=AMBER
+ColorGhostBlue=GHOST BLUE
+Indicators=BLACKLIST INDICATORS
+SkipPressKey=SKIP PRESS ANY KEY
+IndicatorsBlacklist=BLACKLIST
+IndicatorsInverted=INVERTED
 
 [Screenshot]
 ; The screenshot mode's panel (F2, EnableScreenshotMode).
