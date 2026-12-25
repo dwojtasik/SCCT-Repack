@@ -25,8 +25,8 @@ read from ``Remaster.ini``:
                 of the screen's resolution, 0 = the game's cubemaps)
                 (depth of field while aiming, in the camera views and in first person;
                 the game's MSAA kept where the driver can resolve its depth, else SMAA)
-    [ColorCorrection] ApplyToVisionModes (the normal view only by default), Exposure, Gamma,
-                Contrast, Saturation, Temperature (the 3D view, before the HUD)
+    [ColorCorrection] Exposure, Gamma, Contrast, Saturation, Temperature (the 3D view, before
+                the HUD), for the normal view and NightVision* / ThermalVision* / EMFVision*
     [Camera]    FieldOfView (player's field of view), DisableCargoShipSway / DisableFishEyeVision
     [Weapons]   Pistol/RifleAccuracyBase, Pistol/RifleMoveSpeedPenaltyMult,
                 Pistol/RifleReticleSettleMult
@@ -38,6 +38,8 @@ read from ``Remaster.ini``:
                 EnableOpsatStatistics (OPSAT MISSION STATISTICS page),
                 EnableOpsatCentering (OPSAT menu centered),
                 EnableReactiveShoulderLight, ShoulderLight* (shoulder light colours),
+                GogglesLightColor (RRGGBB), BlacklistIndicators (suit lights' colour, Blacklist indicators),
+                SkipPressAnyKeyToContinue (no key press after a level has loaded),
                 EnableCustomDifficulties (HARDCORE: EXPERT without saving; REALISTIC: + minimal HUD;
                 I AM A SPLINTER CELL: + first person),
                 MinimalHUD (reticle, interaction box and gadget selection only),
@@ -233,11 +235,10 @@ ReflectionQuality=50
 
 
 [ColorCorrection]
-; Colour correction of the 3D view (not the HUD, menus or subtitles); also on the REMASTERED
-; settings tab (COLOR CORRECTION). Every value neutral = no correction drawn.
-; 1 = also in the vision modes (night vision, thermal, EMF) and the goggles' camera views
-; 0 = the normal view only
-ApplyToVisionModes=0
+; Colour correction of the 3D view (not the HUD, menus or subtitles), for each view on its own:
+; the normal view (the keys below), night vision (NightVision*), thermal vision (ThermalVision*)
+; and EMF vision (EMFVision*); also on the REMASTERED settings tab (COLOR CORRECTION: the view
+; picked with the arrows under its picture). A view with every value neutral is not corrected.
 ; Brightness in EV: -2.0 (darker) - 2.0 (brighter), 0 = unchanged
 Exposure=0.0
 ; Mid-tones: -1.0 (darker) - 1.0 (brighter), 0 = unchanged
@@ -248,6 +249,24 @@ Contrast=100
 Saturation=100
 ; White balance: -100 (cold, blue) - 100 (warm, orange), 0 = unchanged
 Temperature=0
+; Night vision (the same values)
+NightVisionExposure=0.0
+NightVisionGamma=0.0
+NightVisionContrast=100
+NightVisionSaturation=100
+NightVisionTemperature=0
+; Thermal vision
+ThermalVisionExposure=0.0
+ThermalVisionGamma=0.0
+ThermalVisionContrast=100
+ThermalVisionSaturation=100
+ThermalVisionTemperature=0
+; EMF vision
+EMFVisionExposure=0.0
+EMFVisionGamma=0.0
+EMFVisionContrast=100
+EMFVisionSaturation=100
+EMFVisionTemperature=0
 
 
 [Camera]
@@ -347,6 +366,19 @@ ShoulderLightVisibleHue=30
 ShoulderLightIdentifiedHue=0
 ; 0 = full colour ... 255 = white
 ShoulderLightSaturation=0
+; Colour of Sam's goggle and suit lights as RRGGBB (as in the Widescreen Fix; also on the REMASTERED
+; settings tab, GAMEPLAY), the shoulder light too while the reactive shoulder light is not orange or
+; red. E.g. FFD437 topaz, FF3737 Voron red, 3766FF navy, FF3795 pink, B137FF violet, FFFFFF white,
+; F3FF37 gold, FF9937 amber, 37E0FF ghost blue.
+; Default = their own colour (green)
+GogglesLightColor=Default
+; Suit lights as in Splinter Cell: Blacklist, by how visible Sam is (the stealth meter):
+; 1 = bright in the shadows, the weaker the more visible he is; 2 = the other way round
+; 0 = original (not used on I AM A SPLINTER CELL)
+BlacklistIndicators=0
+; 1 = skip PRESS ANY KEY TO CONTINUE once a level has loaded (the level starts at once)
+; 0 = original
+SkipPressAnyKeyToContinue=0
 ; 1 = add three new game difficulties after EXPERT:
 ;     HARDCORE: EXPERT with saving turned off (no quick save, quick load, saves or
 ;     checkpoints; a failed mission restarts the level). Loading a save from the LOAD GAME
@@ -470,11 +502,10 @@ ReflectionQuality=50
 
 COLOR_CORRECTION_BLOCK = """
 [ColorCorrection]
-; Colour correction of the 3D view (not the HUD, menus or subtitles); also on the REMASTERED
-; settings tab (COLOR CORRECTION). Every value neutral = no correction drawn.
-; 1 = also in the vision modes (night vision, thermal, EMF) and the goggles' camera views
-; 0 = the normal view only
-ApplyToVisionModes=0
+; Colour correction of the 3D view (not the HUD, menus or subtitles), for each view on its own:
+; the normal view (the keys below), night vision (NightVision*), thermal vision (ThermalVision*)
+; and EMF vision (EMFVision*); also on the REMASTERED settings tab (COLOR CORRECTION: the view
+; picked with the arrows under its picture). A view with every value neutral is not corrected.
 ; Brightness in EV: -2.0 (darker) - 2.0 (brighter), 0 = unchanged
 Exposure=0.0
 ; Mid-tones: -1.0 (darker) - 1.0 (brighter), 0 = unchanged
@@ -485,6 +516,24 @@ Contrast=100
 Saturation=100
 ; White balance: -100 (cold, blue) - 100 (warm, orange), 0 = unchanged
 Temperature=0
+; Night vision (the same values)
+NightVisionExposure=0.0
+NightVisionGamma=0.0
+NightVisionContrast=100
+NightVisionSaturation=100
+NightVisionTemperature=0
+; Thermal vision
+ThermalVisionExposure=0.0
+ThermalVisionGamma=0.0
+ThermalVisionContrast=100
+ThermalVisionSaturation=100
+ThermalVisionTemperature=0
+; EMF vision
+EMFVisionExposure=0.0
+EMFVisionGamma=0.0
+EMFVisionContrast=100
+EMFVisionSaturation=100
+EMFVisionTemperature=0
 """
 
 CAMERA_PHYSICS_BLOCK = """
@@ -582,6 +631,19 @@ ShoulderLightVisibleHue=30
 ShoulderLightIdentifiedHue=0
 ; 0 = full colour ... 255 = white
 ShoulderLightSaturation=0
+; Colour of Sam's goggle and suit lights as RRGGBB (as in the Widescreen Fix; also on the REMASTERED
+; settings tab, GAMEPLAY), the shoulder light too while the reactive shoulder light is not orange or
+; red. E.g. FFD437 topaz, FF3737 Voron red, 3766FF navy, FF3795 pink, B137FF violet, FFFFFF white,
+; F3FF37 gold, FF9937 amber, 37E0FF ghost blue.
+; Default = their own colour (green)
+GogglesLightColor=Default
+; Suit lights as in Splinter Cell: Blacklist, by how visible Sam is (the stealth meter):
+; 1 = bright in the shadows, the weaker the more visible he is; 2 = the other way round
+; 0 = original (not used on I AM A SPLINTER CELL)
+BlacklistIndicators=0
+; 1 = skip PRESS ANY KEY TO CONTINUE once a level has loaded (the level starts at once)
+; 0 = original
+SkipPressAnyKeyToContinue=0
 ; 1 = add three new game difficulties after EXPERT:
 ;     HARDCORE: EXPERT with saving turned off (no quick save, quick load, saves or
 ;     checkpoints; a failed mission restarts the level). Loading a save from the LOAD GAME
@@ -1201,6 +1263,19 @@ ShoulderLightVisibleHue=30
 ShoulderLightIdentifiedHue=0
 ; 0 = full colour ... 255 = white
 ShoulderLightSaturation=0
+; Colour of Sam's goggle and suit lights as RRGGBB (as in the Widescreen Fix; also on the REMASTERED
+; settings tab, GAMEPLAY), the shoulder light too while the reactive shoulder light is not orange or
+; red. E.g. FFD437 topaz, FF3737 Voron red, 3766FF navy, FF3795 pink, B137FF violet, FFFFFF white,
+; F3FF37 gold, FF9937 amber, 37E0FF ghost blue.
+; Default = their own colour (green)
+GogglesLightColor=Default
+; Suit lights as in Splinter Cell: Blacklist, by how visible Sam is (the stealth meter):
+; 1 = bright in the shadows, the weaker the more visible he is; 2 = the other way round
+; 0 = original (not used on I AM A SPLINTER CELL)
+BlacklistIndicators=0
+; 1 = skip PRESS ANY KEY TO CONTINUE once a level has loaded (the level starts at once)
+; 0 = original
+SkipPressAnyKeyToContinue=0
 ; 1 = add three new game difficulties after EXPERT:
 ;     HARDCORE: EXPERT with saving turned off (no quick save, quick load, saves or
 ;     checkpoints; a failed mission restarts the level). Loading a save from the LOAD GAME
@@ -1338,6 +1413,25 @@ Statistics.svk=ŠTATISTIKY
                     + "; 1 = barely visible, 2 = partially, 3 = mostly, 4 = fully visible\n"
                     + "ShoulderLightVisibleLevel=1\n"
                     + text[m.end():])
+    if "EnableReactiveShoulderLight=" in text and "GogglesLightColor=" not in text:
+        m = re.search(r"(?m)^ShoulderLightSaturation=.*(?:\n|$)", text) or re.search(
+            r"(?m)^EnableReactiveShoulderLight=.*(?:\n|$)", text)
+        if m is not None:
+            end = m.end()
+            text = text[:end] + ("" if text[:end].endswith("\n") else "\n") + """; Colour of Sam's goggle and suit lights as RRGGBB (as in the Widescreen Fix; also on the REMASTERED
+; settings tab, GAMEPLAY), the shoulder light too while the reactive shoulder light is not orange or
+; red. E.g. FFD437 topaz, FF3737 Voron red, 3766FF navy, FF3795 pink, B137FF violet, FFFFFF white,
+; F3FF37 gold, FF9937 amber, 37E0FF ghost blue.
+; Default = their own colour (green)
+GogglesLightColor=Default
+; Suit lights as in Splinter Cell: Blacklist, by how visible Sam is (the stealth meter):
+; 1 = bright in the shadows, the weaker the more visible he is; 2 = the other way round
+; 0 = original (not used on I AM A SPLINTER CELL)
+BlacklistIndicators=0
+; 1 = skip PRESS ANY KEY TO CONTINUE once a level has loaded (the level starts at once)
+; 0 = original
+SkipPressAnyKeyToContinue=0
+""" + text[end:]
     text = re.sub(r"(?m)^ShoulderLightVisibleHue=(?:40|20)[ \t]*$", "ShoulderLightVisibleHue=30", text)   # old defaults
     text = text.replace("(0 = red, 40 = yellow, 85 = green", "(0 = red, 20 = orange, 40 = yellow, 85 = green")
     text = text.replace("turns yellow while he is visible", "turns orange while he is visible")
@@ -1641,6 +1735,8 @@ FixParticleSorting=1
 ; 0 = original
 FixMoonInNightVision=1
 """ + text[end:]
+    if "NightVisionExposure=" not in text:
+        text = _cc_vision_views(text)
     # [LocalizationKeys] is gone: the remaster's texts are in Localization\Remastered.<lang>
     while m := re.search(r"(?im)^\[LocalizationKeys\][ \t]*(?:\n|$)", text):
         nxt = re.search(r"(?m)^\[", text[m.end():])
@@ -1654,6 +1750,46 @@ FixMoonInNightVision=1
         text = text[: m.start()] + text[end:]
         text = text.rstrip("\n") + "\n"
     return _mods_section_first(text)
+
+
+_CC_KEYS = ("Exposure", "Gamma", "Contrast", "Saturation", "Temperature")
+_CC_VIEWS = (("NightVision", "Night vision (the same values)"), ("ThermalVision", "Thermal vision"),
+             ("EMFVision", "EMF vision"))
+
+
+def _cc_vision_views(text: str) -> str:
+    """[ColorCorrection] per view: ApplyToVisionModes (with its comment) replaced by the vision modes'
+    own keys, after Temperature. With ApplyToVisionModes=1 they take the normal view's values."""
+    sec = re.search(r"(?im)^\[ColorCorrection\][ \t]*\n", text)
+    if sec is None:
+        return text
+    nxt = re.search(r"(?m)^\[", text[sec.end():])
+    end = sec.end() + nxt.start() if nxt else len(text)
+    body = text[sec.end():end]
+    apply_all = re.search(r"(?m)^ApplyToVisionModes[ \t]*=[ \t]*1\b", body) is not None
+    values = {}
+    for key, default in zip(_CC_KEYS, ("0.0", "0.0", "100", "100", "0")):
+        m = re.search(rf"(?m)^{key}[ \t]*=[ \t]*(.*?)[ \t]*$", body)
+        values[key] = m.group(1) if apply_all and m and m.group(1) else default
+    body = body.replace(
+        "; Colour correction of the 3D view (not the HUD, menus or subtitles); also on the REMASTERED\n"
+        "; settings tab (COLOR CORRECTION). Every value neutral = no correction drawn.\n",
+        "; Colour correction of the 3D view (not the HUD, menus or subtitles), for each view on its own:\n"
+        "; the normal view (the keys below), night vision (NightVision*), thermal vision (ThermalVision*)\n"
+        "; and EMF vision (EMFVision*); also on the REMASTERED settings tab (COLOR CORRECTION: the view\n"
+        "; picked with the arrows under its picture). A view with every value neutral is not corrected.\n")
+    body = re.sub(r"(?m)^; 1 = also in the vision modes \(night vision, thermal, EMF\).*\n", "", body)
+    body = re.sub(r"(?m)^; 0 = the normal view only[ \t]*\n", "", body)
+    body = re.sub(r"(?m)^ApplyToVisionModes[ \t]*=.*(?:\n|$)", "", body)
+    block = "".join(f"; {label}\n" + "".join(f"{prefix}{key}={values[key]}\n" for key in _CC_KEYS)
+                    for prefix, label in _CC_VIEWS)
+    m = re.search(r"(?m)^Temperature[ \t]*=.*(?:\n|$)", body)
+    if m is not None:
+        at = m.end()
+        body = body[:at] + ("" if body[:at].endswith("\n") else "\n") + block + body[at:]
+    else:
+        body = body.rstrip("\n") + "\n" + block + "\n"
+    return text[: sec.end()] + body + text[end:]
 
 
 def _mods_section_first(text: str) -> str:

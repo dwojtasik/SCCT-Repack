@@ -25,8 +25,8 @@ CatSubtitles=FELIRATOK
 CatCamera=KAMERA
 CatColor=SZÍNKORREKCIÓ
 Gamma=GAMMA
-ColorVisionModes=LÁTÁSMÓDOKBAN IS
 Back=VISSZA
+Version=VERZIÓ
 CatSubtitleFont=FELIRATOK BETŰTÍPUSA
 CatVideoFont=VIDEÓK BETŰTÍPUSA
 FontButton=BETŰTÍPUS
@@ -67,6 +67,22 @@ DofCameras=MÉLYSÉGÉLESSÉG KAMERANÉZETBEN
 ShoulderLight=REAGÁLÓ VÁLLFÉNY
 FishEye=HALSZEMOPTIKA NÉLKÜL
 CargoSway=TEHERHAJÓ RINGATÁSA NÉLKÜL
+CatGameplay=JÁTÉKMENET
+GogglesColor=SZEMÜVEGFÉNY SZÍNE
+ColorCustom=EGYÉNI
+ColorTopaz=TOPÁZ
+ColorVoronRed=VORON VÖRÖS
+ColorNavy=TENGERÉSZKÉK
+ColorPink=RÓZSASZÍN
+ColorViolet=IBOLYA
+ColorWhite=FEHÉR
+ColorGold=ARANY
+ColorAmber=BOROSTYÁN
+ColorGhostBlue=SZELLEMKÉK
+Indicators=BLACKLIST JELZŐFÉNYEK
+SkipPressKey=NINCS VÁRÁS GOMBRA
+IndicatorsBlacklist=BLACKLIST
+IndicatorsInverted=FORDÍTOTT
 
 [Screenshot]
 ; The screenshot mode's panel (F2, EnableScreenshotMode).

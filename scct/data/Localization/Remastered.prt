@@ -25,8 +25,8 @@ CatSubtitles=LEGENDAS
 CatCamera=CÂMERA
 CatColor=CORREÇÃO DE COR
 Gamma=GAMA
-ColorVisionModes=APLICAR AOS MODOS DE VISÃO
 Back=VOLTAR
+Version=VERSÃO
 CatSubtitleFont=FONTE DAS LEGENDAS
 CatVideoFont=FONTE DOS VÍDEOS
 FontButton=FONTE
@@ -67,6 +67,22 @@ DofCameras=PROF. DE CAMPO NAS CÂMERAS
 ShoulderLight=LUZ DE OMBRO REATIVA
 FishEye=SEM EFEITO OLHO DE PEIXE
 CargoSway=SEM BALANÇO DO CARGUEIRO
+CatGameplay=JOGABILIDADE
+GogglesColor=COR DOS ÓCULOS
+ColorCustom=PERSONALIZADA
+ColorTopaz=TOPÁZIO
+ColorVoronRed=VERMELHO VORON
+ColorNavy=AZUL-MARINHO
+ColorPink=ROSA
+ColorViolet=VIOLETA
+ColorWhite=BRANCO
+ColorGold=DOURADO
+ColorAmber=ÂMBAR
+ColorGhostBlue=AZUL FANTASMA
+Indicators=INDICADORES DO BLACKLIST
+SkipPressKey=SEM ESPERAR UMA TECLA
+IndicatorsBlacklist=BLACKLIST
+IndicatorsInverted=INVERTIDOS
 
 [Screenshot]
 ; The screenshot mode's panel (F2, EnableScreenshotMode).

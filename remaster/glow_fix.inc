@@ -692,8 +692,10 @@ static HRESULT __stdcall H_DrawPrimitive(IDirect3DDevice9* d, D3DPRIMITIVETYPE t
 static HRESULT __stdcall H_DrawIndexedPrimitive(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT b, UINT mi, UINT nv, UINT si, UINT pc) {
     Shoulder_OnDraw(d);
     Refl_OnDraw(d);           // (reflections.inc: the materials' gloss)
+    const bool suit = Suit_BeginDraw(d);   // (shoulder_light.inc: the goggles colour)
     const HRESULT hr =
         MoonDraw(d, [&] { return GlowDraw(d, pc, [&] { return o_DrawIndexedPrimitive(d, t, b, mi, nv, si, pc); }); });
+    if (suit) Suit_EndDraw(d);
     if (g_psSmokeDraw && !g_internal) SmokeMirror(d, [&] { o_DrawIndexedPrimitive(d, t, b, mi, nv, si, pc); });
     if (Refl_ProbeBegin(d)) { o_DrawIndexedPrimitive(d, t, b, mi, nv, si, pc); Refl_ProbeEnd(d); }   // (reflections.inc: the planes)
     return hr;

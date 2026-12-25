@@ -1,16 +1,17 @@
 // ------------------------------------------------------------------------------------------------
 // color_correction.inc - [ColorCorrection]: exposure, gamma, contrast, saturation and white balance
-// (temperature) of the 3D view (always on).
+// (temperature) of the 3D view (always on), for each view on its own.
 //
 // At the end of the 3D scene (dof.inc H_DofScene: after the depth of field, before the HUD, the
 // menus and the subtitles), the scene is copied (StretchRect: resolved where the game draws with
-// MSAA) and drawn back over itself through the colour pass. In the normal view only, unless
-// ApplyToVisionModes (night vision, thermal, EMF, and the goggles' camera views: the controller's
-// RendMap). Off when every value is neutral (no pass at all). The values: Remaster.ini, also the
-// REMASTERED tab's COLOR CORRECTION page (settings_page.inc: in effect from the next frame).
+// MSAA) and drawn back over itself through the colour pass, with the values of the view drawn (the
+// controller's RendMap: normal, night vision, thermal, EMF; any other view is not corrected). Off
+// when the view's values are all neutral (no pass at all). The values: Remaster.ini (the normal
+// view's keys, NightVision*, ThermalVision*, EMFVision*), also the REMASTERED tab's COLOR
+// CORRECTION page (settings_page.inc: in effect from the next frame).
 // ------------------------------------------------------------------------------------------------
 
-static const int CC_RENDMAP_NORMAL = 5;   // PlayerController.RendMap: the normal view
+static const int CC_RENDMAP[4] = {5, 11, 10, 42};   // PlayerController.RendMap of the CC_VIEW_* views
 
 static const char* HLSL_COLOR_CORRECTION =
     // s0 = the scene. c0 = (exposure gain, contrast, saturation, gamma exponent), c1 = (temperature, -, -, -).
@@ -35,24 +36,34 @@ static struct {
     IDirect3DSurface9* copySurf;
     UINT w, h;
     D3DFORMAT fmt;
-    int normalView;          // the view drawn now is the normal view (Cc_OnView)
+    int view;                // CC_VIEW_* of the view drawn now (Cc_OnView); -1: another, not corrected
     int failed;              // the shader could not be made: off
 } g_cc;
 
-static bool CcNeutral() {
-    return g_cfg.ccExposure == 0 && g_cfg.ccGamma == 0 && g_cfg.ccContrast == 100 && g_cfg.ccSaturation == 100 &&
-           g_cfg.ccTemperature == 0;
+static bool CcNeutral(int v) {
+    return g_cfg.ccExposure[v] == 0 && g_cfg.ccGamma[v] == 0 && g_cfg.ccContrast[v] == 100 &&
+           g_cfg.ccSaturation[v] == 100 && g_cfg.ccTemperature[v] == 0;
 }
 
 // H_FpCalcView site 0 (first_person.inc): every drawn frame, before the scene.
 static void Cc_OnView(void* ctrl) {
     static void* s_cls;
     static int s_rendOff = -1;
-    g_cc.normalView = 1;
+    g_cc.view = CC_VIEW_NORMAL;
     if (!ctrl || !ObjPtrOk(ctrl)) return;
     void* cls = *(void**)((BYTE*)ctrl + 0x24);
     if (cls != s_cls) { s_cls = cls; s_rendOff = BhPropOffset(ctrl, L"RendMap", L"IntProperty"); }
-    g_cc.normalView = s_rendOff <= 0 || *(int*)((BYTE*)ctrl + s_rendOff) == CC_RENDMAP_NORMAL;
+    if (s_rendOff <= 0) return;
+    const int rm = *(int*)((BYTE*)ctrl + s_rendOff);
+    g_cc.view = -1;
+    for (int v = 0; v < 4; v++)
+        if (rm == CC_RENDMAP[v]) g_cc.view = v;
+    static int s_seen[8], s_seenN;                     // (each such view logged once)
+    if (g_cc.view >= 0 || s_seenN >= 8) return;
+    for (int i = 0; i < s_seenN; i++)
+        if (s_seen[i] == rm) return;
+    s_seen[s_seenN++] = rm;
+    RLog("color correction: view RendMap %d not corrected", rm);
 }
 
 static void Cc_OnRelease(bool keepShaders) {
@@ -186,8 +197,8 @@ static void Cc_DrawPreview(IDirect3DDevice9* d, UINT sw, UINT sh, int view, floa
 
 // dof.inc H_DofScene: the 3D scene is done (after the depth of field) in the target bound now.
 static void Cc_SceneEnd() {
-    if (g_internal || g_cc.failed || CcNeutral()) return;
-    if (!g_cfg.ccVision && !g_cc.normalView) return;
+    const int view = g_cc.view;
+    if (g_internal || g_cc.failed || view < 0 || view > 3 || CcNeutral(view)) return;
     IDirect3DDevice9* d = g_dof.dev ? g_dof.dev : g_b.dev;
     if (!d || !Common_Ensure(d)) return;
     IDirect3DSurface9 *rt = 0, *bb = 0, *ds = 0;
@@ -224,7 +235,8 @@ static void Cc_SceneEnd() {
     g_b.sb->Capture();
     SetCommonState(d);
     float c[8];
-    CcConstants(c, g_cfg.ccExposure, g_cfg.ccGamma, g_cfg.ccContrast, g_cfg.ccSaturation, g_cfg.ccTemperature);
+    CcConstants(c, g_cfg.ccExposure[view], g_cfg.ccGamma[view], g_cfg.ccContrast[view], g_cfg.ccSaturation[view],
+                g_cfg.ccTemperature[view]);
     d->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_POINT);
     d->SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
     const HRESULT hr = Pass(rt, td.Width, td.Height, g_cc.ps, g_cc.copy, 0, c, 2);

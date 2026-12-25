@@ -25,8 +25,8 @@ CatSubtitles=UNTERTITEL
 CatCamera=KAMERA
 CatColor=FARBKORREKTUR
 Gamma=GAMMA
-ColorVisionModes=AUCH IN DEN SICHTMODI
 Back=ZURÜCK
+Version=VERSION
 CatSubtitleFont=UNTERTITELSCHRIFT
 CatVideoFont=SCHRIFT DER VIDEOS
 FontButton=SCHRIFT
@@ -67,6 +67,22 @@ DofCameras=TIEFENSCHÄRFE IN KAMERAANSICHTEN
 ShoulderLight=REAKTIVE SCHULTERLAMPE
 FishEye=KEIN FISCHAUGENEFFEKT
 CargoSway=KEIN SCHWANKEN DES FRACHTERS
+CatGameplay=GAMEPLAY
+GogglesColor=FARBE DER BRILLENLICHTER
+ColorCustom=EIGENE
+ColorTopaz=TOPAS
+ColorVoronRed=VORON-ROT
+ColorNavy=MARINEBLAU
+ColorPink=PINK
+ColorViolet=VIOLETT
+ColorWhite=WEISS
+ColorGold=GOLD
+ColorAmber=BERNSTEIN
+ColorGhostBlue=GEISTERBLAU
+Indicators=BLACKLIST-INDIKATOREN
+SkipPressKey=OHNE WARTEN AUF TASTE
+IndicatorsBlacklist=BLACKLIST
+IndicatorsInverted=UMGEKEHRT
 
 [Screenshot]
 ; The screenshot mode's panel (F2, EnableScreenshotMode).

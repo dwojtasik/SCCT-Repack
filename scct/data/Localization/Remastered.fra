@@ -25,8 +25,8 @@ CatSubtitles=SOUS-TITRES
 CatCamera=CAMÉRA
 CatColor=CORRECTION DES COULEURS
 Gamma=GAMMA
-ColorVisionModes=APPLIQUER AUX MODES DE VISION
 Back=RETOUR
+Version=VERSION
 CatSubtitleFont=POLICE SOUS-TITRES
 CatVideoFont=POLICE DES VIDÉOS
 FontButton=POLICE
@@ -67,6 +67,22 @@ DofCameras=PROF. DE CHAMP DES CAMÉRAS
 ShoulderLight=LAMPE D'ÉPAULE RÉACTIVE
 FishEye=SANS EFFET FISH-EYE
 CargoSway=SANS ROULIS DU CARGO
+CatGameplay=JOUABILITÉ
+GogglesColor=COULEUR DES LUNETTES
+ColorCustom=PERSONNALISÉE
+ColorTopaz=TOPAZE
+ColorVoronRed=ROUGE VORON
+ColorNavy=BLEU MARINE
+ColorPink=ROSE
+ColorViolet=VIOLET
+ColorWhite=BLANC
+ColorGold=OR
+ColorAmber=AMBRE
+ColorGhostBlue=BLEU SPECTRAL
+Indicators=INDICATEURS STYLE BLACKLIST
+SkipPressKey=SANS ATTENDRE UNE TOUCHE
+IndicatorsBlacklist=BLACKLIST
+IndicatorsInverted=INVERSÉS
 
 [Screenshot]
 ; The screenshot mode's panel (F2, EnableScreenshotMode).

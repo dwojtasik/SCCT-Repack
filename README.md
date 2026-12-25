@@ -77,6 +77,7 @@ With use of SCCT-Repack I was able to prepare some quality improvements for Spli
 
 - REMASTER tab in the game settings menu (with Enhanced SCCT: second tab row, next to ENHANCED; without it: the fourth tab of the first row). SAVE writes `Remaster.ini` and applies the changes at once. Some settings stay in `Remaster.ini` only.
   - The remaster's own texts (new menu entries, the REMASTER page) are translated for every supported language in `System\Localization\Remastered.<lang>` (UTF-8, `Key=Text`; a missing key falls back to `Remastered.int`).
+  - Its sections: GAMEPLAY (goggles light colour, Blacklist indicators, reactive shoulder light, skip PRESS ANY KEY), SUBTITLES, CAMERA and COLOR CORRECTION.
 - Customizable dialog subtitles overlay for all supported languages (`DisplayDialogs=1` in `Remaster.ini`).
   - Conversation lines are displayed at the bottom of the screen, synced to the spoken audio.
   - Configurable speaker name display, text language, color, size, position and backdrop.
@@ -95,7 +96,7 @@ https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
   - Can be enabled in TPP and FPP views while aiming (`ApplyDoFToAiming` in `Remaster.ini`) and in the camera views - EEV, sticky cameras and the optic cable (`ApplyDoFToCameras`).
   - With MSAA on, the scene keeps it: the game's multisampled depth is resolved for the blur (NvAPI on NVIDIA, RESZ on AMD / Intel). Where the driver cannot do that, the scene is drawn without MSAA while depth of field is on and [SMAA](https://github.com/iryoku/smaa) (1x, Ultra preset, edges found from both colour and depth) anti-aliases it instead.
 - Configurable field of view (`FieldOfView` in `Remaster.ini`: horizontal degrees on a 16:9 screen, 70 - 120, the game's own is 91 - 75 at 4:3, widened by Enhanced SCCT; also in the REMASTER settings tab). Zooming (binoculars, sniper scope) still works.
-- Colour correction of the 3D view (`[ColorCorrection]` in `Remaster.ini`, also on the REMASTER settings tab): exposure, gamma, contrast, saturation and temperature, before the HUD, menus and subtitles. The normal view only by default; `ApplyToVisionModes=1` also corrects night vision, thermal, EMF and the goggles' camera views.
+- Colour correction of the 3D view (`[ColorCorrection]` in `Remaster.ini`, also on the REMASTER settings tab): exposure, gamma, contrast, saturation and temperature, before the HUD, menus and subtitles. Each view has its own values: the normal view, night vision (`NightVision*`), thermal vision (`ThermalVision*`) and EMF vision (`EMFVision*`); on the settings page the arrows under the preview picture pick the view to set.
 - Real reflections on flat ground surfaces: wet ground, puddles, pools and polished floors that showed the game's baked cubemaps reflect the scene around them. Their resolution is `ReflectionQuality` in `[Effects]` (100 / 75 / 50 / 25 % of the screen's, default 50).
 - Option to disable cargo ship camera sway (to do that set `DisableCargoShipSway=1` in `Remaster.ini`).
 - Option to disable the fish-eye warp effect (to do that set `DisableFishEyeVision=1` in `Remaster.ini`).
@@ -116,6 +117,9 @@ https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
 - Seoul 2's moon in night vision (`FixMoonInNightVision` in `Remaster.ini`): the moon in Seoul 2's night sky also shows in night vision, with a soft glow around it.
 - Seoul 2 as its own mission: once Bathhouse is unlocked, the mission list shows SEOUL 2 after SEOUL. It will start with all objectives from Seoul 1 filled and ghost statistics.
 - Reactive shoulder light (`EnableReactiveShoulderLight` in `Remaster.ini`), as in Double Agent v1: the radio light on Sam's shoulder keeps its colour while he is hidden, turns yellow while he is lit enough for the guards to see him and red once he has been identified as an intruder, an alarm has been raised or a body has been found (the statistics that lower the mission rating). Red stays until the end of the level. Not used on I AM A SPLINTER CELL.
+- Goggles light colour (`GogglesLightColor` in `Remaster.ini`, also on the REMASTER tab's GAMEPLAY page), as in ThirteenAG's Widescreen Fix: Sam's goggle and suit lights in any colour instead of green (`Default` or RRGGBB; on the page: DEFAULT, CUSTOM or one of the Widescreen Fix's colours - topaz, Voron red, navy, pink, violet, white, gold, amber, ghost blue - which sets CUSTOM's R, G, B sliders, with the three goggle lights shown in that colour; moving a slider picks CUSTOM) (the shoulder light too while the reactive shoulder light is not orange or red).
+- Blacklist indicators (`BlacklistIndicators` in `Remaster.ini`), as in the Widescreen Fix: the suit lights glow in the shadows and fade the more visible Sam is, as in Splinter Cell: Blacklist (`2`: the other way round). Not used on I AM A SPLINTER CELL.
+- Option to skip PRESS ANY KEY TO CONTINUE once a level has loaded (`SkipPressAnyKeyToContinue` in `Remaster.ini`), as in the Widescreen Fix.
 - Minimal HUD (`MinimalHUD` in `Remaster.ini`): only the reticle, the interaction box (top right), mission countdowns and the gadget selection while Ctrl is held stay on screen.
 - Added proper first person camera mode for whole game.
   - All Sam's actions were verified in FPP view and updated for immersive feel.
@@ -153,6 +157,7 @@ https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
     - limited OCP charges to 5
     - mission statistics in OPSAT are disabled
     - reactive shoulder light is disabled (the light keeps its own colour)
+    - Blacklist indicators are disabled
 
 Modification was tested on Steam and Ubisoft Connect version but should work with any DRM version.
 

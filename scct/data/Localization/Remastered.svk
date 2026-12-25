@@ -25,8 +25,8 @@ CatSubtitles=TITULKY
 CatCamera=KAMERA
 CatColor=KOREKCIA FARIEB
 Gamma=GAMA
-ColorVisionModes=POUŽIŤ AJ V REŽIMOCH VIDENIA
 Back=SPÄŤ
+Version=VERZIA
 CatSubtitleFont=PÍSMO TITULKOV
 CatVideoFont=PÍSMO VIDEÍ
 FontButton=PÍSMO
@@ -67,6 +67,22 @@ DofCameras=HĹBKA OSTROSTI V KAMERÁCH
 ShoulderLight=REAKTÍVNE SVETLO NA PLECI
 FishEye=BEZ EFEKTU RYBIEHO OKA
 CargoSway=BEZ HOJDANIA NÁKLADNEJ LODE
+CatGameplay=HRATEĽNOSŤ
+GogglesColor=FARBA SVETIEL OKULIAROV
+ColorCustom=VLASTNÁ
+ColorTopaz=TOPÁZOVÁ
+ColorVoronRed=VORONSKÁ ČERVENÁ
+ColorNavy=NÁMORNÍCKA MODRÁ
+ColorPink=RUŽOVÁ
+ColorViolet=FIALOVÁ
+ColorWhite=BIELA
+ColorGold=ZLATÁ
+ColorAmber=JANTÁROVÁ
+ColorGhostBlue=PRÍZRAČNE MODRÁ
+Indicators=INDIKÁTORY AKO V BLACKLIST
+SkipPressKey=BEZ ČAKANIA NA KLÁVES
+IndicatorsBlacklist=BLACKLIST
+IndicatorsInverted=OBRÁTENE
 
 [Screenshot]
 ; The screenshot mode's panel (F2, EnableScreenshotMode).
