@@ -21,7 +21,7 @@
 #include <string.h>
 #include <wchar.h>
 
-#define REMASTER_VERSION "2.1.3"   // (also remaster.rc, Remaster_Version, scct/__init__.py)
+#define REMASTER_VERSION "2.1.5"   // (also remaster.rc, Remaster_Version, scct/__init__.py)
 
 // ------------------------------------------------------------------------------------------------
 // Config
@@ -1156,7 +1156,7 @@ static bool InstallGameHooks() {
 // Exports
 // ------------------------------------------------------------------------------------------------
 // Identifies the DLL (remaster_patch_exe checks for it before replacing / removing AVIFIL32.dll).
-extern "C" int Remaster_Version() { return 20103; }   // 2.1.3
+extern "C" int Remaster_Version() { return 20105; }   // 2.1.5
 
 // The Windows AVIFIL32.dll imports msvfw32.dll and msacm32.dll; mods such as Ultimate ASI Loader
 // (widescreen fix) are installed under those names next to the EXE. Import them too, so they are
