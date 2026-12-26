@@ -98,6 +98,7 @@ static void ResetTextLanguage();        // lang_fallback.inc
 static void ApplyLocFontsLive();        // fonts.inc
 static void UiReloadLanguage(void* menus, const char* oldLang);   // ui_reload.inc
 static void LoadedAudioLanguage(char* out, int n);
+static void FileHookOwners(char* out, int n);   // lang_fallback.inc
 static void RsSetFishEye(int off);
 
 // ---------------------------------------------------------------------------- the menu file
@@ -1632,7 +1633,16 @@ static void RsInitialise(void* controller) {
     void* menus = RsField<void*>(controller, 0);
     if (!menus) return;
     void* pkg = ((RsGetPackageFn)(*(DWORD**)menus)[0x34 / 4])(menus, "options_PC");
-    if (!pkg || !((RsFindFn)VA(RS_FUNC_FIND_AREA))(pkg, MgCrc("P_RemasteredSettings"))) return;
+    if (!pkg || !((RsFindFn)VA(RS_FUNC_FIND_AREA))(pkg, MgCrc("P_RemasteredSettings"))) {
+        static int s_told;
+        if (pkg && !g_rsMenuPath[0] && !s_told++) {   // (the menu file never came past the remaster's hooks)
+            char owners[512];
+            FileHookOwners(owners, sizeof owners);
+            RLog("settings page: the options menu was read without the remaster seeing it, no REMASTER tab (%s)",
+                 owners[0] ? owners : "its file hooks in place");
+        }
+        return;
+    }
     RsHandler& h = g_rsHandlers[controller];
     if (h.menus != menus) {
         h.menus = menus;
