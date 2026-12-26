@@ -32,6 +32,8 @@ from scct.installer.components import (
     STATUS_SAMPLES,
     GROUP_ORDER,
     GROUP_TITLES,
+    GROUP_VIDEO,
+    VIDEO_QUALITIES,
     Catalog,
     Component,
     RunOptions,
@@ -43,6 +45,7 @@ from scct.installer.components import (
     initial_catalog,
     load_remote,
     probe_sizes,
+    video_pack,
 )
 from scct.installer.locate import EXE_NAME, find_installs_labeled, game_root_from_exe, is_game_root
 from scct.installer.state import InstallState
@@ -129,6 +132,10 @@ class Row:
         self.comp, self.var, self.check, self.size, self.disk, self.status = comp, var, check, size, disk, status
         self.touched = False  # the user changed the checkbox
         self.text: ttk.Label | None = None
+        self.cell: ttk.Frame | None = None
+
+    def widgets(self) -> list:
+        return [self.cell, self.size, self.disk, self.status]
 
 
 class InstallerApp:
@@ -157,6 +164,9 @@ class InstallerApp:
         self.game_var = tk.StringVar()
         self.game_paths: dict[str, Path] = {}  # combobox text -> game folder
         self.all_var = tk.BooleanVar(value=False)
+        self.quality_var = tk.StringVar(value=VIDEO_QUALITIES[0])   # the video packs shown (4K / 1080p)
+        self.quality_touched = False
+        self.quality_radios: list[ttk.Radiobutton] = []
         self.keep_var = tk.BooleanVar(value=keep_downloads)
         self._build()
         self.root.after(100, self._poll)
@@ -308,6 +318,8 @@ class InstallerApp:
             self.game_info.pack_forget()
         if self.catalog is not None:
             apply_state(self.catalog, self.state)
+            self._default_quality()
+            self._show_quality()
             self._refresh_rows(reset_checks="all")
 
     def game_dir(self) -> Path | None:
@@ -327,16 +339,55 @@ class InstallerApp:
         probe_sizes(cat, lambda c: self.q.put(("probe", c)))
         self.q.put(("probe_done",))
 
+    def _default_quality(self) -> bool:
+        """Until the user picks one: the video quality installed before (else 4K). True when it changed."""
+        if self.quality_touched or self.catalog is None or self.state is None:
+            return False
+        quality = self.catalog.installed_video_quality(self.state) or VIDEO_QUALITIES[0]
+        if quality == self.quality_var.get():
+            return False
+        self.quality_var.set(quality)
+        return True
+
+    def _on_quality(self) -> None:
+        """The other quality's video packs in place of these, each ticked as its namesake was."""
+        self.quality_touched = True
+        shown = self.quality_var.get()
+        ticks = {video_pack(row.comp.key): row.var.get() for row in self.rows
+                 if row.comp.group == GROUP_VIDEO and row.comp.quality != shown and row.touched}
+        for row in self.rows:
+            if row.comp.group == GROUP_VIDEO and row.comp.quality == shown and video_pack(row.comp.key) in ticks:
+                row.var.set(ticks[video_pack(row.comp.key)])
+                row.touched = True
+        self._show_quality()
+        self._update_summary()
+
+    def _show_quality(self) -> None:
+        """The chosen quality's video rows in their places, the other quality's taken out (both are
+        built, each pair of packs in one grid row: switching only swaps them)."""
+        for row in self.rows:
+            if row.comp.group == GROUP_VIDEO:
+                for w in row.widgets():
+                    if self._shown(row.comp):
+                        w.grid()
+                    else:
+                        w.grid_remove()
+
+    def _shown(self, comp: Component) -> bool:
+        return comp.group != GROUP_VIDEO or comp.quality == self.quality_var.get()
+
     def _show_catalog(self, cat: Catalog) -> None:
         """Build (or rebuild) the component rows; ticks the user changed are kept."""
         self.catalog = cat
         kept = {row.comp.key: row.var.get() for row in self.rows if row.touched}
         if self.state is not None:
             apply_state(cat, self.state)
+            self._default_quality()
         inner = self.list.inner
         for child in inner.winfo_children():
             child.destroy()
         self.rows = []
+        self.quality_radios = []
         # The file column takes the free space; size and status columns have a fixed width,
         # the status one measured from the longest status text, so it ends at the right edge.
         # Status labels request no width, so status changes never move the columns.
@@ -358,11 +409,24 @@ class InstallerApp:
             comps = [c for c in cat.by_group(group) if not c.hidden]
             if not comps:
                 continue
-            ttk.Label(inner, text=GROUP_TITLES[group], font=("Segoe UI", 10, "bold")).grid(
-                row=r, column=0, columnspan=4, sticky="w", pady=(10 if r > 2 else 6, 2)
-            )
+            head = ttk.Frame(inner)
+            head.grid(row=r, column=0, columnspan=4, sticky="w", pady=(10 if r > 2 else 6, 2))
+            ttk.Label(head, text=GROUP_TITLES[group], font=("Segoe UI", 10, "bold")).pack(side="left")
+            if group == GROUP_VIDEO:   # one quality's packs at a time
+                for quality in VIDEO_QUALITIES:
+                    radio = ttk.Radiobutton(
+                        head, text=quality, value=quality, variable=self.quality_var, command=self._on_quality
+                    )
+                    radio.pack(side="left", padx=(16 if quality == VIDEO_QUALITIES[0] else 4, 0))
+                    if self.runner is not None:
+                        radio.state(["disabled"])
+                    self.quality_radios.append(radio)
             r += 1
+            first = r
+            places: dict[str, int] = {}   # a video pack's grid row, the same for both qualities
             for comp in comps:
+                if group == GROUP_VIDEO:
+                    r = places.setdefault(video_pack(comp.key), first + len(places))
                 var = tk.BooleanVar(value=kept.get(comp.key, comp.default))
                 # Checkbox + separate text label; clicking the text toggles the checkbox.
                 cell = ttk.Frame(inner)
@@ -381,11 +445,14 @@ class InstallerApp:
                 if not comp.available:
                     check.state(["disabled"])
                 row = Row(comp, var, check, size, disk, status)
-                row.text = text
+                row.text, row.cell = text, cell
                 row.touched = comp.key in kept
                 check.configure(command=lambda rw=row: self._on_check(rw))
                 self.rows.append(row)
                 r += 1
+            if group == GROUP_VIDEO:
+                r = first + len(places)
+        self._show_quality()
         self.install_btn.configure(state="normal" if cat.loaded and self.runner is None else "disabled")
         self._update_summary()
 
@@ -406,7 +473,7 @@ class InstallerApp:
     def _toggle_all(self) -> None:
         val = self.all_var.get()
         for row in self.rows:
-            if row.comp.available:
+            if row.comp.available and self._shown(row.comp):
                 row.var.set(val)
                 row.touched = True
         self._update_summary()
@@ -431,33 +498,36 @@ class InstallerApp:
         """Components to install (tied parts included, up-to-date tied parts skipped)."""
         out: list[Component] = []
         for row in self.rows:
-            if row.var.get() and row.comp.available:
+            if row.var.get() and row.comp.available and self._shown(row.comp):
                 out += row.comp.to_install()
         return out
 
-    def _patch_installed(self) -> bool:
-        """True when splintercell3.exe already has the large UMD patch (checked in the EXE)."""
-        return self.catalog is not None and self.catalog.exe_patched
-
     def _apply_dependencies(self) -> None:
-        """UMD Remastered needs the EXE patch: without the patch ticked (and not installed
-        before) the UMD checkbox is cleared and locked. The patch alone is allowed."""
-        rows = {row.comp.key: row for row in self.rows}
-        umd, patch = rows.get("umd"), rows.get("patch_exe")
-        if umd is None or not umd.comp.available or self.runner is not None:
+        """A checkbox that needs another part: without that part ticked (and not installed
+        before) it is cleared and locked. UMD Remastered needs the large UMD patch (the patch
+        alone is allowed); Localization needs the Remaster patch."""
+        if self.runner is not None or self.catalog is None:
             return
-        allowed = (patch is not None and patch.var.get()) or self._patch_installed()
-        if allowed:
-            umd.check.state(["!disabled"])
-            umd.status.configure(text=fit(umd.comp.status, self.status_px))
-        else:
-            umd.var.set(False)
-            umd.check.state(["disabled"])
-            umd.status.configure(text=fit("needs the large UMD patch ticked", self.status_px))
+        rows = {row.comp.key: row for row in self.rows}
+
+        def _require(key: str, need: str, installed: bool, why: str) -> None:
+            row, other = rows.get(key), rows.get(need)
+            if row is None or not row.comp.available:
+                return
+            if (other is not None and other.var.get()) or installed:
+                row.check.state(["!disabled"])
+                row.status.configure(text=fit(row.comp.status, self.status_px))
+            else:
+                row.var.set(False)
+                row.check.state(["disabled"])
+                row.status.configure(text=fit(why, self.status_px))
+
+        _require("umd", "patch_exe", self.catalog.exe_patched, "needs the large UMD patch ticked")
+        _require("localization", "remaster", self.catalog.remaster_installed, "needs the Remaster patch ticked")
 
     def _update_summary(self) -> None:
         self._apply_dependencies()
-        avail = [row for row in self.rows if row.comp.available]
+        avail = [row for row in self.rows if row.comp.available and self._shown(row.comp)]
         self.all_var.set(bool(avail) and all(row.var.get() for row in avail))
         sel = self.selected()
         total = sum(c.size or 0 for c in sel)
@@ -540,6 +610,8 @@ class InstallerApp:
         self.game_box.configure(state="disabled" if running else "readonly")
         self.all_check.state(["disabled"] if running else ["!disabled"])
         self.keep_check.state(["disabled"] if running else ["!disabled"])
+        for radio in self.quality_radios:
+            radio.state(["disabled"] if running else ["!disabled"])
         for row in self.rows:
             if row.comp.available:
                 row.check.state(["disabled"] if running else ["!disabled"])

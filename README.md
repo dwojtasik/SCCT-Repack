@@ -49,7 +49,7 @@ With use of SCCT-Repack I was able to prepare some quality improvements for Spli
   - Possibly also solves issues with NPC pathfinding on high FPS.
 - Alt-tab / resolution change resets the Direct3D device instead of recreating it, so the Shader Model 3 shaders are not cached again ("Caching shaders").
 - Bink videos support up to 4K (stock is 640×480).
-  - 4K upscaled Bink videos are available in installer and described in [installation details](#installation-of-remastered-version).
+  - Upscaled Bink videos (4K or 1080p) are available in installer and described in [installation details](#installation-of-remastered-version).
 - Localization support (includes all retail and fan translations).
   - You can pick separate languages for in-game text, audio and subtitles (`[Localization]` options in `Remaster.ini`).
   - Custom fonts are supported.
@@ -190,10 +190,10 @@ Modification was tested on Steam and Ubisoft Connect version but should work wit
   - [Enhanced SCCT](https://github.com/Joshhhuaaa/EnhancedSCCT) - A major patch for Splinter Cell: Chaos Theory, fixing bugs and adding gameplay improvements.
   - Remastered and large UMD files support patches from this repository.
   - `UMD_Remastered.zip` with updated static meshes, textures and synced vertex streams in *.SCL levels.
-  - `Localization.zip` with all translations, custom fonts and transcripts for the game.
+  - `Localization.zip` with all translations, custom fonts and transcripts for the game (with the remaster patch only: ticked, or installed before).
   - Audio files for your selected languages.
-  - 4K AI upscaled BINK Videos:
-    - 4K 60FPS story videos with all language tracks, upscaled with [FlashVSR+](https://github.com/OpenImagingLab/FlashVSR_Plus) and interpolated with [Practical-RIFE](https://github.com/hzwer/practical-rife).
+  - AI upscaled BINK Videos, in 4K or 1080p (picked above the list of videos; both replace the same game videos, 1080p packs are smaller):
+    - 4K / 1080p 60FPS story videos with all language tracks, upscaled with [FlashVSR+](https://github.com/OpenImagingLab/FlashVSR_Plus) and interpolated with [Practical-RIFE](https://github.com/hzwer/practical-rife).
     <p align="center">
       <a href="https://dwojtasik.github.io/SliderCompareHtml/?l_img=https://raw.githubusercontent.com/dwojtasik/SliderCompareHtml/refs/heads/main/assets/SCCT-Repack/bink_lq.jpg&l_label=Original&r_img=https://raw.githubusercontent.com/dwojtasik/SliderCompareHtml/refs/heads/main/assets/SCCT-Repack/bink_hq.jpg&r_label=4K Upscaled">
         <img src="https://github.com/dwojtasik/SliderCompareHtml/blob/main/assets/SCCT-Repack/4k_bink.gif?raw=true" width="80%">
@@ -202,15 +202,15 @@ Modification was tested on Steam and Ubisoft Connect version but should work wit
       <b>Story videos comparison (click for slider comparison)</b>
     </p>
 
-    - 4K 30FPS training videos with all language tracks and widescreen support.
-    - 4K 30FPS menu background videos (solo & coop) with widescreen support.
+    - 4K / 1080p 30FPS training videos with all language tracks and widescreen support.
+    - 4K / 1080p 30FPS menu background videos (solo & coop) with widescreen support.
     <p align="center">
       <img src="https://github.com/dwojtasik/SliderCompareHtml/blob/main/assets/SCCT-Repack/4k_bink_support.gif?raw=true" width="80%">
       <br>
       <b>Menu background videos comparison</b>
     </p>
 
-    - 4K 30FPS menu videos (logos, intro, credits) with widescreen support.
+    - 4K / 1080p 30FPS menu videos (logos, intro, credits) with widescreen support.
 
 ### Remastered visuals **(click in table to open slider view)**
 

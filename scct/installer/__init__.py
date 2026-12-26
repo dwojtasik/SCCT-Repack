@@ -7,7 +7,7 @@ Single-file installer for Splinter Cell: Chaos Theory Remastered.
 
 Finds the game, then downloads and installs Enhanced SCCT, the EXE patch and
 the remaster (GitHub releases), and the localization, optional audio, the
-remastered UMD and optional 4K Bink videos (the download server).
+remastered UMD and optional Bink videos, 4K or 1080p (the download server).
 
 :copyright: (c) 2026 by Dominik Wojtasik.
 :license: MIT, see LICENSE for more details.

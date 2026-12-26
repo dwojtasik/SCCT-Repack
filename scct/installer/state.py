@@ -83,6 +83,11 @@ class InstallState:
         self.components[key] = entry
         self.save()
 
+    def forget(self, key: str) -> None:
+        """Drop a component's record (its files were replaced) and write the file right away."""
+        if self.components.pop(key, None) is not None:
+            self.save()
+
     def add_history(self, installed: list[str], failed: list[str]) -> None:
         self.data["history"].append(
             {"date": now_iso(), "installer_version": __version__, "installed": installed, "failed": failed}
