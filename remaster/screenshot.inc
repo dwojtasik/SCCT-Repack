@@ -587,7 +587,7 @@ static void ShKey(int key, int action, float delta) {
         switch (key) {
             case VK_ESCAPE: ShStop(); return;
             case 'H': g_shot.uiHidden ^= 1; g_shot.drag = 0; return;
-            case VK_RETURN: case VK_F12: g_shot.capture = 1; return;
+            case VK_RETURN: g_shot.capture = 1; return;
             case VK_TAB: g_shot.tab = (g_shot.tab + 1) % 3; return;
             case SH_IK_LMB: g_shot.click = 1; g_shot.clickHeld = 1; return;
         }

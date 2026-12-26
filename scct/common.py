@@ -74,8 +74,9 @@ def is_frozen() -> bool:
 
 
 def pause_if_frozen() -> None:
-    """Keep a console window open after drag-and-drop onto a frozen EXE."""
-    if is_frozen():
+    """Keep a console window open after drag-and-drop onto a frozen EXE (not without a console:
+    no standard input or output, as on Wine with the output going to a file)."""
+    if is_frozen() and sys.stdin is not None and sys.stdout is not None:
         try:
             input("Press Enter to exit...")
         except EOFError:

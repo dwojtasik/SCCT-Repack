@@ -418,7 +418,7 @@ EnableFirstPersonMode=0
 ; 0 = off
 EnableScreenshotMode=1
 ; The screenshot mode's key (also on the REMASTER tab: SCREENSHOT MODE KEY, click it and press the
-;     key): F1 ... F11, a letter or digit (not W A S D Q E H), NumPad0 ... NumPad9, Insert, Delete,
+;     key): F1 ... F12, a letter or digit (not W A S D Q E H), NumPad0 ... NumPad9, Insert, Delete,
 ;     Home, End, PageUp, PageDown, Pause, ScrollLock.
 ; The key no longer does what the game has on it (F2: ShowDebug).
 ScreenshotModeKey=F2
@@ -699,7 +699,7 @@ EnableFirstPersonMode=0
 ; 0 = off
 EnableScreenshotMode=1
 ; The screenshot mode's key (also on the REMASTER tab: SCREENSHOT MODE KEY, click it and press the
-;     key): F1 ... F11, a letter or digit (not W A S D Q E H), NumPad0 ... NumPad9, Insert, Delete,
+;     key): F1 ... F12, a letter or digit (not W A S D Q E H), NumPad0 ... NumPad9, Insert, Delete,
 ;     Home, End, PageUp, PageDown, Pause, ScrollLock.
 ; The key no longer does what the game has on it (F2: ShowDebug).
 ScreenshotModeKey=F2
@@ -1568,7 +1568,7 @@ EnableFirstPersonMode=0
 ; 0 = off
 EnableScreenshotMode=1
 ; The screenshot mode's key (also on the REMASTER tab: SCREENSHOT MODE KEY, click it and press the
-;     key): F1 ... F11, a letter or digit (not W A S D Q E H), NumPad0 ... NumPad9, Insert, Delete,
+;     key): F1 ... F12, a letter or digit (not W A S D Q E H), NumPad0 ... NumPad9, Insert, Delete,
 ;     Home, End, PageUp, PageDown, Pause, ScrollLock.
 ; The key no longer does what the game has on it (F2: ShowDebug).
 ScreenshotModeKey=F2
@@ -1577,7 +1577,7 @@ ScreenshotModeKey=F2
         m = re.search(r"(?m)^EnableScreenshotMode=.*\n", text)
         if m is not None:
             text = text[: m.end()] + """; The screenshot mode's key (also on the REMASTER tab: SCREENSHOT MODE KEY, click it and press the
-;     key): F1 ... F11, a letter or digit (not W A S D Q E H), NumPad0 ... NumPad9, Insert, Delete,
+;     key): F1 ... F12, a letter or digit (not W A S D Q E H), NumPad0 ... NumPad9, Insert, Delete,
 ;     Home, End, PageUp, PageDown, Pause, ScrollLock.
 ; The key no longer does what the game has on it (F2: ShowDebug).
 ScreenshotModeKey=F2

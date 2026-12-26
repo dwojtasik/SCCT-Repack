@@ -1425,7 +1425,7 @@ static std::string SsEditIni(const std::string& text, std::vector<SsIniSet>& set
 // Enhanced SCCT reads its ini once, when the game starts. Player 2's settings (windowed, controller
 // input in the background, DirectConnect 127.0.0.1, push-to-talk voice, no UPnP) are put in it just
 // before player 2's game starts and the ini is put back as it was once that game's window is up (it
-// has read it by then): the file is kept meanwhile as System\SplitScreen\EnhancedSCCT.ini.bak, which
+// has read it by then): the file is kept meanwhile as plugins\EnhancedSCCT.ini.remaster.bak, which
 // also puts it back the next time the game starts if the game ended in between. (Player 2's game shares
 // the game's own ini files: it never saves them, being closed by player 1's.)
 static char g_ssIni[MAX_PATH], g_ssIniBak[MAX_PATH];
@@ -1433,7 +1433,7 @@ static int g_ssIniSwapped;
 
 static void SsIniPaths() {
     snprintf(g_ssIni, sizeof g_ssIni, "%splugins\\EnhancedSCCT.ini", g_ss.dir);
-    snprintf(g_ssIniBak, sizeof g_ssIniBak, "%sSplitScreen\\EnhancedSCCT.ini.bak", g_ss.dir);
+    snprintf(g_ssIniBak, sizeof g_ssIniBak, "%s.remaster.bak", g_ssIni);
 }
 
 static void SsRestoreIni(const char* why) {
@@ -1441,23 +1441,20 @@ static void SsRestoreIni(const char* why) {
     if (GetFileAttributesA(g_ssIniBak) == INVALID_FILE_ATTRIBUTES) { g_ssIniSwapped = 0; return; }
     if (MoveFileExA(g_ssIniBak, g_ssIni, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
         RLog("split screen: plugins\\EnhancedSCCT.ini back as it was (%s)", why);
-    else RLog("split screen: plugins\\EnhancedSCCT.ini NOT put back (%lu); its copy is SplitScreen\\EnhancedSCCT.ini.bak",
+    else RLog("split screen: plugins\\EnhancedSCCT.ini NOT put back (%lu); its copy is EnhancedSCCT.ini.remaster.bak",
               GetLastError());
     g_ssIniSwapped = 0;
 }
 
 static bool SsSwapIni() {
     SsIniPaths();
-    char ss[MAX_PATH];
-    snprintf(ss, sizeof ss, "%sSplitScreen", g_ss.dir);
-    CreateDirectoryA(ss, 0);
     std::string text;
     if (!SsReadFile(g_ssIni, text)) {
         RLog("split screen: plugins\\EnhancedSCCT.ini not read");
         return false;
     }
     if (!SsWriteFile(g_ssIniBak, text)) {
-        RLog("split screen: SplitScreen\\EnhancedSCCT.ini.bak not written");
+        RLog("split screen: plugins\\EnhancedSCCT.ini.remaster.bak not written");
         return false;
     }
     std::vector<SsIniSet> sets = {

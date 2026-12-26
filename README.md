@@ -453,7 +453,7 @@ setup_venv.bat
 build.bat
 ```
 
-Produces `dist\unpack.exe`, `dist\pack.exe`, `dist\patch_exe.exe`, and `dist\remaster_patch_exe.exe` (PyInstaller onefile, console), plus `dist\remaster_installer.exe` (onefile, windowed).
+Produces `dist\unpack.exe`, `dist\pack.exe`, `dist\patch_exe.exe`, and `dist\remaster_patch_exe.exe` (PyInstaller onefile, console), plus `dist\remaster_installer.exe` (onefile, windowed). `fix_wine_stdio.py` then patches all five so they start on Wine 9.0 when their output goes to a file (there Python 3.13 would stop at start on a broken output handle); nothing changes on Windows.
 
 `remaster_installer.exe` bundles `7zr.exe`, the standalone 7-Zip `.7z` extractor (LGPL, [7-zip.org](https://www.7-zip.org/)), because Enhanced SCCT releases are `.7z` archives with the BCJ2 filter that no Python library can unpack. `build.bat` downloads it into `vendor\` on the first build. Zips are unpacked by Python, so they must use Store or Deflate compression (not Deflate64; with a full 7-Zip installed on the PC, the installer uses it for those). The installer starts with a built-in list of items and fills in sizes and versions from `files.json` on the download server (`DOWNLOAD_BASE_URL` in `scct/installer/__init__.py`, a Cloudflare Worker serving an R2 bucket), and the EXEs and Enhanced SCCT from the latest GitHub releases. Every file in `files.json` is downloaded from the same server at its `path` (e.g. `Audio/deu.zip`, `4K BINK Videos/StoryVideos_4K60FPS.zip`). After uploading a new file, update its entry in `files.json` (`path`, `size`, `unpacked_size`, `version` = upload date); entries that are not in the built-in list are added to their group. The disk sizes of Enhanced SCCT and the remaster (DLL + INI) are in its `github` section (`"enhanced"` / `"remaster"`: `unpacked_size`); update them with new releases.
 
@@ -483,6 +483,7 @@ remaster/              Remaster.dll C++ source
 setup_venv.bat         create .venv and install build deps
 build.bat              PyInstaller onefile builds
 make_version_files.py  version resources for the PyInstaller EXEs
+fix_wine_stdio.py      patches the built EXEs to start on Wine 9.0 (build.bat runs it)
 build_dll.bat          Remaster.dll build (MinGW-w64 i686)
 ```
 

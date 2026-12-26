@@ -164,14 +164,14 @@ static int IniI(const char* sec, const char* key, int def, const char* ini) {
 }
 
 // The keys the screenshot mode can be on ([Gameplay] ScreenshotModeKey: name; the settings page's
-// SCREENSHOT MODE KEY, bound by a key press): the function keys (not F12: the mode's picture), the
-// letters and digits (not the mode's own: W A S D Q E H), the numeric pad's digits, the editing
-// keys, Pause and Scroll Lock (the game's key codes: the virtual keys').
+// SCREENSHOT MODE KEY, bound by a key press): the function keys, the letters and digits (not the
+// mode's own: W A S D Q E H), the numeric pad's digits, the editing keys, Pause and Scroll Lock (the
+// game's key codes: the virtual keys').
 struct ShotKey { const char* name; const wchar_t* label; int vk; };
 static const ShotKey kShotKeys[] = {
     {"F1", L"F1", VK_F1}, {"F2", L"F2", VK_F2}, {"F3", L"F3", VK_F3}, {"F4", L"F4", VK_F4},
     {"F5", L"F5", VK_F5}, {"F6", L"F6", VK_F6}, {"F7", L"F7", VK_F7}, {"F8", L"F8", VK_F8},
-    {"F9", L"F9", VK_F9}, {"F10", L"F10", VK_F10}, {"F11", L"F11", VK_F11},
+    {"F9", L"F9", VK_F9}, {"F10", L"F10", VK_F10}, {"F11", L"F11", VK_F11}, {"F12", L"F12", VK_F12},
     {"B", L"B", 'B'}, {"C", L"C", 'C'}, {"F", L"F", 'F'}, {"G", L"G", 'G'}, {"I", L"I", 'I'}, {"J", L"J", 'J'},
     {"K", L"K", 'K'}, {"L", L"L", 'L'}, {"M", L"M", 'M'}, {"N", L"N", 'N'}, {"O", L"O", 'O'}, {"P", L"P", 'P'},
     {"R", L"R", 'R'}, {"T", L"T", 'T'}, {"U", L"U", 'U'}, {"V", L"V", 'V'}, {"X", L"X", 'X'}, {"Y", L"Y", 'Y'},
