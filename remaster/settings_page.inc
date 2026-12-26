@@ -1197,7 +1197,7 @@ asm(
 );
 
 // ---------------------------------------------------------------------------- subtitle preview
-// The SUBTITLES FONT and VIDEO SUBTITLES FONT pages show a subtitle ("SPEAKER: Example text line",
+// The SUBTITLES > FONT and SUBTITLES > VIDEO FONT pages show a subtitle ("SPEAKER: Example text line",
 // a video's without its speaker, in the text language: Remastered.<lang> PreviewSpeaker /
 // PreviewText) drawn as dialog.inc draws
 // them, with the page's settings as they are being changed (not yet saved): under its rows, at
@@ -1522,6 +1522,18 @@ static void __fastcall RsDefaults(BYTE* self, void*) {
     RsSetModified();
 }
 
+// A category's name in the text language (a sub-category's after its parent's: SUBTITLES > FONT).
+static void RsCatText(int c, wchar_t* out, int n) {
+    const RsCatDef& d = RS_CATS[c];
+    if (d.parent < 0) { RsMenuText(d.key + 2, d.label, out, n); return; }
+    RsCatText(d.parent, out, n);
+    const size_t len = wcslen(out);
+    if ((int)len + 3 < n) {
+        wcscpy(out + len, L" > ");
+        RsMenuText(d.bkey, d.blabel, out + len + 3, n - (int)len - 3);
+    }
+}
+
 static void __fastcall RsLocalize(BYTE* self, void*) {
     ((RsCtrlVoidFn)g_rsBase[RS_SLOT_LOCALIZE])(self);
     const int page = RsPageOf(self);
@@ -1540,9 +1552,9 @@ static void __fastcall RsLocalize(BYTE* self, void*) {
         t[63] = 0;
         RsText(RsChild(self, "L_RsVersion"), t);
     }
-    if (page) {                                                  // the category as the title, BACK
-        RsMenuText(RS_CATS[page - 1].key + 2, RS_CATS[page - 1].label, t, 64);
-        RsText(RsChild(self, "L_Title"), t);
+    if (page) {                                                  // the category's name above the panel, BACK
+        RsCatText(page - 1, t, 64);
+        RsText(RsChild(self, "L_RsPageName"), t);
         RsMenuText("Back", "BACK", t, 64);
         RsButtonText(RsChild(self, "B_RsBack"), t);
     }

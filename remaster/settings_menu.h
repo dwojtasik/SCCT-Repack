@@ -11,7 +11,8 @@
 //   - P_RemasteredSettings, made from Enhanced's page (frame, title, tabs, SAVE / DEFAULT), the
 //     REMASTER tab pressed: its rows of RS_ROWS, under them a wide button per category (RS_CATS)
 //     opening the category's page;
-//   - a page per category, the same frame with the category as its title, the category's rows:
+//   - a page per category, the same frame, the category's name above its rows (as the REMASTER
+//     page's version; a sub-category's after its parent's: SUBTITLES > FONT), the category's rows:
 //     checkboxes (Enhanced's), sliders (the Sounds page's, also narrower in grids of three
 //     columns or half rows), dropdowns (the Display page's FPS limit: button, list, list scrollbar,
 //     catch-all), headers; its sub-categories' buttons under them; BACK in the Display page's
@@ -302,17 +303,17 @@ static const int RS_ITEM_STEP   = 30;
 
 struct RsCatDef {
     const char* key;     // its page P_<key>, its button B_<key>; without its "Rs": the label's key
-    const char* label;   // English label (its page's title, and its button's)
+    const char* label;   // English label (its page's name, and its button's; a sub-category's: 0)
     int parent;          // the category whose page has its button (-1: the REMASTER page's, one
                          // under another; else two in a row under that page's rows)
-    const char* bkey;    // its button's label, when it is on a category's page: key, English
-    const char* blabel;
+    const char* bkey;    // its button's label, when it is on a category's page: key, English (its
+    const char* blabel;  // page's name: its parent's, " > ", this: SUBTITLES > FONT)
 };
 static const RsCatDef RS_CATS[] = {
     {"RsCatGameplay",     "GAMEPLAY", -1, 0, 0},
     {"RsCatSubtitles",    "SUBTITLES", -1, 0, 0},
-    {"RsCatSubtitleFont", "SUBTITLES FONT", 1, "FontButton", "FONT"},
-    {"RsCatVideoFont",    "VIDEO SUBTITLES FONT", 1, "VideoFontButton", "VIDEO FONT"},
+    {"RsCatSubtitleFont", 0, 1, "FontButton", "FONT"},
+    {"RsCatVideoFont",    0, 1, "VideoFontButton", "VIDEO FONT"},
     {"RsCatCamera",       "CAMERA", -1, 0, 0},
     {"RsCatColor",        "COLOR CORRECTION", -1, 0, 0},
 };
@@ -473,8 +474,15 @@ static int RsContentHeight(int cat) {
 
 static int RsRoomBottom(int cat) { return cat < 0 ? RS_MAIN_BOTTOM : RS_BAR_TOP; }
 
+// Above the panel, every page has room for a line (the REMASTER page's version, a category's name):
+// a page whose content leaves less there has it lower (as far as its room goes).
+static const int RS_HEAD_ROOM = 24;
+
 static int RsRowsTop(int cat) {
-    return (g_rsContentY + RsRoomBottom(cat) - RsContentHeight(cat)) / 2 - 3;
+    const int top = (g_rsContentY + RsRoomBottom(cat) - RsContentHeight(cat)) / 2 - 3;
+    const int least = g_rsContentY + RS_HEAD_ROOM + RS_PANEL_PAD - 3;                      // (the panel's top)
+    const int most = RsRoomBottom(cat) - 1 - RS_PANEL_PAD - RsContentHeight(cat) - 3;      // (its bottom)
+    return top >= least ? top : least < most ? least : most;
 }
 
 // A page's darker panel and its lines (black, stroke10 / stroke1 above / under it) from top to
@@ -846,6 +854,25 @@ static void RsLinkChain(MgNode& page, const std::vector<std::string>& names, uns
             if (MgNode* nb = MgGet(*n, "NEIGHBORS")) MgSet(*nb, "DOWN", std::to_string(items[0].first));
 }
 
+// A text (a slider's value's) centred in its rectangle.
+static MgNode RsCentredText(const MgNode& from, const char* name, int left, int top, int right, int bottom,
+                            const char* text) {
+    MgNode label = from;
+    MgRename(label, name);
+    MgRect(label, left, top, right, bottom);
+    MgSet(label, "STRING", text);
+    for (size_t i = 0; i < label.kids.size(); i++)        // (after its font)
+        if (label.kids[i].tag == "FONTLINK") {
+            MgNode a;
+            a.tag = "ALIGNMENT";
+            a.val = "CENTER";
+            a.leaf = true;
+            label.kids.insert(label.kids.begin() + i + 1, a);
+            break;
+        }
+    return label;
+}
+
 // in: Enhanced's options_PC.mgm (stock: remaster/res/options_PC.mgm); out: with the second tab row
 // (stock: none), P_RemasteredSettings and the categories' pages (stock: Enhanced's page, the
 // templates', gone). false: not the expected menu (out untouched).
@@ -956,7 +983,7 @@ static bool RsBuildOptionsMenu(const std::string& in, std::string& out, std::str
         MgAdd(frame, enhOnOurs);
         if (!RsSecondRow(frame, 0, "REMASTER")) { why = "no tab line on our page"; return false; }
     }
-    // the REMASTER page: its rows, the categories under them; a category's page: its title, its
+    // the REMASTER page: its rows, the categories under them; a category's page: its name, its
     // rows, BACK under them (Display's ADVANCED row: its button, line and side fills)
     MgNode* barLine = MgChild(*display, "stroke11");
     MgNode* barLeft = MgChild(*display, "stroke12");
@@ -971,7 +998,6 @@ static bool RsBuildOptionsMenu(const std::string& in, std::string& out, std::str
         RsSetPanel(page, panelTop, panelBottom);
         std::vector<std::string> chain;
         if (p) {
-            if (MgNode* title = MgChild(page, "L_Title")) MgSet(*title, "STRING", RS_CATS[p - 1].label);
             for (MgNode* n : {barLine, barLeft, barRight}) MgAdd(page, *n);
         }
         std::vector<MgNode> popups;
@@ -988,22 +1014,12 @@ static bool RsBuildOptionsMenu(const std::string& in, std::string& out, std::str
                                MgCrc(RsPageName(c + 1).c_str()), p != 0));
             chain.push_back(RsName("B_", RS_CATS[c].key));
         }
-        if (!p) {                                          // the version: in the middle of the room above the panel
-            MgNode label = t.sliderValue;
-            MgRename(label, "L_RsVersion");
-            const int y = (g_rsContentY + panelTop) / 2;
-            MgRect(label, 56, y - 10, 566, y + 10);
-            MgSet(label, "STRING", "VERSION");             // (settings_page.inc RsLocalize: with the number)
-            for (size_t i = 0; i < label.kids.size(); i++)          // centred, after its font
-                if (label.kids[i].tag == "FONTLINK") {
-                    MgNode a;
-                    a.tag = "ALIGNMENT";
-                    a.val = "CENTER";
-                    a.leaf = true;
-                    label.kids.insert(label.kids.begin() + i + 1, a);
-                    break;
-                }
-            MgAdd(page, label);
+        {                                                  // the version / the category's name: in the
+            const int y = (g_rsContentY + panelTop) / 2;   // middle of the room above the panel
+            const char* text = !p ? "VERSION" : RS_CATS[p - 1].parent < 0 ? RS_CATS[p - 1].label : RS_CATS[p - 1].blabel;
+            MgAdd(page, RsCentredText(t.sliderValue, p ? "L_RsPageName" : "L_RsVersion", 56, y - 10, 566, y + 10, text));
+            // (settings_page.inc RsLocalize: in the text language, the version's number, a sub-category's
+            // parent before it: SUBTITLES > FONT)
         }
         int picTop, picBottom;
         if (p && !strcmp(RS_CATS[p - 1].key, RS_PICTURE_CAT) && RsPictureRect(p - 1, picTop, picBottom)) {
@@ -1017,20 +1033,7 @@ static bool RsBuildOptionsMenu(const std::string& in, std::string& out, std::str
                 MgAdd(page, n);
                 chain.push_back(side ? "B_RsViewNext" : "B_RsViewPrev");
             }
-            MgNode label = t.sliderValue;
-            MgRename(label, "L_RsViewName");
-            MgRect(label, RS_PIC_L + 20, y - 6, RS_PIC_R - 20, y + 14);
-            MgSet(label, "STRING", "NORMAL");
-            for (size_t i = 0; i < label.kids.size(); i++)          // centred, after its font
-                if (label.kids[i].tag == "FONTLINK") {
-                    MgNode a;
-                    a.tag = "ALIGNMENT";
-                    a.val = "CENTER";
-                    a.leaf = true;
-                    label.kids.insert(label.kids.begin() + i + 1, a);
-                    break;
-                }
-            MgAdd(page, label);
+            MgAdd(page, RsCentredText(t.sliderValue, "L_RsViewName", RS_PIC_L + 20, y - 6, RS_PIC_R - 20, y + 14, "NORMAL"));
         }
         if (p) {                                           // BACK: to its parent's page, last
             MgNode back = *src[14];
