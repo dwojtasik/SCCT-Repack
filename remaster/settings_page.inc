@@ -187,8 +187,98 @@ static void* __fastcall H_RsLoadPackage(void* self, void*, void* owner, const ch
     return RsLoad(self, owner, dir, file);
 }
 
+// Split screen (split_screen.inc): Enhanced SCCT's online_PC.mgm with room for one more row on CREATE
+// GAME (P_MenuRoomCreateLan; 640 x 480 page units): its option list (Lst_RoomOptions, rows 20 apart)
+// shows 7 rows, and what is below it (its frame, the CREATE GAME / PROGRESS buttons, the strokes) goes
+// 20 lower. Written once per run to %TEMP%\SCCT-Remaster\online_PC.mgm; Enhanced SCCT only (its
+// TICK RATE and INPUT DELAY rows already fill the 6 it has room for), not in player 2's game.
+static char g_rsOnlinePath[MAX_PATH];   // "": not made, "-": could not be
+static wchar_t g_rsOnlinePathW[MAX_PATH];
+
+static bool RsMakeOnlineMenu() {
+    if (g_rsOnlinePath[0]) return g_rsOnlinePath[0] != '-';
+    strcpy(g_rsOnlinePath, "-");
+    if (!g_cfg.enhanced || strstr(GetCommandLineA(), "-remastersplit=")) return false;
+    char src[MAX_PATH];
+    ExeDir(src, MAX_PATH);
+    strncat(src, "Enhanced\\Data\\Magma\\DataPC\\online_PC.mgm", MAX_PATH - strlen(src) - 1);
+    std::string in;
+    FILE* f = fopen(src, "rb");
+    if (!f) { RLog("split screen: %s not found, CREATE GAME keeps its 6 rows", src); return false; }
+    char buf[65536];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof buf, f)) > 0) in.append(buf, n);
+    fclose(f);
+    const size_t page = in.find("<NAME>P_MenuRoomCreateLan</NAME>");
+    const size_t end = page == std::string::npos ? page : in.find("</Page>", page);
+    const size_t list = page == std::string::npos ? page : in.find("<NAME>Lst_RoomOptions</NAME>", page);
+    const size_t count = list == std::string::npos ? list : in.find("<BUTTONCOUNT>6</BUTTONCOUNT>", list);
+    if (end == std::string::npos || list > end || count > end || count - list > 400) {
+        RLog("split screen: CREATE GAME's page not as expected, it keeps its 6 rows");
+        return false;
+    }
+    std::string out = in.substr(0, page);
+    int moved = 0;
+    size_t at = page;
+    while (at < end) {
+        size_t e = in.find('\n', at);
+        if (e == std::string::npos || e > end) e = end;
+        std::string line = in.substr(at, e - at);
+        size_t lt = line.find('<');
+        int v = 0, x = 0;
+        char tag[16] = {};
+        if (lt != std::string::npos) {
+            const char* l = line.c_str() + lt;
+            if ((sscanf(l, "<TOP>%d</TOP>", &v) == 1 && strcpy(tag, "TOP")) ||
+                (sscanf(l, "<BOTTOM>%d</BOTTOM>", &v) == 1 && strcpy(tag, "BOTTOM"))) {
+                if (v >= 292 && v <= 360) {
+                    char t[64];
+                    snprintf(t, sizeof t, "<%s>%d</%s>", tag, v + 20, tag);
+                    line = line.substr(0, lt) + t + (line.size() && line.back() == '\r' ? "\r" : "");
+                    moved++;
+                }
+            } else if (sscanf(l, "<POSITION>%d %d</POSITION>", &x, &v) == 2 && v >= 292 && v <= 360) {
+                char t[64];
+                snprintf(t, sizeof t, "<POSITION>%d %d</POSITION>", x, v + 20);
+                line = line.substr(0, lt) + t + (line.size() && line.back() == '\r' ? "\r" : "");
+                moved++;
+            }
+        }
+        if (at <= count && count < e) line.replace(count - at, 28, "<BUTTONCOUNT>7</BUTTONCOUNT>");
+        out += line;
+        if (e < end) out += '\n';
+        at = e + 1;
+    }
+    out += in.substr(end);
+    char dir[MAX_PATH];
+    const DWORD tn = GetTempPathA(MAX_PATH, dir);
+    if (!tn || tn > MAX_PATH - 40) return false;
+    strcat(dir, "SCCT-Remaster");
+    CreateDirectoryA(dir, 0);
+    char path[MAX_PATH];
+    snprintf(path, sizeof path, "%s\\online_PC.mgm", dir);
+    f = fopen(path, "wb");
+    if (!f || fwrite(out.data(), 1, out.size(), f) != out.size()) {
+        if (f) fclose(f);
+        RLog("split screen: %s not written, CREATE GAME keeps its 6 rows", path);
+        return false;
+    }
+    fclose(f);
+    strcpy(g_rsOnlinePath, path);
+    MultiByteToWideChar(CP_ACP, 0, path, -1, g_rsOnlinePathW, MAX_PATH);
+    RLog("split screen: CREATE GAME with room for SPLIT SCREEN (7 rows, %d places moved)", moved);
+    return true;
+}
+
+static bool RsIsOnlineFile(const char* p) {
+    const size_t n = p ? strlen(p) : 0;
+    static const char tail[] = "magma\\datapc\\online_pc.mgm";
+    return n >= sizeof tail - 1 && !_stricmp(p + n - (sizeof tail - 1), tail);
+}
+
 // lang_fallback.inc H_CreateFileA / W, H_GetFileAttributesA / W: the options menu opened -> ours.
 static const char* RsMenuRedirectA(const char* name) {
+    if (RsIsOnlineFile(name) && RsMakeOnlineMenu()) return g_rsOnlinePath;
     if (!RsIsMenuFile(name) || !RsMakeMenu()) return 0;
     static int s_logged;
     if (!s_logged++) RLog("settings page: options menu opened from %s", name);
@@ -199,7 +289,8 @@ static const wchar_t* RsMenuRedirectW(const wchar_t* name) {
     if (!name) return 0;
     char a[MAX_PATH];
     if (!WideCharToMultiByte(CP_ACP, 0, name, -1, a, MAX_PATH, 0, 0)) return 0;
-    return RsMenuRedirectA(a) ? g_rsMenuPathW : 0;
+    const char* r = RsMenuRedirectA(a);
+    return !r ? 0 : r == g_rsOnlinePath ? g_rsOnlinePathW : g_rsMenuPathW;
 }
 
 // ---------------------------------------------------------------------------- settings

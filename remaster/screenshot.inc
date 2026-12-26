@@ -433,6 +433,15 @@ static int Shot_HideHead() {
     return d2 < 25.0f * 25.0f;
 }
 
+// A co-op level: its player's controller is a co-op one (ECoopPlayerController).
+static int ShInCoop() {
+    void* c = g_shot.ctrl;
+    if (!c || !ObjPtrOk(c)) return 0;
+    wchar_t n[96] = {};
+    ObjName(c, n, 96);
+    return wcsstr(n, L"Coop") != 0;
+}
+
 static void ShStart() {
     if (!g_shot.setInited) { ShDefaults(); g_shot.setInited = 1; }
     memcpy(g_shot.loc, g_shot.viewLoc, sizeof g_shot.loc);
@@ -610,7 +619,10 @@ static int __attribute__((thiscall)) H_ShInput(void* vp, int key, int action, fl
     if (k == g_cfg.screenshotKey) {                     // (its game function: never passed on; F2's ShowDebug)
         if (action == SH_IST_PRESS) {
             g_shot.swallow[k] = 1;
-            if (ShCanStart()) {
+            if (Ss_Running() || ShInCoop()) {   // co-op: no screenshot mode (it broke the session)
+                static int s_logged;
+                if (!s_logged++) RLog("screenshot mode: not in co-op");
+            } else if (ShCanStart()) {
                 ShStart();
                 g_shot.down[k] = 1;
             }

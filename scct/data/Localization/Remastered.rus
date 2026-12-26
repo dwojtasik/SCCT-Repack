@@ -4,6 +4,11 @@
 [Menus]
 ; Texts the remaster adds to the menus that the game has no translation for.
 Statistics=СТАТИСТИКА
+SplitScreen=РАЗДЕЛЁННЫЙ ЭКРАН
+SplitVertical=ВЕРТИКАЛЬНО
+SplitHorizontal=ГОРИЗОНТАЛЬНО
+SplitStarting=Запускается окно кооператива.
+SplitWait=Пожалуйста, подождите...
 
 [Difficulties]
 ; New game difficulties after EXPERT (EnableCustomDifficulties).

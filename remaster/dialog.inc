@@ -116,6 +116,10 @@ static int      g_dlgTexOwner;                // 1 = dialog line, 2 = video tran
 static unsigned* g_dlgScratch;                // BuildDialogBitmap tmp + out buffers (reused)
 static size_t   g_dlgScratchN;
 static IDirect3DDevice9*  g_dlgDev;
+static std::vector<unsigned> g_dlgPix;   // the last line's pixels (ARGB), its size, a count of builds
+static int      g_dlgPixW, g_dlgPixH;
+static unsigned g_dlgPixVer;
+static int      g_dlgOverlayShown;      // this frame's line shown in split screen's window
 static HFONT    g_dlgFont, g_vidFont;
 static int      g_dlgFontSize, g_dlgFontBold;
 static int      g_vidFontSize, g_vidFontBold;
@@ -146,6 +150,7 @@ extern "C" void ActorPlaySound_Hook();
 extern "C" void AudioPlay_Hook();
 extern "C" void DareLeaf_Hook();
 extern "C" void OnDareLeafPlay(void* res, void* inst, void* params);
+extern "C" void OnDareLeafPre(void* res, void* params);
 extern "C" void OnAudioPlayBegin(void* actor, void* obj);
 extern "C" void OnAudioPlayEnd(void* actor, void* obj);
 extern "C" void DareFree_Hook();
@@ -212,6 +217,12 @@ asm(
     "    jmp *_g_dareLeafCont\n"
     ".globl _DareLeaf_Hook\n"
     "_DareLeaf_Hook:\n"
+    "    pushal\n"
+    "    pushl 40(%esp)\n"
+    "    pushl 40(%esp)\n"
+    "    call _OnDareLeafPre\n"
+    "    addl $8, %esp\n"
+    "    popal\n"
     "    pushl 16(%esp)\n"
     "    pushl 16(%esp)\n"
     "    pushl 16(%esp)\n"
@@ -2123,15 +2134,17 @@ static void SetLoading(int on) {
 extern "C" void OnLoadingUi(int show) { SetLoading(show); }
 extern "C" void OnLoadingDone(int done) { SetLoading(!done); }
 
+static int ReadableMem(const void* p, size_t n);
 static void* LoadingHud() {
+    // (the Magma object goes away when a co-op game goes back to the lobby: its memory may be gone)
     void* m = g_magmaCpp;
-    if (m && !((DWORD)m & 3)) {
+    if (m && !((DWORD)m & 3) && ReadableMem((BYTE*)m + MAGMA_LOADING_HUD, 4)) {
         void* h = *(void**)((BYTE*)m + MAGMA_LOADING_HUD);
-        if (h && !((DWORD)h & 3) && *(DWORD*)h == VA(SITE_LOADING_HUD_VT))
+        if (h && !((DWORD)h & 3) && ReadableMem(h, 4) && *(DWORD*)h == VA(SITE_LOADING_HUD_VT))
             return h;
     }
     void* h = g_loadingHud;
-    if (h && !((DWORD)h & 3) && *(DWORD*)h == VA(SITE_LOADING_HUD_VT))
+    if (h && !((DWORD)h & 3) && ReadableMem(h, 4) && *(DWORD*)h == VA(SITE_LOADING_HUD_VT))
         return h;
     return 0;
 }
@@ -2532,27 +2545,36 @@ static int ReadableMem(const void* p, size_t n) {
 //   +A4h  linear transition radius    +A8h  inaudible radius (-1: none)
 // (0x1103F620: the emitter type's radii callback, else Dare's defaults)
 // Returns 0 when the source is out of hearing (unknown: heard).
-static int LeafHearing(const void* params) {
+// Split screen (player 1's game, which shows the subtitles for both): heard by either player (player
+// 2's view: Ss_OtherView). otherOnly: only player 2's.
+static int LeafHearing(const void* params, int otherOnly = 0) {
     if (!params || ((DWORD)params & 3) || !ReadableMem(params, 0xAC)) return 1;
     const int* q = (const int*)params;
     if (q[0x24 / 4] & 1) return 1;
     if (!q[3] && !q[4] && !q[5]) return 1;
     float p[3];
     for (int i = 0; i < 3; i++) p[i] = (float)q[3 + i] * (DLG_UNITS_PER_M / 65536.f);
-    const float dist = ViewDistM(p);
-    if (dist < 0.f) return 1;
     float limit = -1.f;
     const int lin = q[0xA4 / 4], inaud = q[0xA8 / 4];
     if (inaud > 0) {
         const float a = lin > 0 && lin < inaud ? (float)lin / 65536.f : 0.f;
         limit = a + ((float)inaud / 65536.f - a) * DLG_FADE_HEARD;
     }
-    return limit < 0.f || dist <= limit;
+    if (limit < 0.f) return 1;
+    float o[3];
+    if (Ss_OtherView(o)) {
+        const float dx = p[0] - o[0], dy = p[1] - o[1], dz = p[2] - o[2];
+        if (sqrtf(dx * dx + dy * dy + dz * dz) / DLG_UNITS_PER_M <= limit) return 1;
+    }
+    if (otherOnly) return 0;
+    const float dist = ViewDistM(p);
+    return dist < 0.f || dist <= limit;
 }
 
 // The sound UDareAudioSubsystem::PlaySound is playing (AudioPlay_Hook) and the leaves Dare started
 // for it on this thread; nested plays (the subsystem replays on another slot) add to their parent.
-struct AudioFrame { void* obj; int leaves; int heard; int rel; };   // rel: a subtitle could go up for it
+struct AudioFrame { void* obj; int leaves; int heard; int rel; int voice; };   // rel: a subtitle could go up for it;
+                                                                              // voice: a spoken line (split_screen.inc)
 enum { AUDIO_FRAME_N = 8 };
 static AudioFrame g_apFrame[AUDIO_FRAME_N];
 static int   g_apDepth;
@@ -2673,7 +2695,10 @@ static float VoiceVolDb(void* inst) {
     if (!inst || ((DWORD)inst & 3) || !ReadableMem(inst, 4)) return 0.f;
     BYTE* ll = *(BYTE**)inst;
     if (!ll || ((DWORD)ll & 3) || !ReadableMem(ll, 0x114)) return 0.f;
-    const float v = (float)*(int*)(ll + 0x20 + 4) / 65536.f;
+    int raw = *(int*)(ll + 0x20 + 4);
+    int before;
+    if (Ss_MutedVol(inst, &before)) raw = before;   // (split screen: muted here, the other game plays it)
+    const float v = (float)raw / 65536.f;
     return v > -100.f && v < 30.f ? v : 0.f;
 }
 
@@ -2750,6 +2775,7 @@ static void LeafBarkTick() {
 }
 
 extern "C" void OnDareInstFree(void** pinst) {
+    if (pinst && *pinst && Ss_AudioOn()) Ss_OnInstFree(*pinst);
     if (g_lvCount && pinst && *pinst && g_dlgLockInit) {
         EnterCriticalSection(&g_dlgLock);
         for (int i = 0; i < DLG_LINE_VOICE_N; i++)
@@ -2765,7 +2791,18 @@ extern "C" void OnDareInstFree(void** pinst) {
     LeaveCriticalSection(&g_dlgLock);
 }
 
+// Before Dare plays the leaf: split screen (split_screen.inc) may mute it (its volume, before the
+// voice is made from it). The sound this leaf plays for a spoken line?
+extern "C" void OnDareLeafPre(void* res, void* params) {
+    if (!Ss_AudioOn()) return;
+    int voice = 0;
+    if (g_apDepth > 0 && GetCurrentThreadId() == g_apThread)
+        for (int i = 0; i < g_apDepth && i < AUDIO_FRAME_N; i++) voice |= g_apFrame[i].voice;
+    Ss_PreLeaf(res, params, voice);
+}
+
 extern "C" void OnDareLeafPlay(void* res, void* inst, void* params) {
+    if (Ss_AudioOn()) Ss_OnLeaf(res, inst, params);   // (split screen: its volume back in the caller's parameters)
     if (!inst || inst == (void*)-1) return;   // picked but never played: no subtitle
     if (g_lvCount && g_dlgLockInit && res && !((DWORD)res & 3)) {   // a waiting line's voice?
         const DWORD hid = *(DWORD*)res, now = GetTickCount();
@@ -2932,6 +2969,7 @@ extern "C" void OnAudioPlayBegin(void* actor, void* obj) {
     if (g_apDepth < AUDIO_FRAME_N) {
         AudioFrame* f = &g_apFrame[g_apDepth];
         f->obj = obj; f->leaves = 0; f->heard = 0; f->rel = 0;
+        f->voice = Ss_AudioOn() ? Ss_VoiceObj(obj) : 0;   // (split screen: a line heard by both players once)
         wchar_t nb[256] = {};
         if (g_cfg.displayDialogs && obj && IsSafeUObject(obj) && ObjName(obj, nb, 256) && nb[0]) {
             int rel = IsDialogSoundName(nb);
@@ -3076,7 +3114,11 @@ static void DialogVoiceTick() {
         const float vol = l->inst ? VoiceVolDb(l->inst) : 0.f;
         const float occ = l->inst ? VoiceOcclDb(l->inst) : 0.f;
         const int voiced = att <= 0.f;
-        const int heard = !voiced || vol + att + occ >= DLG_HEAR_DB;
+        int heard = !voiced || vol + att + occ >= DLG_HEAR_DB;
+        if (!heard && l->inst && ReadableMem(l->inst, 4)) {   // split screen: near player 2
+            BYTE* ll = *(BYTE**)l->inst;
+            if (ll && !((DWORD)ll & 3) && ReadableMem(ll, 0x114) && LeafHearing(ll + 0x20, 1)) heard = 1;
+        }
         if (heard) show[nShow++] = l->obj;
         else SetUnheard(l->obj, 1);
         l->obj = 0;
@@ -3429,6 +3471,11 @@ static int BuildDialogBitmap(IDirect3DDevice9* d, const wchar_t* full, const wch
     unsigned bg = (bgA << 24) | (bgColor & 0x00FFFFFFu);
     for (int i = 0; i < count; i++)
         px[i] = (out[i] >> 24) ? out[i] : (bgA ? bg : 0);
+    // (split screen: player 1's game shows it in a window over the whole screen, from these pixels)
+    g_dlgPix.assign(px, px + count);
+    g_dlgPixW = boxW;
+    g_dlgPixH = boxH;
+    g_dlgPixVer++;
 
     // Every new line used to re-create the texture (size changes per line). Keep one texture
     // that only grows and upload just the used rectangle.
@@ -3483,9 +3530,9 @@ struct DlgVtx { float x, y, z, rhw; DWORD color; float u, v; };
 
 static int GameIsPaused() {
     void* m = g_magmaCpp;
-    if (!m || ((DWORD)m & 3)) return 0;
+    if (!m || ((DWORD)m & 3) || !ReadableMem((BYTE*)m + MAGMA_PAUSE_CTRL, 4)) return 0;
     void* ctrl = *(void**)((BYTE*)m + MAGMA_PAUSE_CTRL);
-    if (!ctrl || ((DWORD)ctrl & 3)) return 0;
+    if (!ctrl || ((DWORD)ctrl & 3) || !ReadableMem(ctrl, PAUSE_SHOWN + 1)) return 0;
     if (*(DWORD*)ctrl != VA(SITE_PAUSE_CTRL_VT)) return 0;
     BYTE shown = *((BYTE*)ctrl + PAUSE_SHOWN);
     if (!g_pauseTrustShown) {
@@ -3643,7 +3690,36 @@ static void DrawDialogQuad(IDirect3DDevice9* d, UINT sw, UINT sh, int atX = -1, 
     g_internal = wasInternal;
 }
 
+// Where a line goes: 1 the back buffer (sw x sh); 2 split screen (player 1's game): a window over the
+// whole screen (area; sw x sh its size, the line laid out for it), so one line for both halves.
+static int DlgTarget(IDirect3DDevice9* d, UINT* sw, UINT* sh, RECT* area) {
+    if (Ss_SubtitleArea(area)) {
+        *sw = (UINT)(area->right - area->left);
+        *sh = (UINT)(area->bottom - area->top);
+        return 2;
+    }
+    return DlgBackSize(d, sw, sh) ? 1 : 0;
+}
+
+static void DlgShow(IDirect3DDevice9* d, int target, UINT sw, UINT sh, const RECT& area) {
+    if (Ss_IsChild()) return;   // split screen: player 2's game shows none (player 1's: over both halves)
+    if (target == 2) {
+        Ss_SubtitleShow(area, g_dlgPix.empty() ? 0 : g_dlgPix.data(), g_dlgPixW, g_dlgPixH, g_dlgPixVer,
+                        (int)(sh * (g_cfg.dialogPadPct / 100.0f)));
+        g_dlgOverlayShown = 1;
+    } else {
+        DrawDialogQuad(d, sw, sh);
+    }
+}
+
+static void Dialog_Draw(IDirect3DDevice9* d);
 static void Dialog_OnPresent(IDirect3DDevice9* d) {
+    g_dlgOverlayShown = 0;
+    Dialog_Draw(d);
+    if (!g_dlgOverlayShown) Ss_SubtitleHide();
+}
+
+static void Dialog_Draw(IDirect3DDevice9* d) {
     if (!d) return;
     int vid = Video_OnPresent(d);
     if (vid || VideoIsActive()) return;
@@ -3702,7 +3778,9 @@ static void Dialog_OnPresent(IDirect3DDevice9* d) {
     if (paused || !s_taken) return;
 
     UINT sw = 0, sh = 0;
-    if (!DlgBackSize(d, &sw, &sh)) return;
+    RECT area = {};
+    const int target = DlgTarget(d, &sw, &sh, &area);
+    if (!target) return;
 
     // Rebuild only when the picture changes: the same bark repeated by another guard, or a
     // re-shown line, keeps the texture. A video transcript may have reused the texture.
@@ -3743,10 +3821,38 @@ static void Dialog_OnPresent(IDirect3DDevice9* d) {
         lastDirty = dirty;
     }
     if (!g_dlgTex) return;
-    DrawDialogQuad(d, sw, sh);
+    DlgShow(d, target, sw, sh, area);
 }
 
 static void Dialog_OnRelease() { Dialog_Release(); }
+
+// The sound hooks (AActor::PlaySound, UDareAudioSubsystem::PlaySound, Dare's leaf play and voice
+// release): for the subtitles, and for split screen (split_screen.inc) also without them. Each
+// site only while it still has the game's bytes.
+static void Dialog_InstallAudioWatch() {
+    const BYTE aplay[6] = {0x8B, 0x41, 0x7C, 0x8B, 0x50, 0x38};
+    if (Check(SITE_ACTOR_PLAYSOUND, aplay, 6)) {
+        g_actorPlayCont = VA(SITE_ACTOR_PLAYSOUND + 6);
+        BYTE b[6] = {0xE9, 0, 0, 0, 0, 0x90};
+        *(DWORD*)(b + 1) = (DWORD)(void*)ActorPlaySound_Hook - (VA(SITE_ACTOR_PLAYSOUND) + 5);
+        WriteMem(VA(SITE_ACTOR_PLAYSOUND), b, 6);
+    }
+    // One hook on SND_fn_vPlaySnd's type-1 case sees the leaf for direct, type-3 and type-4
+    // (and nested) resources; the voice-release hook drops lines whose audio never played.
+    // (Also without barks: it tells whether a dialog line is within hearing.)
+    const BYTE dleaf[8] = {0x8B, 0x44, 0x24, 0x10, 0x8B, 0x4C, 0x24, 0x0C};
+    if (Check(SITE_DARE_PLAY_T1, dleaf, 8)) {
+        g_dareLeafCont = VA(SITE_DARE_PLAY_T1 + 8);
+        BYTE b[8] = {0xE9, 0, 0, 0, 0, 0x90, 0x90, 0x90};
+        *(DWORD*)(b + 1) = (DWORD)(void*)DareLeaf_Hook - (VA(SITE_DARE_PLAY_T1) + 5);
+        WriteMem(VA(SITE_DARE_PLAY_T1), b, 8);
+        const BYTE dfree[5] = {0x8B, 0x44, 0x24, 0x04, 0x56};
+        if (Check(SITE_DARE_INST_FREE, dfree, 5)) {
+            g_dareFreeCont = VA(SITE_DARE_INST_FREE + 5);
+            PatchRel32(SITE_DARE_INST_FREE, 0xE9, (void*)DareFree_Hook);
+        }
+    }
+}
 
 static bool ApplyDialogHooks() {
     if (!g_cfg.displayDialogs) return true;
@@ -3782,28 +3888,7 @@ static bool ApplyDialogHooks() {
         *(DWORD*)(b + 1) = (DWORD)(void*)H_SpeechPlay - (VA(SITE_SPEECH_PLAY) + 5);
         WriteMem(VA(SITE_SPEECH_PLAY), b, 6);
     }
-    const BYTE aplay[6] = {0x8B, 0x41, 0x7C, 0x8B, 0x50, 0x38};
-    if (Check(SITE_ACTOR_PLAYSOUND, aplay, 6)) {
-        g_actorPlayCont = VA(SITE_ACTOR_PLAYSOUND + 6);
-        BYTE b[6] = {0xE9, 0, 0, 0, 0, 0x90};
-        *(DWORD*)(b + 1) = (DWORD)(void*)ActorPlaySound_Hook - (VA(SITE_ACTOR_PLAYSOUND) + 5);
-        WriteMem(VA(SITE_ACTOR_PLAYSOUND), b, 6);
-    }
-    // One hook on SND_fn_vPlaySnd's type-1 case sees the leaf for direct, type-3 and type-4
-    // (and nested) resources; the voice-release hook drops lines whose audio never played.
-    // (Also without barks: it tells whether a dialog line is within hearing.)
-    const BYTE dleaf[8] = {0x8B, 0x44, 0x24, 0x10, 0x8B, 0x4C, 0x24, 0x0C};
-    if (Check(SITE_DARE_PLAY_T1, dleaf, 8)) {
-        g_dareLeafCont = VA(SITE_DARE_PLAY_T1 + 8);
-        BYTE b[8] = {0xE9, 0, 0, 0, 0, 0x90, 0x90, 0x90};
-        *(DWORD*)(b + 1) = (DWORD)(void*)DareLeaf_Hook - (VA(SITE_DARE_PLAY_T1) + 5);
-        WriteMem(VA(SITE_DARE_PLAY_T1), b, 8);
-        const BYTE dfree[5] = {0x8B, 0x44, 0x24, 0x04, 0x56};
-        if (Check(SITE_DARE_INST_FREE, dfree, 5)) {
-            g_dareFreeCont = VA(SITE_DARE_INST_FREE + 5);
-            PatchRel32(SITE_DARE_INST_FREE, 0xE9, (void*)DareFree_Hook);
-        }
-    }
+    Dialog_InstallAudioWatch();
     if (Check(SITE_NOTIFY_CONV, nv, 5)) {
         g_notifyCont = VA(SITE_NOTIFY_CONV + 5);
         o_NotifyConv = (NativeFn)NotifyConv_Trampoline;

@@ -725,6 +725,8 @@ static HRESULT __stdcall H_Present(IDirect3DDevice9* d, const RECT* a, const REC
     FirstPerson_OnPresent();
     Shot_OnPresent(d);
     Refl_OnPresent(d);        // reflections.inc: the planes found
+    Ss_OnPresent();           // split screen (split_screen.inc): its engine tick hook
+    Fp_OnPresent();           // first_person.inc: the local player's controller (co-op)
     const HRESULT hr = o_Present(d, a, b, w, r);
     Dof_AfterPresent(d);
     return hr;
@@ -821,8 +823,17 @@ static HRESULT __stdcall H_EndStateBlock(IDirect3DDevice9* d, IDirect3DStateBloc
 }
 
 // The device slots hooked here.
+// Split screen (split_screen.inc): player 1's device stays windowed in its half (a fullscreen one asked
+// for past the game's SetRes: a lost device made again, a reset).
+static HRESULT (__stdcall* o_DevReset)(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*);
+static HRESULT __stdcall H_DevReset(IDirect3DDevice9* d, D3DPRESENT_PARAMETERS* pp) {
+    Ss_FixPresent(pp);
+    return o_DevReset(d, pp);
+}
+
 struct DevHook { int idx; void* fn; void** orig; };
 static const DevHook kDevHooks[] = {
+    {16, (void*)H_DevReset, (void**)&o_DevReset},
     {17, (void*)H_Present, (void**)&o_Present},
     {23, (void*)H_CreateTexture, (void**)&o_CreateTexture},
     {34, (void*)H_StretchRect, (void**)&o_StretchRect},
@@ -866,7 +877,11 @@ static void GlowRehook(IDirect3DDevice9* d) {
 }
 
 static HRESULT __stdcall H_CreateDevice(IDirect3D9* d3d, UINT a, D3DDEVTYPE t, HWND w, DWORD flags, D3DPRESENT_PARAMETERS* pp, IDirect3DDevice9** dev) {
+    Ss_FixPresent(pp);
     HRESULT hr = o_CreateDevice(d3d, a, t, w, flags, pp, dev);
+    for (int k = 0; FAILED(hr) && Ss_RetryCreateDevice(hr, w, pp, k); k++)   // (split_screen.inc: logged; player 2's game tries again)
+        hr = o_CreateDevice(d3d, a, t, w, flags, pp, dev);
+    Ss_DeviceDone(hr, w);
     if (SUCCEEDED(hr) && *dev) {
         void** vt = *(void***)*dev;
         for (const DevHook& h : kDevHooks) HookVtbl(vt, h.idx, h.fn, h.orig);

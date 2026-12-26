@@ -220,6 +220,7 @@ static void VidClear() {
 }
 
 static void VideoOnBinkOpen(void* bink, const char* name) {
+    Ss_OnBinkOpen(bink, name);   // (split screen: the menus' video fills a half)
     VidClear();
     g_vidBink = bink;
     if (!g_cfg.dialogShowVideos || !bink) return;
@@ -227,6 +228,7 @@ static void VideoOnBinkOpen(void* bink, const char* name) {
 }
 
 static void VideoOnBinkClose(void* bink) {
+    Ss_OnBinkClose(bink);
     if (bink && bink == g_vidBink) VidClear();
 }
 
@@ -274,13 +276,18 @@ static int Video_OnPresent(IDirect3DDevice9* d) {
     }
     const VidCue* c = &g_vidCues[idx];
     UINT sw = 0, sh = 0;
-    if (!DlgBackSize(d, &sw, &sh)) return 1;
-    if (!g_dlgTex || g_dlgDev != d || g_dlgTexOwner != 2 || g_vidCueAt != idx) {
+    RECT area = {};
+    const int target = DlgTarget(d, &sw, &sh, &area);   // (split screen: over the whole screen)
+    if (!target) return 1;
+    static UINT s_sw, s_sh;
+    if (!g_dlgTex || g_dlgDev != d || g_dlgTexOwner != 2 || g_vidCueAt != idx || s_sw != sw || s_sh != sh) {
         if (!BuildDialogBitmap(d, c->text, 0, 0, sw, sh, 1))
             return 1;
         g_vidCueAt = idx;
+        s_sw = sw;
+        s_sh = sh;
     }
     if (!g_dlgTex) return 1;
-    DrawDialogQuad(d, sw, sh);
+    DlgShow(d, target, sw, sh, area);
     return 1;
 }

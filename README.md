@@ -126,7 +126,7 @@ https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
   - Movement was adjusted in FPP (sidestepping, aiming, move on pipes, corner peek).
   - FPP view can be enabled for any difficulty in Remaster.ini with EnableFirstPersonMode=1.
   - Saves are mostly compatible between TPP and FPP ones. There could be initial camera cut to new perspective though.
-- Screenshot mode (`EnableScreenshotMode` in `Remaster.ini`): press F2 in a level (or the key set in `ScreenshotModeKey`, or bound on the REMASTER tab: click SCREENSHOT MODE KEY and press a key) to freeze the game and take pictures with a free camera.
+- Screenshot mode (`EnableScreenshotMode` in `Remaster.ini`): press F2 in a level (or the key set in `ScreenshotModeKey`, or bound on the REMASTER tab: click SCREENSHOT MODE KEY and press a key) to freeze the game and take pictures with a free camera. Not available in co-op (it would break the session).
   - The HUD, menus and subtitles are hidden; game input (pause menu, quick save / load, actions) is blocked until the mode ends.
   - Camera: focal length (field of view), digital zoom, roll, vision mode (normal, night vision, thermal, EMF; the game's own vision keys work too), the goggles' fish-eye effect (starting as the `DisableFishEyeVision` setting is), ISO (brightness and film grain), camera speed.
   - Depth of field: aperture (f/1.4 - f/22) and a focus point (click the picture, or the middle).
@@ -158,6 +158,14 @@ https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
     - mission statistics in OPSAT are disabled
     - reactive shoulder light is disabled (the light keeps its own colour)
     - Blacklist indicators are disabled
+- Split-screen co-op (requires Enhanced SCCT and set SPLIT SCREEN row of the co-op CREATE GAME page: OFF, VERTICAL or HORIZONTAL).
+  - Creating a co-op game with it on puts the game (player 1: keyboard and mouse) in its half of the monitor and starts a second copy of the game (player 2: controller only) in the other half, which joins at once (through Enhanced SCCT's join, with or without Steam running). Until player 2's game shows, the screen behind player 1's window is black.
+  - Player 2 plays as the profile "Player 2" (made when missing, in its own save folder next to the game's); its game starts with its own Enhanced SCCT settings (windowed, controller input in the background) and logs to `Remaster_P2.log`.
+  - Player 2's game never takes the focus (but for a moment while it starts) and reads no mouse or keyboard, so the keyboard and mouse stay with player 1; player 1's game takes no controller input meanwhile.
+  - Music plays in player 1's game only; a sound both games play (a spoken line, rain, a shot...) plays once: in the game of the player nearer to it, or in player 1's game when it has no position (`SharedSounds`: `0` = off).
+  - The menus' background video fills each half (cut at the sides).
+  - Subtitles (and video transcripts) are shown once, by player 1's game, at the bottom middle of the whole screen, for the lines either player hears; player 2's game shows none.
+  - Backing out of the co-op session or closing player 2's game ends the split screen: player 2's game is closed and player 1's window goes back to fullscreen, borderless or windowed as it was.
 
 Modification was tested on Steam and Ubisoft Connect version but should work with any DRM version.
 

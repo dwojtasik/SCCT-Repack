@@ -46,6 +46,9 @@ read from ``Remaster.ini``:
                 EnableFirstPersonMode (first person camera, always on),
                 EnableScreenshotMode (frozen game, free camera, photo settings, PNG shots),
                 ScreenshotModeKey (its key, F2 by default)
+    [SplitScreen] Layout (split-screen co-op: vertical / horizontal, needs Enhanced SCCT; also the
+                SPLIT SCREEN row of the co-op CREATE GAME page), SharedSounds (sounds both players
+                hear: once)
     [UI]        DisplayDialogs overlay, DialogShowVideos Bink transcript, DialogShowBarks P_Barks cues
 
 The remaster's own texts (menu entries, the REMASTERED settings page) are in
@@ -421,6 +424,22 @@ EnableScreenshotMode=1
 ScreenshotModeKey=F2
 
 
+[SplitScreen]
+; Split-screen co-op (needs Enhanced SCCT; also the SPLIT SCREEN row of the co-op CREATE GAME page):
+; 1 = vertical (side by side), 2 = horizontal (one above the other), 0 = off.
+; Creating a co-op game with it on puts this game (player 1: keyboard and mouse) in its half of
+; the monitor and starts a second game for player 2 (controller only) in the other half. That one
+; joins at once as the profile "Player 2" (made when missing, in its own save folder; its log
+; Remaster_P2.log). Backing out of the co-op session or
+; closing player 2's game ends the split screen and puts this game's window back.
+Layout=0
+; Sounds both players hear: 1 = a spoken line plays once, in the game of the player nearer to it
+;     (radio and other lines without a position: player 1's game); every other sound both games
+;     play (the same sound at the same place: rain, a shot...) too; 0 = each game plays all it
+;     hears. Music plays in player 1's game only.
+SharedSounds=1
+
+
 [Pyramid]
 ; Size of the glow pyramid used by bloom and vision modes
 ; Original game value: 256
@@ -699,6 +718,23 @@ LOCALIZATION_BLOCK = """
 OverrideTextLanguage=
 ; Leave empty to follow Settings.ini. Overrides spoken audio + lipsync language.
 OverrideAudioLanguage=
+"""
+
+SPLIT_SCREEN_BLOCK = """
+[SplitScreen]
+; Split-screen co-op (needs Enhanced SCCT; also the SPLIT SCREEN row of the co-op CREATE GAME page):
+; 1 = vertical (side by side), 2 = horizontal (one above the other), 0 = off.
+; Creating a co-op game with it on puts this game (player 1: keyboard and mouse) in its half of
+; the monitor and starts a second game for player 2 (controller only) in the other half. That one
+; joins at once as the profile "Player 2" (made when missing, in its own save folder; its log
+; Remaster_P2.log). Backing out of the co-op session or
+; closing player 2's game ends the split screen and puts this game's window back.
+Layout=0
+; Sounds both players hear: 1 = a spoken line plays once, in the game of the player nearer to it
+;     (radio and other lines without a position: player 1's game); every other sound both games
+;     play (the same sound at the same place: rain, a shot...) too; 0 = each game plays all it
+;     hears. Music plays in player 1's game only.
+SharedSounds=1
 """
 
 UI_BLOCK = """
@@ -1865,7 +1901,7 @@ def _move_to_fixes_section(text: str) -> str:
 
 def _append_missing_ini_sections(text: str) -> str | None:
     """Add missing [Localization] (top, below [Mods]) / [Effects] / [ColorCorrection] (above [Camera]) /
-    [Camera] / [Fixes] / [UI].
+    [Camera] / [Fixes] / [UI] / [SplitScreen] (above [Pyramid]).
     None if present."""
     lower = text.lower()
     extra = ""
@@ -1893,6 +1929,14 @@ def _append_missing_ini_sections(text: str) -> str | None:
     if "[effects]" not in lower:   # above [Camera]
         block = EFFECTS_BLOCK.strip("\n")
         m = re.search(r"(?im)^\[Camera\]", out)
+        if m:
+            out = out[: m.start()] + block + "\n\n\n" + out[m.start():]
+        else:
+            out = out.rstrip() + "\n\n\n" + block + "\n"
+        changed = True
+    if "[splitscreen]" not in lower:   # above [Pyramid]
+        block = SPLIT_SCREEN_BLOCK.strip("\n")
+        m = re.search(r"(?im)^\[Pyramid\]", out)
         if m:
             out = out[: m.start()] + block + "\n\n\n" + out[m.start():]
         else:

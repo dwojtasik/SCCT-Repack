@@ -3751,10 +3751,68 @@ static void FpCalcView(int site, void* ctrl, void** viewActor, float* loc, int* 
 
 }
 
+// The local player's controller. In co-op each game has both players' controllers and draws the scene
+// from both every frame (UGameEngine::Draw with the viewport's Actor set to each): its own first (the
+// frame shown), then the other's (left in the viewport's Actor at the present). The local one: the
+// first view worked out (site 0) after a present, the same for 8 frames running. Only its view is
+// changed (the other's: the game's alone, not first person, depth of field, colour, the listener...).
+static void* g_fpLocalCtrl;
+static void* g_fpPresentCtrl;   // the last frame's first
+static void* g_fpFirstCtrl;     // this frame's first (site 0)
+static int g_fpPresentRun;
+
+static void* FpViewportActor() {
+    BYTE* engine = *(BYTE**)VA(LO_GLOBAL_ENGINE);
+    if (!engine || ((DWORD)engine & 3) || !ReadableMem(engine, 0x48)) return 0;
+    BYTE* client = *(BYTE**)(engine + 0x44);
+    if (!client || ((DWORD)client & 3) || !ReadableMem(client, 0x34)) return 0;
+    void** vps = *(void***)(client + 0x2C);
+    if (*(int*)(client + 0x30) < 1 || !vps || !ReadableMem(vps, 4) || !vps[0] || ((DWORD)vps[0] & 3) ||
+        !ReadableMem(vps[0], 0x34))
+        return 0;
+    void* a = *(void**)((BYTE*)vps[0] + 0x30);   // UViewport::Actor (UGameEngine::Draw's [vp+30h])
+    return a && !((DWORD)a & 3) && ObjPtrOk(a) ? a : 0;
+}
+
+// After each frame is drawn (glow_fix.inc H_Present).
+static void Fp_OnPresent() {
+    void* a = g_fpFirstCtrl;
+    g_fpFirstCtrl = 0;
+    if (!a) a = FpViewportActor();   // (no view worked out this frame: the menus)
+    if (!a || !ObjPtrOk(a)) return;
+    if (a == g_fpPresentCtrl) g_fpPresentRun++;
+    else { g_fpPresentCtrl = a; g_fpPresentRun = 1; }
+    if (g_fpPresentRun >= 8 && a != g_fpLocalCtrl) {
+        g_fpLocalCtrl = a;
+        wchar_t n[64] = {};
+        ObjName(a, n, 64);
+        RLog("view: the local controller is %ls", n);
+    }
+}
+
+static int FpIsLocalCtrl(void* ctrl) {
+    if (!ctrl || !g_fpLocalCtrl || ctrl == g_fpLocalCtrl) return 1;
+    // a controller not seen at the present yet (a new level): local until one is
+    if (!ObjPtrOk(g_fpLocalCtrl) || g_fpPresentCtrl != g_fpLocalCtrl) return 1;
+    static void* s_logged;
+    if (s_logged != ctrl) {
+        s_logged = ctrl;
+        wchar_t n[64] = {};
+        ObjName(ctrl, n, 64);
+        RLog("view: co-op: %ls's view (the other player's) left to the game", n);
+    }
+    return 0;
+}
+
 static void __attribute__((thiscall)) H_FpCalcView(void* ctrl, void** viewActor, float* loc, int* rot) {
     const DWORD ret = (DWORD)__builtin_return_address(0) - 5;
     int site = 0;
     while (site < 5 && VA(FP_CALCVIEW_SITES[site]) != ret) site++;
+    if (site == 0 && !g_fpFirstCtrl) g_fpFirstCtrl = ctrl;
+    if (site == 0 && !FpIsLocalCtrl(ctrl)) {   // (co-op: the other player's view)
+        ((FpCalcViewFn)VA(FP_FUNC_CALCVIEW))(ctrl, viewActor, loc, rot);
+        return;
+    }
     if (site == 0) Fov_Note(ctrl);   // [Camera] FieldOfView: the game's DefaultFOV (gameplay.inc)
     FpCalcView(site, ctrl, viewActor, loc, rot);
     Shot_OnCalcView(site, ctrl, viewActor, loc, rot);   // screenshot mode: its free camera

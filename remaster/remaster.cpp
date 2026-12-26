@@ -140,6 +140,8 @@ struct Config {
     int   dialogMatchLineColor;       // 1 = body uses the speaker colour too
     int   dialogSpeakerColorN;
     int   reflQuality;                // [Effects] ReflectionQuality: flat reflections' size, % of the scene's (0: off, the game's cubemaps)
+    int   splitLayout;                // [SplitScreen] Layout: 0 off, 1 vertical, 2 horizontal (split_screen.inc)
+    int   splitSharedSounds;          // [SplitScreen] SharedSounds: 1 sounds both games play once, 0 off
 };
 static void LoadDialogConfig(const char* ini);
 static void LoLoadLocKeys();   // loadout.inc: Localization\Remastered.<lang>
@@ -285,7 +287,9 @@ static void LoadConfig(const char* dir) {
     char ini[MAX_PATH];
     snprintf(ini, sizeof ini, "%sRemaster.ini", dir);
     snprintf(g_iniPath, sizeof g_iniPath, "%s", ini);
-    snprintf(g_logPath, sizeof g_logPath, "%sRemaster.log", dir);
+    // (split screen: player 2's game logs to its own file, split_screen.inc)
+    snprintf(g_logPath, sizeof g_logPath, "%s%s", dir,
+             strstr(GetCommandLineA(), "-remastersplit=") ? "Remaster_P2.log" : "Remaster.log");
     DeleteFileA(g_logPath);
     RLog("Remaster %s log", REMASTER_VERSION);
     g_cfg.enabled        = IniI("Bloom", "Enabled", 1, ini);
@@ -386,6 +390,9 @@ static void LoadConfig(const char* dir) {
     }
     g_cfg.blacklistIndicators = IniI("Gameplay", "BlacklistIndicators", 0, ini);
     g_cfg.skipPressAnyKey = IniI("Gameplay", "SkipPressAnyKeyToContinue", 0, ini);
+    g_cfg.splitLayout = IniI("SplitScreen", "Layout", 0, ini);
+    if (g_cfg.splitLayout < 0 || g_cfg.splitLayout > 2) g_cfg.splitLayout = 0;
+    g_cfg.splitSharedSounds = IniI("SplitScreen", "SharedSounds", 1, ini);
     // EnableCustomDifficulties (older: EnableHardcoreDifficulty)
     g_cfg.customDifficulties = IniI("Gameplay", "EnableCustomDifficulties",
                                     IniI("Gameplay", "EnabledCustomDifficulties",
@@ -539,6 +546,28 @@ static void RsPreview_OnPresent(IDirect3DDevice9* d);
 static void Cc_OnView(void* ctrl);
 static void Cc_SceneEnd();
 static void Cc_OnRelease(bool keepShaders);
+// split_screen.inc
+static void Ss_Early(const char* dir);
+static void Ss_OnPresent();
+static void Ss_DeviceDone(HRESULT hr, HWND w);
+static void Ss_FixPresent(D3DPRESENT_PARAMETERS* pp);
+static void Fp_OnPresent();
+static int Ss_IsChild();
+static int Ss_Running();
+static int Ss_MutedVol(void* inst, int* vol);
+static int Ss_OtherView(float* out);
+static int Ss_SubtitleArea(RECT* area);
+static void Ss_SubtitleShow(const RECT& area, const unsigned* px, int w, int h, unsigned ver, int pad);
+static void Ss_SubtitleHide();
+static void Ss_OnBinkOpen(void* bink, const char* name);
+static void Ss_OnBinkClose(void* bink);
+static bool Ss_RetryCreateDevice(HRESULT hr, HWND w, D3DPRESENT_PARAMETERS* pp, int tries);
+static void ApplySplitScreen();
+static int  Ss_AudioOn();
+static int  Ss_VoiceObj(void* obj);
+static void Ss_PreLeaf(void* res, void* params, int voiceSound);
+static void Ss_OnLeaf(void* res, void* inst, void* params);
+static void Ss_OnInstFree(void* inst);
 
 // keepShaders: the device is reset, not destroyed (device_reset.inc); shaders and the vertex
 // declaration survive IDirect3DDevice9::Reset, the state block and the render targets do not.
@@ -804,6 +833,7 @@ static void PatchCall6(DWORD va, void* target);
 #include "loading_pump.inc"
 #include "video_transcript.inc"
 #include "screenshot.inc"
+#include "split_screen.inc"
 #include "proxy.inc"
 
 extern "C" {
@@ -1084,6 +1114,7 @@ static bool InstallGameHooks() {
     ApplyScreenshotHooks();
     ApplyReflectionHooks();
     ApplyScreenQuadCoverage();
+    ApplySplitScreen();
     if (g_cfg.enhanced && !GetModuleHandleA("EnhancedSCCT.asi"))
         RLog("Enhanced SCCT: EnhancedSCCT.asi not loaded (its fixes are not in place)");
     if (g_cfg.overrideBloom)
@@ -1149,6 +1180,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID) {
         LoadConfig(dir);
         g_delta = (DWORD)GetModuleHandleA(NULL) - IMAGE_BASE;
         AddVectoredExceptionHandler(1, CrashLog);
+        Ss_Early(dir);   // split screen: player 2's game (before Enhanced SCCT reads its ini)
         NameGuard_Init();   // (ahead of CrashLog)
         InstallD3DHook();
         ApplyFirstPersonMode();

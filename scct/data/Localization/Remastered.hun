@@ -4,6 +4,11 @@
 [Menus]
 ; Texts the remaster adds to the menus that the game has no translation for.
 Statistics=STATISZTIKA
+SplitScreen=OSZTOTT KÉPERNYŐ
+SplitVertical=FÜGGŐLEGES
+SplitHorizontal=VÍZSZINTES
+SplitStarting=Indul a co-op ablak.
+SplitWait=Kérjük, várjon...
 
 [Difficulties]
 ; New game difficulties after EXPERT (EnableCustomDifficulties).
