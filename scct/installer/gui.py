@@ -194,7 +194,6 @@ class InstallerApp:
     def _build(self) -> None:
         pad = {"padx": 8, "pady": 4}
         ttk.Style(self.root).configure("Row.TCheckbutton", padding=0)
-        ttk.Style(self.root).configure("Row.TRadiobutton", padding=0)
         self.link_font = tkfont.nametofont("TkDefaultFont").copy()
         self.link_font.configure(underline=True)
         links = ttk.LabelFrame(self.root, text="Projects")
