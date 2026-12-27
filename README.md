@@ -193,7 +193,7 @@ Modification was tested on Steam and Ubisoft Connect version but should work wit
   - `UMD_Remastered.zip` with updated static meshes, textures and synced vertex streams in *.SCL levels.
   - `Localization.zip` with all translations, custom fonts and transcripts for the game (with the remaster patch only: ticked, or installed before).
   - Audio files for your selected languages.
-  - AI upscaled BINK Videos, in 4K or 1080p (picked above the list of videos; both replace the same game videos, 1080p packs are smaller):
+  - AI upscaled BINK Videos, in 4K or 1080p:
     - 4K / 1080p 60FPS story videos with all language tracks, upscaled with [FlashVSR+](https://github.com/OpenImagingLab/FlashVSR_Plus) and interpolated with [Practical-RIFE](https://github.com/hzwer/practical-rife).
     <p align="center">
       <a href="https://dwojtasik.github.io/SliderCompareHtml/?l_img=https://raw.githubusercontent.com/dwojtasik/SliderCompareHtml/refs/heads/main/assets/SCCT-Repack/bink_lq.jpg&l_label=Original&r_img=https://raw.githubusercontent.com/dwojtasik/SliderCompareHtml/refs/heads/main/assets/SCCT-Repack/bink_hq.jpg&r_label=4K Upscaled">
@@ -204,7 +204,7 @@ Modification was tested on Steam and Ubisoft Connect version but should work wit
     </p>
 
     - 4K / 1080p 30FPS training videos with all language tracks and widescreen support.
-    - 4K / 1080p 30FPS menu background videos (solo & coop) with widescreen support.
+    - 4K / 1080p 30FPS menu background videos (solo & coop) with widescreen support; also in an updated version, picked with the `New` checkbox on its line (ticked by default, unless the first version is installed).
     <p align="center">
       <img src="https://github.com/dwojtasik/SliderCompareHtml/blob/main/assets/SCCT-Repack/4k_bink_support.gif?raw=true" width="80%">
       <br>

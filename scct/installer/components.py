@@ -83,9 +83,13 @@ VIDEO_DEFAULT_RE = re.compile(r"story|background|bg", re.I)
 # Display names of known video packs (file name part before "Videos", lower case).
 VIDEO_NAMES = {"menubg": "Backgrounds", "menubackground": "Backgrounds", "menubackgrounds": "Backgrounds"}
 # The video packs come in two qualities (the pack's file name: _4K30FPS, _1080P60FPS, ...); the
-# installer shows one quality's packs at a time. Both replace the same files in Data\Videos.
+# installer shows one quality of each pack at a time (picked per pack). Both replace the same files in
+# Data\Videos.
 VIDEO_QUALITIES = ("4K", "1080p")
 VIDEO_QUALITY_RE = re.compile(r"_(4K|1080P)", re.I)
+# A pack can also come in a newer version (``MenuBgVideos_4K30FPS_Updated.zip``), picked with the
+# pack's "New" checkbox in place of the first one (same files in Data\Videos).
+VIDEO_NEW_RE = re.compile(r"_Updated\b", re.I)
 # Installed first, in this order; then UMD Remastered and the videos, then the rest (see ordered()).
 KEY_ORDER = ["enhanced", "patch_exe", "remaster"]
 # Files of the video packs (in Data\Videos; by pack, both qualities) with the size of the game's
@@ -175,6 +179,7 @@ class Component:
     up_to_date: bool = False
     hidden: bool = False  # installed through another component's checkbox (``linked``)
     quality: str = ""  # a video pack's: "4K" / "1080p" (video_quality)
+    new: bool = False  # a video pack's newer version (video_new)
     linked: list["Component"] = field(default_factory=list)
 
     def parts(self) -> list["Component"]:
@@ -264,6 +269,28 @@ class Catalog:
         recorded = {c.quality for c in self.by_group(GROUP_VIDEO) if state.get(c.key)}
         return next((q for q in VIDEO_QUALITIES if q in recorded), "")
 
+    def video_qualities(self) -> dict[str, list[str]]:
+        """Each video pack's qualities (in VIDEO_QUALITIES order)."""
+        out: dict[str, list[str]] = {}
+        for c in self.by_group(GROUP_VIDEO):
+            if not c.hidden:
+                out.setdefault(video_pack(c.key), []).append(c.quality)
+        return {pack: [q for q in VIDEO_QUALITIES if q in qs] for pack, qs in out.items()}
+
+    def video_new_packs(self) -> set[str]:
+        """Video packs that also come in a newer version."""
+        return {video_pack(c.key) for c in self.by_group(GROUP_VIDEO) if c.new and not c.hidden}
+
+    def installed_pack_new(self, state: InstallState, pack: str) -> bool | None:
+        """Whether the recorded version of a video pack is the newer one (None: none recorded)."""
+        recorded = [c.new for c in self.by_group(GROUP_VIDEO) if video_pack(c.key) == pack and state.get(c.key)]
+        return any(recorded) if recorded else None
+
+    def installed_pack_quality(self, state: InstallState, pack: str) -> str:
+        """The recorded quality of one video pack ("" none; the 4K one when both)."""
+        recorded = {c.quality for c in self.by_group(GROUP_VIDEO) if video_pack(c.key) == pack and state.get(c.key)}
+        return next((q for q in VIDEO_QUALITIES if q in recorded), "")
+
 
 LANGUAGE_NAMES = {
     "int": "English",
@@ -292,6 +319,11 @@ def video_quality(path: str) -> str:
     """``4K`` / ``1080p`` from a video pack's file name (``..._1080P60FPS.zip``); 4K when not named."""
     m = VIDEO_QUALITY_RE.search(path.rsplit("/", 1)[-1])
     return "1080p" if m and m.group(1).upper() == "1080P" else "4K"
+
+
+def video_new(path: str) -> bool:
+    """A video pack's newer version: ``MenuBgVideos_4K30FPS_Updated.zip``."""
+    return bool(VIDEO_NEW_RE.search(path.rsplit("/", 1)[-1]))
 
 
 def video_pack(path: str) -> str:
@@ -333,6 +365,8 @@ PREDEFINED = (
     ("video:MenuVideos_1080P30FPS.zip", GROUP_VIDEO, "", "1080p BINK Videos/MenuVideos_1080P30FPS.zip", None, ""),
     ("video:StoryVideos_1080P60FPS.zip", GROUP_VIDEO, "", "1080p BINK Videos/StoryVideos_1080P60FPS.zip", None, ""),
     ("video:TrainingVideos_1080P30FPS.zip", GROUP_VIDEO, "", "1080p BINK Videos/TrainingVideos_1080P30FPS.zip", None, ""),
+    ("video:MenuBgVideos_4K30FPS_Updated.zip", GROUP_VIDEO, "", "4K BINK Videos/MenuBgVideos_4K30FPS_Updated.zip", None, ""),
+    ("video:MenuBgVideos_1080P30FPS_Updated.zip", GROUP_VIDEO, "", "1080p BINK Videos/MenuBgVideos_1080P30FPS_Updated.zip", None, ""),
     ("audio:deu.zip", GROUP_AUDIO, "", "Audio/deu.zip", None, ""),
     ("audio:int.zip", GROUP_AUDIO, "", "Audio/int.zip", None, ""),
     ("audio:esp.zip", GROUP_AUDIO, "", "Audio/esp.zip", None, ""),
@@ -382,6 +416,7 @@ def initial_catalog() -> Catalog:
             Component(
                 key, group, text, kind, json_path=path or "", repo=repo or "", asset_name=asset_name,
                 base_label=label or text, pending=True, quality=video_quality(path) if group == GROUP_VIDEO else "",
+                new=group == GROUP_VIDEO and video_new(path),
             )
         )
     return cat
@@ -430,6 +465,7 @@ def load_remote(cat: Catalog, log: LogFn) -> bool:
                 comp = Component(
                     _json_key(group, path), group, _json_label(group, path), _kind_for(path), json_path=path,
                     quality=video_quality(path) if group == GROUP_VIDEO else "",
+                    new=group == GROUP_VIDEO and video_new(path),
                 )
                 last = max((i for i, c in enumerate(cat.components) if c.group == group), default=len(cat.components) - 1)
                 cat.components.insert(last + 1, comp)
@@ -515,7 +551,7 @@ def detect_media(cat: Catalog, game_dir: Path) -> set[str]:
     """Keys of video / audio packs already on disk without a record.
 
     Video: the pack's .bik files in Data/Videos are at least ``VIDEO_UPSCALED_FACTOR`` times bigger
-    than the game's own videos of the same names (either quality: both packs of that name count).
+    than the game's own videos of the same names (any quality or version: all packs of that name count).
     Audio: Data/Sounds/<code>
     (deu, int, ...) is a folder with files in it.
     """
@@ -551,6 +587,7 @@ def apply_state(cat: Catalog, state: InstallState) -> None:
     cat.remaster_installed = bool(dll or state.get("remaster"))
     # The EXE itself tells whether the large UMD patch is in place (a few ms to read).
     cat.exe_patched = is_patched(exe_of(state.game_dir))
+    recorded_packs = {video_pack(c.key) for c in cat.by_group(GROUP_VIDEO) if state.get(c.key)}
     for c in cat.components:
         rec = state.get(c.key)
         if c.pending:
@@ -585,6 +622,7 @@ def apply_state(cat: Catalog, state: InstallState) -> None:
             c.status = "older version" if c.key in found else "not installed"
             c.default = c.group in (GROUP_BASE, GROUP_UMD) or (
                 c.group == GROUP_VIDEO and bool(VIDEO_DEFAULT_RE.search(c.entry.name if c.entry else c.label))
+                and video_pack(c.key) not in recorded_packs   # that pack is in, in another quality / version
             )
         if c.key == "remaster" and c.available and dll:
             c.status += f" (DLL {dll})"
@@ -901,7 +939,7 @@ class Runner:
         return files
 
     def _other_quality(self, comp: Component) -> list[str]:
-        """Recorded keys of the same video pack in the other quality."""
+        """Recorded keys of the same video pack in the other quality or version."""
         pack = video_pack(comp.key)
         return [key for key in list(self.state.components)
                 if key.startswith("video:") and key != comp.key and video_pack(key) == pack]
