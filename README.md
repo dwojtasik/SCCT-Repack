@@ -186,6 +186,7 @@ Modification was tested on Steam and Ubisoft Connect version but should work wit
       <br>
       <b>Virus exception prompt</b>
     </p>
+- If ThirteenAG's Widescreen Fix is found in the game while Enhanced SCCT or the remaster patch is being installed, the installer lists its files and asks to remove them first. Enhanced SCCT already includes the fix, and the fix's own ASI loaders (`System\msvfw32.dll`, `System\msacm32.dll`) take the game's file calls: Enhanced SCCT's settings then show raw text names (`<?int?Localization\Enhanced...?>`) and the REMASTER tab is missing.
 - Files that can be installed with installer:
   - [Enhanced SCCT](https://github.com/Joshhhuaaa/EnhancedSCCT) - A major patch for Splinter Cell: Chaos Theory, fixing bugs and adding gameplay improvements.
   - Remastered and large UMD files support patches from this repository.

@@ -653,10 +653,39 @@ def can_write(game_dir: Path) -> bool:
         return False
 
 
+# ThirteenAG's Widescreen Fix (System\): its ASI loaders (msvfw32.dll, msacm32.dll), its plugin and its
+# controller layer (Xidi: Xidi.32.dll, Xidi.ini and its own dinput8.dll). Enhanced SCCT includes the fix;
+# with these files the game's file calls pass by Enhanced SCCT's loader (its texts, its files in
+# System\Enhanced) and the remaster (the REMASTER tab). Removed on request before installing.
+WSF_FILES = (
+    "msvfw32.dll",
+    "msacm32.dll",
+    "scripts/SplinterCellChaosTheory.WidescreenFix.asi",
+    "scripts/SplinterCellChaosTheory.WidescreenFix.ini",
+    "Xidi.32.dll",
+    "Xidi.ini",
+)
+
+
+def widescreen_fix_files(game_dir: Path) -> list[Path]:
+    """The Widescreen Fix's files in the game's System folder (dinput8.dll only when it is Xidi's, not
+    Enhanced SCCT's ASI loader)."""
+    system = exe_of(game_dir).parent
+    found = [system / name for name in WSF_FILES if (system / name).is_file()]
+    dinput = system / "dinput8.dll"
+    try:
+        if dinput.is_file() and dinput.stat().st_size < 1 << 20 and b"Xidi" in dinput.read_bytes():
+            found.append(dinput)
+    except OSError:
+        pass
+    return found
+
+
 @dataclass
 class RunOptions:
     keep_downloads: bool = False
     source_dirs: list[Path] = field(default_factory=list)
+    remove_files: list[Path] = field(default_factory=list)   # deleted before installing
 
 
 class Runner:
@@ -877,6 +906,17 @@ class Runner:
         return [key for key in list(self.state.components)
                 if key.startswith("video:") and key != comp.key and video_pack(key) == pack]
 
+    def _remove(self, files: list[Path]) -> None:
+        for f in files:
+            rel = f.relative_to(self.game_dir)
+            try:
+                f.unlink()
+                self.log(f"removed {rel}")
+            except FileNotFoundError:
+                pass
+            except OSError as exc:
+                self.log(f"ERROR: {rel} not removed: {exc}")
+
     # ------------------------------------------------------------ main
 
     def run(self, comps: list[Component]) -> tuple[list[str], list[str]]:
@@ -885,6 +925,9 @@ class Runner:
         installed: list[str] = []
         failed: list[str] = []
         self.downloads.mkdir(parents=True, exist_ok=True)
+        if self.options.remove_files:
+            self.log("== Widescreen Fix's files")
+            self._remove(self.options.remove_files)
         try:
             for i, comp in enumerate(todo):
                 if self.cancel.is_set():

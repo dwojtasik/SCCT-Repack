@@ -46,6 +46,7 @@ from scct.installer.components import (
     load_remote,
     probe_sizes,
     video_pack,
+    widescreen_fix_files,
 )
 from scct.installer.locate import EXE_NAME, find_installs_labeled, game_root_from_exe, is_game_root
 from scct.installer.state import InstallState
@@ -567,6 +568,11 @@ class InstallerApp:
                     self.root.destroy()
             return
         assert self.state is not None
+        remove: list[Path] = []
+        if any(c.key in ("enhanced", "remaster") for c in sel):
+            found = widescreen_fix_files(gd)
+            if found and self._widescreen_fix_prompt(gd, found):
+                remove = found
         need = required_space(sel, self.keep_var.get())
         free = shutil.disk_usage(gd).free
         if need > free and not messagebox.askyesno(
@@ -582,12 +588,26 @@ class InstallerApp:
             log=lambda m: self.q.put(("log", m)),
             progress=self._progress_cb,
             step=lambda i, n, label: self.q.put(("step", i, n, label)),
-            options=RunOptions(keep_downloads=self.keep_var.get(), source_dirs=self.source_dirs),
+            options=RunOptions(keep_downloads=self.keep_var.get(), source_dirs=self.source_dirs, remove_files=remove),
             ask=self._ask_cb,
         )
         runner = self.runner
         self.worker = threading.Thread(target=lambda: self.q.put(("done",) + runner.run(sel)), daemon=True)
         self.worker.start()
+
+    def _widescreen_fix_prompt(self, gd: Path, found: list[Path]) -> bool:
+        """ThirteenAG's Widescreen Fix found in the game: remove its files first?"""
+        system = gd / "System"
+        names = ", ".join(str(f.relative_to(system)) for f in found)
+        return messagebox.askyesno(
+            f"{TITLE} - Widescreen Fix",
+            "Detected installed Widescreen Fix files. They are NOT compatible with Enhanced SCCT "
+            "and can break some features within Remaster patch.\n\n"
+            f"Found files: {names}\n\n"
+            "Do you want to remove them first?",
+            icon="warning",
+            parent=self.root,
+        )
 
     def _ask_cb(self, title: str, text: str) -> bool:
         """Yes / no question from the worker thread, answered on the GUI thread."""
