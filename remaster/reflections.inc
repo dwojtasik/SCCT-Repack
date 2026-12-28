@@ -14,7 +14,8 @@
 //   - each plane's reflection: the game's own mirror (0x10AF4050: a mirror scene node, the parent
 //     camera reflected through the material's ReflectionPlane at +5Ch, an oblique near plane on it,
 //     the zone at +6Ch) made for it once a frame before the level's surfaces are drawn
-//     (0x10AFBE10: they read this frame's, made from this frame's view) and drawn at
+//     (0x10AFBE10: they read this frame's, made from this frame's view), its sky drawn as the
+//     camera's (the game draws none in a mirror: ReflSkyThunk / ReflSky2Thunk), and drawn at
 //     ReflectionQuality % of the scene's size into a target of ours (multisampled as the game's own
 //     scene, its anti-aliasing setting, resolved into the plane's texture): the game's scene target and
 //     depth-stencil are swapped for ours while it draws (H_SetRenderTarget /
@@ -39,6 +40,12 @@ static const DWORD RF_FUNC_MIRROR   = 0x10AF4050;   // cdecl FMirrorSceneNode* (
 static const DWORD RF_FUNC_CUBECAST = 0x109A9CE0;   // cdecl Cast<ACubemapSampleInfo>(actor)
 static const DWORD RF_VT_CAMERA     = 0x110DA704;   // FCameraSceneNode vtable
 static const BYTE  RF_SITE_BYTES[12] = {0x8B, 0x16, 0x6A, 0x00, 0x8B, 0xCE, 0xFF, 0x92, 0x10, 0x01, 0x00, 0x00};
+static const DWORD RF_VT_MIRROR     = 0x110DA794;   // FMirrorSceneNode vtable (+1Ch: 1, a mirror)
+static const DWORD RF_SITE_SKY      = 0x10AFBCE0;   // level draw: scene node +1Ch before its sky pass 2
+static const BYTE  RF_SITE_SKY_BYTES[8] = {0x8B, 0x45, 0x00, 0x8B, 0xCD, 0xFF, 0x50, 0x1C};
+static const DWORD RF_SITE_SKY2     = 0x10AFBE35;   // the same after its surfaces (its mirrors, sky pass 1)
+static const BYTE  RF_SITE_SKY2_BYTES[11] = {0x8B, 0x45, 0x00, 0x83, 0xC4, 0x18, 0x8B, 0xCD, 0xFF, 0x50, 0x1C};
+static const DWORD RF_FUNC_SKY      = 0x10AEF360;   // cdecl draw the list's sky nodes (list, ri, pass, flag)
 static const int   RF_PLANES = 2;
 static const UINT  RF_PROBE_W = 128, RF_PROBE_H = 72;
 static const int   RF_PROBE_RING = 3;               // (read two frames after it is drawn)
@@ -994,6 +1001,14 @@ static void ReflEnd(IDirect3DDevice9* d, RfSaved& s) {
     if (s.ds) s.ds->Release();
 }
 
+// The sky in a reflection: the game draws no sky in a mirror's level (its scene node's +1Ch says
+// it is a mirror: the level draw skips both sky passes, 0x10AEF360, the sky zones its surfaces
+// see left black), as its mirrors are walls; ours look up, so ours (the mirror nodes drawn while
+// g_rfSkyMirrorVt is their vtable) have both as the camera's: the one before the level's surfaces
+// (pass 2, 0x10AFBCE0: +1Ch read as 0 there) and the one after them (pass 1, 0x10AFBE35: drawn
+// there, then +1Ch read as 1: no mirrors in it, the rest of its level as a mirror's).
+extern "C" { DWORD g_rfSkyMirrorVt, g_rfSkyFunc; }
+
 // A plane's reflection: the game's mirror for it.
 static void ReflDrawPlane(IDirect3DDevice9* d, BYTE* node, BYTE* ri, BYTE* list, int flag, BYTE* actor, int k) {
     RfPlane& p = g_rf.plane[k];
@@ -1013,7 +1028,9 @@ static void ReflDrawPlane(IDirect3DDevice9* d, BYTE* node, BYTE* ri, BYTE* list,
     // the game's mirror loop only (0x10AF6070), left over from an earlier frame otherwise
     void* const skipList = *(void**)(list + 0x8A4);
     *(void**)(list + 0x8A4) = 0;
+    g_rfSkyMirrorVt = VA(RF_VT_MIRROR);                   // its sky drawn (ReflSkyThunk / ReflSky2Thunk)
     ((RfMirrorFn)VA(RF_FUNC_MIRROR))(list, s_material, flag);
+    g_rfSkyMirrorVt = 0;
     *(void**)(list + 0x8A4) = skipList;
     memcpy(actor + 0xE8, actorLoc, 12);
     ReflEnd(d, sv);
@@ -1179,6 +1196,43 @@ asm(
     "    ret\n"
 );
 
+// (in place of the scene node's +1Ch calls: eax, ecx as they leave them)
+extern "C" void ReflSkyThunk();
+extern "C" void ReflSky2Thunk();
+asm(
+    ".text\n"
+    ".globl _ReflSkyThunk\n"
+    "_ReflSkyThunk:\n"
+    "    movl 0(%ebp), %eax\n"           // the scene node's vtable
+    "    movl %ebp, %ecx\n"
+    "    cmpl $0, _g_rfSkyMirrorVt\n"
+    "    je 1f\n"
+    "    cmpl _g_rfSkyMirrorVt, %eax\n"
+    "    jne 1f\n"
+    "    xorl %eax, %eax\n"              // ours: drawn as a camera's here
+    "    ret\n"
+    "1:  jmp *0x1c(%eax)\n"
+    // after the surfaces (ebx: the draw list, esi: the render interface, edi: the flag; its add
+    // esp left in place before the call); ours: their sky as the camera's (as 0x10AFBE76), then 1
+    ".globl _ReflSky2Thunk\n"
+    "_ReflSky2Thunk:\n"
+    "    movl 0(%ebp), %eax\n"
+    "    movl %ebp, %ecx\n"
+    "    cmpl $0, _g_rfSkyMirrorVt\n"
+    "    je 2f\n"
+    "    cmpl _g_rfSkyMirrorVt, %eax\n"
+    "    jne 2f\n"
+    "    pushl %edi\n"
+    "    pushl $1\n"
+    "    pushl %esi\n"
+    "    pushl %ebx\n"
+    "    call *_g_rfSkyFunc\n"
+    "    addl $16, %esp\n"
+    "    movl $1, %eax\n"
+    "    ret\n"
+    "2:  jmp *0x1c(%eax)\n"
+);
+
 static void ApplyReflectionHooks() {
     if (!Check(RF_SITE, RF_SITE_BYTES, sizeof RF_SITE_BYTES)) {
         RLog("reflections: level draw site not matching, off");
@@ -1187,5 +1241,17 @@ static void ApplyReflectionHooks() {
     BYTE b[12] = {0xE8, 0, 0, 0, 0, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90};
     *(DWORD*)(b + 1) = (DWORD)ReflSiteThunk - (VA(RF_SITE) + 5);
     WriteMem(VA(RF_SITE), b, sizeof b);
+    if (Check(RF_SITE_SKY, RF_SITE_SKY_BYTES, sizeof RF_SITE_SKY_BYTES) &&
+        Check(RF_SITE_SKY2, RF_SITE_SKY2_BYTES, sizeof RF_SITE_SKY2_BYTES)) {
+        g_rfSkyFunc = VA(RF_FUNC_SKY);
+        BYTE k[8] = {0xE8, 0, 0, 0, 0, 0x90, 0x90, 0x90};
+        *(DWORD*)(k + 1) = (DWORD)ReflSkyThunk - (VA(RF_SITE_SKY) + 5);
+        WriteMem(VA(RF_SITE_SKY), k, sizeof k);
+        BYTE k2[11] = {0x83, 0xC4, 0x18, 0xE8, 0, 0, 0, 0, 0x90, 0x90, 0x90};   // (its add esp kept first)
+        *(DWORD*)(k2 + 4) = (DWORD)ReflSky2Thunk - (VA(RF_SITE_SKY2) + 8);
+        WriteMem(VA(RF_SITE_SKY2), k2, sizeof k2);
+    } else {
+        RLog("reflections: sky sites not matching, no sky in them");
+    }
     RLog("reflections: %d%%", g_cfg.reflQuality);
 }
