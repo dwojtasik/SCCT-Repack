@@ -833,6 +833,7 @@ static void PatchCall6(DWORD va, void* target);
 #include "loading_pump.inc"
 #include "video_transcript.inc"
 #include "screenshot.inc"
+#include "game_exit.inc"
 #include "split_screen.inc"
 #include "proxy.inc"
 
@@ -1122,6 +1123,7 @@ static bool InstallGameHooks() {
                          "OverrideBloomAndPyramid");
     if (g_cfg.enhanced) NoiseRateApply();
     ApplyLoadingPump();
+    ApplyGameExitHooks();
 
     // verify every site before touching anything (SCCT PC v1.05.157 only)
     const BYTE DIP_CALL[6] = {0xFF, 0x91, 0x48, 0x01, 0x00, 0x00};   // call [ecx+148h]

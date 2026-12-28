@@ -18,7 +18,8 @@
 // scene's end, where the driver can (DofResolveDepth: NVIDIA through NvAPI_D3D9_StretchRectEx, AMD /
 // Intel through RESZ; checked on its first use), and the frame is drawn as ever, with its MSAA.
 // Elsewhere (and with MSAA off), for the frames it is drawn in, every depth-stencil surface of the
-// screen's size the game binds is replaced by one INTZ texture, and every multisampled render target
+// screen's size the game binds is replaced by an INTZ texture of its own (z: the one the scene is
+// drawn with, the blur reads it), and every multisampled render target
 // of the screen's size by a single-sampled copy of its own (its "twin"): those frames are drawn
 // without multisample anti-aliasing: there the scene gets SMAA (smaa.inc) before it is blurred. The
 // game keeps its own surfaces (SetRenderTarget, SetDepthStencilSurface and StretchRect take ours in
@@ -76,6 +77,11 @@ static struct {
     int    nTwin;
     IDirect3DPixelShader9 *psFocus, *psDown, *psBlur, *psComp, *psCopy, *psBlurHq;
     IDirect3DSurface9* realDS;   // the game's depth-stencil replaced by z
+    DofTex zx[3];                // INTZ: the game's other depth-stencils of the screen's size, each its own
+    IDirect3DSurface9* zxReal[3];
+    int    nZx;
+    int    zCur;                 // bound now: 0 z, 1.. zx[n - 1], -1 none of them
+    int    zDraws[4];            // this frame's draws with each (the most: the scene's, z at its end)
     int    on;                   // this frame is drawn into twins and z
     int    done;                 // ... and the blur is drawn: the rest of the frame on the game's own
     int    zUsed;                // z was bound this frame
@@ -272,6 +278,8 @@ static bool DofMake(IDirect3DDevice9* d, DofTex& t, UINT w, UINT h, DWORD usage,
 
 static void DofFreeTargets() {
     DofFree(g_dof.z);
+    for (int k = 0; k < g_dof.nZx; k++) { DofFree(g_dof.zx[k]); g_dof.zxReal[k] = 0; }
+    g_dof.nZx = 0;
     for (DofTex& t : g_dof.half) DofFree(t);
     for (DofTex& t : g_dof.focus) DofFree(t);
     DofFree(g_dof.copy);
@@ -328,12 +336,26 @@ static IDirect3DSurface9* Dof_MapRT(IDirect3DDevice9* d, IDirect3DSurface9* s) {
     return s;
 }
 
-// SetDepthStencilSurface: the same frames, a depth-stencil of the screen's size is the INTZ one;
+// The game's own depth-stencil for one of ours (z or zx[]), else 's' itself.
+static IDirect3DSurface9* DofRealDS(IDirect3DSurface9* s) {
+    if (!s) return s;
+    if (s == g_dof.z.surf) return g_dof.realDS ? g_dof.realDS : s;
+    for (int k = 0; k < g_dof.nZx; k++) if (s == g_dof.zx[k].surf) return g_dof.zxReal[k] ? g_dof.zxReal[k] : s;
+    return s;
+}
+static bool DofOurDS(IDirect3DSurface9* s) { return s && DofRealDS(s) != s; }
+
+// SetDepthStencilSurface: the same frames, a depth-stencil of the screen's size is an INTZ one of
+// ours, each of the game's its own (with HDR and MSAA it has three: drawn into one, the passes after
+// the HDR scene took its depth and stencil from the ones before them: the EEV's hacking screen black);
 // a multisampled one is kept where it can be resolved into it.
-static IDirect3DSurface9* Dof_MapDS(IDirect3DDevice9*, IDirect3DSurface9* s) {
-    if (!s || !g_dof.z.surf) return s;
+static IDirect3DSurface9* Dof_MapDS(IDirect3DDevice9* d, IDirect3DSurface9* s) {
+    if (!s || !g_dof.z.surf) { g_dof.zCur = -1; return s; }
     if (g_dof.on && !g_dof.done) {
-        if (s == g_dof.z.surf) { g_dof.zUsed = 1; return s; }
+        g_dof.zCur = -1;
+        if (s == g_dof.z.surf) { g_dof.zUsed = 1; g_dof.zCur = 0; return s; }
+        for (int k = 0; k < g_dof.nZx; k++)
+            if (s == g_dof.zx[k].surf) { g_dof.zUsed = 1; g_dof.zCur = k + 1; return s; }
         D3DSURFACE_DESC dd;
         if (!DofScreenSize(s, &dd)) return s;
         if (dd.MultiSampleType != D3DMULTISAMPLE_NONE && g_dof.resolve) {
@@ -341,11 +363,43 @@ static IDirect3DSurface9* Dof_MapDS(IDirect3DDevice9*, IDirect3DSurface9* s) {
             g_dof.zUsed = 1;
             return s;
         }
-        g_dof.realDS = s;
         g_dof.zUsed = 1;
+        if (!g_dof.realDS || g_dof.realDS == s) { g_dof.realDS = s; g_dof.zCur = 0; return g_dof.z.surf; }
+        for (int k = 0; k < g_dof.nZx; k++)
+            if (g_dof.zxReal[k] == s) { g_dof.zCur = k + 1; return g_dof.zx[k].surf; }
+        if (g_dof.nZx < 3) {
+            const bool was = g_internal;
+            g_internal = true;
+            const bool ok = DofMake(d, g_dof.zx[g_dof.nZx], dd.Width, dd.Height, D3DUSAGE_DEPTHSTENCIL, DOF_FMT_INTZ);
+            g_internal = was;
+            if (ok) {
+                g_dof.zxReal[g_dof.nZx] = s;
+                g_dof.zCur = ++g_dof.nZx;
+                return g_dof.zx[g_dof.nZx - 1].surf;
+            }
+        }
+        g_dof.zCur = 0;                                 // (no room for its own: shares z)
         return g_dof.z.surf;
     }
-    return s == g_dof.z.surf && g_dof.realDS ? g_dof.realDS : s;
+    return DofRealDS(s);
+}
+
+// A draw (glow_fix.inc): counted for the depth-stencil it is drawn with.
+static void Dof_OnDraw() {
+    if (g_dof.on && !g_dof.done && g_dof.zCur >= 0 && g_dof.zCur < 4) g_dof.zDraws[g_dof.zCur]++;
+}
+
+// Before the blur: the depth the scene was drawn with (the most draws this frame) made z (its pair
+// with the game's own swapped with z's).
+static void DofPickSceneDepth() {
+    int best = 0;
+    for (int k = 1; k <= g_dof.nZx; k++) if (g_dof.zDraws[k] > g_dof.zDraws[best]) best = k;
+    if (!best) return;
+    std::swap(g_dof.z, g_dof.zx[best - 1]);
+    std::swap(g_dof.realDS, g_dof.zxReal[best - 1]);
+    std::swap(g_dof.zDraws[0], g_dof.zDraws[best]);
+    if (g_dof.zCur == 0) g_dof.zCur = best;
+    else if (g_dof.zCur == best) g_dof.zCur = 0;
 }
 
 // StretchRect source / destination: a target that has a twin is copied from / into it.
@@ -395,8 +449,8 @@ static void DofRebindReal(IDirect3DDevice9* d) {
     IDirect3DSurface9* rt = g_curRT;
     if (DofTwin* t = DofTwinSurf(rt)) rt = t->real;
     if (rt) o_SetRenderTarget(d, 0, rt);
-    IDirect3DSurface9* ds = g_curDS == g_dof.z.surf && g_dof.realDS ? g_dof.realDS : g_curDS;
-    if (ds != g_dof.z.surf) o_SetDepthStencilSurface(d, ds);
+    IDirect3DSurface9* ds = DofRealDS(g_curDS);
+    if (!DofOurDS(ds)) o_SetDepthStencilSurface(d, ds);
 }
 
 // A device reset / release: our surfaces unbound (the back buffer and no depth-stencil in their
@@ -412,7 +466,7 @@ static void DofUnbindOurs(IDirect3DDevice9* d) {
             bb->Release();
         }
     }
-    if (ds && ds == g_dof.z.surf) o_SetDepthStencilSurface(d, 0);
+    if (DofOurDS(ds)) o_SetDepthStencilSurface(d, 0);
     REL(rt); REL(ds);
 }
 
@@ -573,6 +627,8 @@ static void DofBegin(IDirect3DDevice9* d) {
     g_dof.on = 1;
     g_dof.done = 0;
     g_dof.zUsed = 0;
+    g_dof.zCur = -1;
+    for (int& n : g_dof.zDraws) n = 0;
     g_dof.blurred = 0;
     g_dof.twinUsed = 0;
     g_dof.msDS = g_dof.msRT = 0;
@@ -685,11 +741,12 @@ static void DofSceneEnd() {
             d->SetTexture(1, 0);
         }
         o_SetRenderTarget(d, 0, target);
-        o_SetDepthStencilSurface(d, g_curDS == g_dof.z.surf ? g_dof.realDS : g_curDS);
+        o_SetDepthStencilSurface(d, DofRealDS(g_curDS));
         g_b.sb->Apply();
         g_internal = false;
         return;
     }
+    DofPickSceneDepth();
     IDirect3DTexture9* src = 0;
     DofTwin* twin = DofTwinOf(target);
     if (twin) src = twin->tex;
@@ -720,7 +777,7 @@ static void DofSceneEnd() {
         g_dof.missed = 0;
     }
     o_SetRenderTarget(d, 0, target);                    // first: it resets the viewport
-    IDirect3DSurface9* ds = g_curDS == g_dof.z.surf ? g_dof.realDS : g_curDS;
+    IDirect3DSurface9* ds = DofRealDS(g_curDS);
     o_SetDepthStencilSurface(d, ds);
     g_b.sb->Apply();
     g_internal = false;
@@ -878,6 +935,7 @@ extern "C" void __stdcall DofWarp_C(BYTE* magma) {
             // drawn with the game's MSAA: its depth resolved (not: no blur this frame)
             const bool depth = !g_dof.msDS || DofResolveMultisampled(d, g_dof.msDS, g_dof.msRT, g_dof.out.surf);
             SetCommonState(d);
+            DofPickSceneDepth();
             IDirect3DTexture9* src = scene;
             if (g_dof.twinUsed)                         // drawn without the game's MSAA
                 if (IDirect3DTexture9* aa = Smaa_Apply(d, scene, g_dof.z.tex)) src = aa;

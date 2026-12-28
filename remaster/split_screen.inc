@@ -2020,6 +2020,58 @@ static void SsKeepCapture(BYTE* vp, HWND hwnd, const RECT* c, DWORD now) {
     }
 }
 
+// The game's mouse capture in fullscreen, not split (Enhanced SCCT takes it when the window comes to
+// the front, once: FocusCapture; a capture made before the window was really in front was kept, the
+// Windows cursor shown and the game not reading the mouse till a click in it):
+//  - not taken: taken, every 250 ms, for 15 s after the window first came to the front (the game
+//    starting: its device made and reset meanwhile) and for 3 s after it comes there again;
+//  - taken while the Windows cursor still shows over the window: let go and taken again, half a
+//    second apart, at most twice each time the window is in front (then left as it is).
+static void SsSoloCapture(BYTE* engine) {
+    static DWORD s_frontAt, s_triedAt, s_retakeAt;
+    static int s_retakes, s_firstDone, s_logged;
+    BYTE *client, *rd;
+    HWND hwnd;
+    BYTE* vp = SsViewport(engine, &client, &rd, &hwnd);
+    RECT c;
+    if (!vp || !hwnd || !(SsAt<DWORD>(vp, 0x204) & 1) || GetForegroundWindow() != hwnd || IsIconic(hwnd) ||
+        !GetClientRect(hwnd, &c) || c.right <= 0 || c.bottom <= 0) {
+        if (s_frontAt) s_firstDone = 1;
+        s_frontAt = 0;
+        s_retakes = 0;
+        return;
+    }
+    MapWindowPoints(hwnd, 0, (POINT*)&c, 2);
+    const DWORD now = GetTickCount();
+    if (!s_frontAt) s_frontAt = now | 1;
+    const DWORD front = now - s_frontAt;
+    if (!SsAt<int>(vp, 0x210)) {
+        if (front > (s_firstDone ? 3000u : 15000u) || (s_triedAt && (int)(now - s_triedAt) < 250)) return;
+        s_triedAt = now;
+        if (GetFocus() != hwnd) SetFocus(hwnd);
+        ((SsCaptureFn)(*(DWORD**)vp)[SS_CAPTURE_SLOT])(vp, 1, 1, 0);
+        if (s_logged < 6) {
+            s_logged++;
+            RLog("mouse: not captured by the game %lu ms after its window came to the front: captured%s", (unsigned long)front,
+                 SsAt<int>(vp, 0x210) ? "" : " - NOT taken (trying again)");
+        }
+        return;
+    }
+    if (front < 300 || s_retakes >= 2 || (s_retakeAt && (int)(now - s_retakeAt) < 500)) return;
+    CURSORINFO ci = {sizeof ci};
+    if (!GetCursorInfo(&ci) || !(ci.flags & CURSOR_SHOWING) || !PtInRect(&c, ci.ptScreenPos)) return;
+    s_retakeAt = now;
+    s_retakes++;
+    if (GetFocus() != hwnd) SetFocus(hwnd);
+    ((SsCaptureFn)(*(DWORD**)vp)[SS_CAPTURE_SLOT])(vp, 0, 0, 0);
+    ((SsCaptureFn)(*(DWORD**)vp)[SS_CAPTURE_SLOT])(vp, 1, 1, 0);
+    if (s_logged < 6) {
+        s_logged++;
+        RLog("mouse: the Windows cursor showed over the game while it had the mouse; its capture taken again (%d)",
+             SsAt<int>(vp, 0x210));
+    }
+}
+
 static void SsParentTick(BYTE* engine) {
     const int role = SsAt<int>(engine, 0xB0);
     if (!g_ss.active) {
@@ -2028,6 +2080,7 @@ static void SsParentTick(BYTE* engine) {
             SsStart(engine);
         }
         g_ss.prevRole = role;
+        SsSoloCapture(engine);
         return;
     }
     g_ss.prevRole = role;

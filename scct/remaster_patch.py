@@ -2028,7 +2028,7 @@ def patch_remaster_exe(path: Path, pyramid_size: int = DEFAULT_PYRAMID_SIZE) -> 
         log.append(f"wrote {len(texts)} remaster text files to {loc}")
     ini = path.parent / INI_NAME
     if write_remaster_ini(ini, pyramid_size):
-        log.append(f"wrote {ini} [Pyramid] Size={pyramid_size}")
+        log.append(f"wrote {ini}")
     else:
         log.append(f"kept {ini}")
     return log

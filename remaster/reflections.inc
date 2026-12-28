@@ -41,7 +41,7 @@ static const DWORD RF_FUNC_CUBECAST = 0x109A9CE0;   // cdecl Cast<ACubemapSample
 static const DWORD RF_VT_CAMERA     = 0x110DA704;   // FCameraSceneNode vtable
 static const BYTE  RF_SITE_BYTES[12] = {0x8B, 0x16, 0x6A, 0x00, 0x8B, 0xCE, 0xFF, 0x92, 0x10, 0x01, 0x00, 0x00};
 static const DWORD RF_VT_MIRROR     = 0x110DA794;   // FMirrorSceneNode vtable (+1Ch: 1, a mirror)
-static const DWORD RF_SITE_SKY      = 0x10AFBCE0;   // level draw: scene node +1Ch before its sky pass 2
+static const DWORD RF_SITE_SKY      = 0x10AFBCE0;   // level draw: scene node +1Ch before its sky pass 2 (0x10AFBCF0 - 0x10AFBD4E)
 static const BYTE  RF_SITE_SKY_BYTES[8] = {0x8B, 0x45, 0x00, 0x8B, 0xCD, 0xFF, 0x50, 0x1C};
 static const DWORD RF_SITE_SKY2     = 0x10AFBE35;   // the same after its surfaces (its mirrors, sky pass 1)
 static const BYTE  RF_SITE_SKY2_BYTES[11] = {0x8B, 0x45, 0x00, 0x83, 0xC4, 0x18, 0x8B, 0xCD, 0xFF, 0x50, 0x1C};
@@ -1004,10 +1004,29 @@ static void ReflEnd(IDirect3DDevice9* d, RfSaved& s) {
 // The sky in a reflection: the game draws no sky in a mirror's level (its scene node's +1Ch says
 // it is a mirror: the level draw skips both sky passes, 0x10AEF360, the sky zones its surfaces
 // see left black), as its mirrors are walls; ours look up, so ours (the mirror nodes drawn while
-// g_rfSkyMirrorVt is their vtable) have both as the camera's: the one before the level's surfaces
-// (pass 2, 0x10AFBCE0: +1Ch read as 0 there) and the one after them (pass 1, 0x10AFBE35: drawn
-// there, then +1Ch read as 1: no mirrors in it, the rest of its level as a mirror's).
+// g_rfSkyMirrorVt is their vtable) have both, drawn here, and the rest of their level stays a
+// mirror's (+1Ch read as 1: no mirrors in it):
+//   - pass 2, before the level's surfaces (0x10AFBCE0): Refl_SkyPass2, as the camera's (pass mode
+//     0Bh, the render interface's +4Ch 4, its +190h the level's fog while it draws) but alone: the
+//     camera's branch there draws more (0x10AF5110's lists, its render mode changed meanwhile),
+//     which left the main view's glow broken afterwards (goggle lights, glowing text);
+//   - pass 1, after them (0x10AFBE35).
 extern "C" { DWORD g_rfSkyMirrorVt, g_rfSkyFunc; }
+
+typedef void (__cdecl* RfSkyFn)(BYTE*, BYTE*, int, int);
+extern "C" void __cdecl Refl_SkyPass2(BYTE* ri, BYTE* list, int flag) {
+    if (!*(void**)(list + 0x868)) return;                 // (no sky zone seen)
+    void** vt = *(void***)ri;
+    ((RfRiIntFn)vt[0x110 / 4])(ri, 0xB);
+    const DWORD fog = *(DWORD*)(ri + 0x190);
+    *(int*)(ri + 0x4C) = 4;
+    BYTE* node = *(BYTE**)list;
+    BYTE* level = *(BYTE**)(list + 8);
+    BYTE** actors = level ? *(BYTE***)(level + 0x28) : 0;
+    if (node && *(int*)(node + 0x20C) && actors && actors[0]) *(DWORD*)(ri + 0x190) = *(DWORD*)(actors[0] + 0x7A4);
+    ((RfSkyFn)g_rfSkyFunc)(list, ri, 2, flag);
+    *(DWORD*)(ri + 0x190) = fog;
+}
 
 // A plane's reflection: the game's mirror for it.
 static void ReflDrawPlane(IDirect3DDevice9* d, BYTE* node, BYTE* ri, BYTE* list, int flag, BYTE* actor, int k) {
@@ -1196,7 +1215,8 @@ asm(
     "    ret\n"
 );
 
-// (in place of the scene node's +1Ch calls: eax, ecx as they leave them)
+// (in place of the scene node's +1Ch calls: eax, ecx as they leave them; ebx: the draw list, esi:
+// the render interface, edi: the flag)
 extern "C" void ReflSkyThunk();
 extern "C" void ReflSky2Thunk();
 asm(
@@ -1209,11 +1229,16 @@ asm(
     "    je 1f\n"
     "    cmpl _g_rfSkyMirrorVt, %eax\n"
     "    jne 1f\n"
-    "    xorl %eax, %eax\n"              // ours: drawn as a camera's here
+    "    pushl %edi\n"                   // ours: its sky (pass 2), then a mirror's level
+    "    pushl %ebx\n"
+    "    pushl %esi\n"
+    "    call _Refl_SkyPass2\n"
+    "    addl $12, %esp\n"
+    "    movl $1, %eax\n"
     "    ret\n"
     "1:  jmp *0x1c(%eax)\n"
-    // after the surfaces (ebx: the draw list, esi: the render interface, edi: the flag; its add
-    // esp left in place before the call); ours: their sky as the camera's (as 0x10AFBE76), then 1
+    // after the surfaces (its add esp left in place before the call); ours: their sky as the
+    // camera's (pass 1, as 0x10AFBE76), then 1
     ".globl _ReflSky2Thunk\n"
     "_ReflSky2Thunk:\n"
     "    movl 0(%ebp), %eax\n"

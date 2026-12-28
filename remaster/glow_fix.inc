@@ -65,6 +65,7 @@ static IDirect3DBaseTexture9* Refl_MapTex(DWORD st, IDirect3DBaseTexture9* t);
 static bool Refl_ProbeBegin(IDirect3DDevice9* d);
 static void Refl_OnDraw(IDirect3DDevice9* d);
 static void Refl_ProbeEnd(IDirect3DDevice9* d);
+static void Dof_OnDraw();   // dof.inc: the draws a depth-stencil of ours is drawn with
 
 // ---------------------------------------------------------------------------- render target roles
 enum Role { R_SOURCE = 1, R_TOP = 2, R_CHAIN = 4 };
@@ -219,6 +220,10 @@ static IDirect3DTexture9* SmokeMaskFor(IDirect3DDevice9* d, RTInfo* src) {
 // target, the colour writes and the blend).
 template <class F>
 static void SmokeMirror(IDirect3DDevice9* d, F draw) {
+    // (the mask is read only by the remastered glow's reduction of the scene; its targets are made
+    // with the common passes' device. Not in reflections.inc's views: their smoke, mirrored and at
+    // their size, took the glow off the view's lights where it lay on the screen.)
+    if (!g_cfg.enabled || !g_cfg.fixDownsample || Refl_Drawing() || !Common_Ensure(d)) return;
     DWORD blend = 0, sb = 0, db = 0;
     d->GetRenderState(D3DRS_ALPHABLENDENABLE, &blend);
     d->GetRenderState(D3DRS_SRCBLEND, &sb);
@@ -683,6 +688,7 @@ static HRESULT MoonDraw(IDirect3DDevice9* d, F draw) {
 
 static HRESULT __stdcall H_DrawPrimitive(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT s, UINT c) {
     Refl_OnDraw(d);           // (reflections.inc: the materials' gloss)
+    if (!g_internal) Dof_OnDraw();   // (dof.inc: the depth-stencils of ours drawn with)
     const HRESULT hr = MoonDraw(d, [&] { return GlowDraw(d, c, [&] { return o_DrawPrimitive(d, t, s, c); }); });
     if (g_psSmokeDraw && !g_internal) SmokeMirror(d, [&] { o_DrawPrimitive(d, t, s, c); });
     if (Refl_ProbeBegin(d)) { o_DrawPrimitive(d, t, s, c); Refl_ProbeEnd(d); }   // (reflections.inc: the planes)
@@ -692,6 +698,7 @@ static HRESULT __stdcall H_DrawPrimitive(IDirect3DDevice9* d, D3DPRIMITIVETYPE t
 static HRESULT __stdcall H_DrawIndexedPrimitive(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT b, UINT mi, UINT nv, UINT si, UINT pc) {
     Shoulder_OnDraw(d);
     Refl_OnDraw(d);           // (reflections.inc: the materials' gloss)
+    if (!g_internal) Dof_OnDraw();   // (dof.inc: the depth-stencils of ours drawn with)
     const bool suit = Suit_BeginDraw(d);   // (shoulder_light.inc: the goggles colour)
     const HRESULT hr =
         MoonDraw(d, [&] { return GlowDraw(d, pc, [&] { return o_DrawIndexedPrimitive(d, t, b, mi, nv, si, pc); }); });
@@ -702,6 +709,7 @@ static HRESULT __stdcall H_DrawIndexedPrimitive(IDirect3DDevice9* d, D3DPRIMITIV
 }
 
 static HRESULT __stdcall H_DrawPrimitiveUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT c, const void* v, UINT st) {
+    if (!g_internal) Dof_OnDraw();   // (dof.inc: the depth-stencils of ours drawn with)
     const HRESULT hr = MoonDraw(d, [&] { return GlowDraw(d, c, [&] { return o_DrawPrimitiveUP(d, t, c, v, st); }); });
     if (g_psSmokeDraw && !g_internal) SmokeMirror(d, [&] { o_DrawPrimitiveUP(d, t, c, v, st); });
     return hr;
