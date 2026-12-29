@@ -296,7 +296,7 @@ static const wchar_t* RsMenuRedirectW(const wchar_t* name) {
 
 // ---------------------------------------------------------------------------- settings
 enum {   // RS_ROWS' order (settings_menu.h)
-    RS_TEXT_LANG, RS_AUDIO_LANG, RS_PYRAMID, RS_REFLECTIONS, RS_SHOT_KEY,
+    RS_TEXT_LANG, RS_AUDIO_LANG, RS_PYRAMID, RS_REFLECTIONS, RS_OCEAN, RS_SHOT_KEY,
     RS_GOGGLES, RS_GOGGLES_R, RS_GOGGLES_G, RS_GOGGLES_B, RS_INDICATORS, RS_SHOULDER, RS_SKIP_KEY,
     RS_DIALOGS, RS_VIDEO_DIALOGS, RS_COMMS, RS_INTERROGATIONS, RS_BARKS, RS_ONLY_NATIVE, RS_MINIMAL_HUD,
     RS_DIALOG_FONT, RS_DIALOG_OUTLINE, RS_DIALOG_BOLD, RS_HIDE_SPEAKER,
@@ -468,6 +468,7 @@ static int RsCurrent(int row) {
         case RS_DOF_AIM:       return g_cfg.aimingDof ? 1 : 0;
         case RS_DOF_CAM:       return g_cfg.dofCameras ? 1 : 0;
         case RS_CARGO:         return g_cfg.disableCargoSway ? 1 : 0;
+        case RS_OCEAN:         return g_cfg.ocean ? 1 : 0;
         case RS_SHOT_KEY:      return ShotKeyIndex(g_cfg.screenshotKey);
         case RS_FISHEYE:       return g_cfg.disableFishEye ? 1 : 0;
         case RS_CC_EXPOSURE:   return g_cfg.ccExposure[g_rsCcView] + 20;   // (the view shown)
@@ -513,6 +514,7 @@ static int RsDefault(int row) {
         case RS_DOF_FPP_MULT: return 5;
         case RS_DOF_FP: case RS_DOF_AIM: case RS_DOF_CAM: return 1;
         case RS_CARGO: case RS_FISHEYE: return 0;
+        case RS_OCEAN:        return 1;
         case RS_SHOT_KEY:     return SHOT_KEY_DEFAULT;
         case RS_CC_EXPOSURE:   return 20;
         case RS_CC_GAMMA:      return 10;
@@ -615,6 +617,10 @@ static void RsApplyRow(int row, int v) {
         case RS_REFLECTIONS:                         // (reflections.inc: from the next drawn frame)
             RsWriteInt("Effects", "ReflectionQuality", RS_REFL_QUALITIES[v]);
             Refl_SetQuality(RS_REFL_QUALITIES[v]);
+            break;
+        case RS_OCEAN:                               // (ocean.inc: from the next drawn frame)
+            g_cfg.ocean = v;
+            RsWriteInt("Effects", "ImprovedOcean", v);
             break;
         case RS_DIALOGS:
             g_cfg.displayDialogs = v;

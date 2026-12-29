@@ -22,7 +22,8 @@ read from ``Remaster.ini``:
                 ApplyDoFToAiming / ApplyDoFToCameras / ApplyDoFToFirstPersonMode,
                 FPPDoFStrengthMultiplier (the always-on FPP blur's strength),
                 ReflectionQuality (flat reflections on wet ground, puddles, pools: 100 / 75 / 50 / 25 %
-                of the screen's resolution, 0 = the game's cubemaps)
+                of the screen's resolution, 0 = the game's cubemaps),
+                ImprovedOcean (the sea of Lighthouse, Cargo Ship and Battery with real waves)
                 (depth of field while aiming, in the camera views and in first person;
                 the game's MSAA kept where the driver can resolve its depth, else SMAA)
     [ColorCorrection] Exposure, Gamma, Contrast, Saturation, Temperature (the 3D view, before
@@ -234,6 +235,15 @@ FPPDoFStrengthMultiplier=0.5
 ; 100, 75, 50 or 25 (also on the REMASTERED settings tab)
 ; 0 = off (the game's cubemaps)
 ReflectionQuality=50
+; ----------------------------------------------------------------------------------------------------
+; Ocean
+; ----------------------------------------------------------------------------------------------------
+; The sea of Lighthouse, Cargo Ship and Battery drawn with real waves (moving swells, foam,
+; reflections of the sky, the moon's or the sun's glitter, animated caustics) (also on the
+; REMASTERED settings tab)
+; 1 = on
+; 0 = off (the game's flat sea)
+ImprovedOcean=1
 ; ----------------------------------------------------------------------------------------------------
 
 
@@ -516,6 +526,15 @@ FPPDoFStrengthMultiplier=0.5
 ; 100, 75, 50 or 25 (also on the REMASTERED settings tab)
 ; 0 = off (the game's cubemaps)
 ReflectionQuality=50
+; ----------------------------------------------------------------------------------------------------
+; Ocean
+; ----------------------------------------------------------------------------------------------------
+; The sea of Lighthouse, Cargo Ship and Battery drawn with real waves (moving swells, foam,
+; reflections of the sky, the moon's or the sun's glitter, animated caustics) (also on the
+; REMASTERED settings tab)
+; 1 = on
+; 0 = off (the game's flat sea)
+ImprovedOcean=1
 ; ----------------------------------------------------------------------------------------------------
 """
 
@@ -1083,6 +1102,19 @@ FPPDoFStrengthMultiplier=0.5
 ; 100, 75, 50 or 25 (also on the REMASTERED settings tab)
 ; 0 = off (the game's cubemaps)
 ReflectionQuality=50
+""" + text[m.end():]
+    if "ImprovedOcean=" not in text:
+        m = re.search(r"(?m)^ReflectionQuality=.*\n", text) or re.search(r"(?im)^\[Effects\][ \t]*\n", text)
+        if m is not None:
+            text = text[: m.end()] + """; ----------------------------------------------------------------------------------------------------
+; Ocean
+; ----------------------------------------------------------------------------------------------------
+; The sea of Lighthouse, Cargo Ship and Battery drawn with real waves (moving swells, foam,
+; reflections of the sky, the moon's or the sun's glitter, animated caustics) (also on the
+; REMASTERED settings tab)
+; 1 = on
+; 0 = off (the game's flat sea)
+ImprovedOcean=1
 """ + text[m.end():]
     if "FieldOfView=" not in text:
         m = re.search(r"(?im)^\[Camera\][ \t]*\n", text)

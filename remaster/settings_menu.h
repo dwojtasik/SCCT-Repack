@@ -314,6 +314,7 @@ static const RsCatDef RS_CATS[] = {
     {"RsCatSubtitles",    "SUBTITLES", -1, 0, 0},
     {"RsCatSubtitleFont", 0, 1, "FontButton", "FONT"},
     {"RsCatVideoFont",    0, 1, "VideoFontButton", "VIDEO FONT"},
+    {"RsCatGraphics",     "GRAPHICS", -1, 0, 0},
     {"RsCatCamera",       "CAMERA", -1, 0, 0},
     {"RsCatColor",        "COLOR CORRECTION", -1, 0, 0},
 };
@@ -340,8 +341,9 @@ struct RsRowDef {
 static const RsRowDef RS_ROWS[] = {
     {"RsTextLanguage",     RS_LIST,   "TEXT LANGUAGE", 4, 0, -1, 0, 0},
     {"RsAudioLanguage",    RS_LIST,   "AUDIO LANGUAGE", 4, 0, -1, 0, 0},
-    {"RsPyramidSize",      RS_LIST,   "PYRAMID SIZE", 5, 0, -1, 0, 0},
-    {"RsReflections",      RS_LIST,   "REFLECTION QUALITY", 5, 0, -1, 0, "ReflectionQuality"},
+    {"RsPyramidSize",      RS_LIST,   "PYRAMID SIZE", 5, 0, 4, 0, 0},
+    {"RsReflections",      RS_LIST,   "REFLECTION QUALITY", 5, 0, 4, 0, "ReflectionQuality"},
+    {"RsImprovedOcean",    RS_CHECK,  "IMPROVED OCEAN", 0, 0, 4, 0, 0},
     {"RsScreenshotKey",    RS_KEY,    "SCREENSHOT MODE KEY", 0, 0, -1, 0, 0},
     {"RsGogglesColor",     RS_LIST,   "GOGGLES LIGHT COLOR", 4, 0, 0, 0, 0},   // DEFAULT, CUSTOM, presets
     {"RsGogglesR",         RS_CELL,   "R", 255, 0, 0, 0, ""},    // (the goggle lights right of them:
@@ -394,20 +396,20 @@ static const RsRowDef RS_ROWS[] = {
     {"RsVideoA",            RS_CELL,   "A", 255, 0, 3, 0, ""},
     {"RsVideoOlA",          RS_CELL,   "A", 255, 0, 3, 1, ""},
     {"RsVideoBgA",          RS_CELL,   "A", 255, 0, 3, 2, ""},
-    {"RsFieldOfView",      RS_SLIDER, "FIELD OF VIEW", 120, 70, 4, 0, 0},
-    {"RsDofStrength",      RS_SLIDER, "DEPTH OF FIELD STRENGTH", 40, 1, 4, 0, 0},
-    {"RsDofFocusTime",     RS_SLIDER, "DOF FOCUS TIME (MS)", 100, 0, 4, 0, 0},           // (x 10 ms)
-    {"RsDofFirstPerson",   RS_CHECK,  "FPP DOF", 0, 0, 4, 0, 0},
-    {"RsDofFppMult",       RS_HSLIDER, "MULTIPLIER", 20, 1, 4, 1, 0},                     // (x 0.1)
-    {"RsDofAiming",        RS_CHECK,  "DOF WHILE AIMING", 0, 0, 4, 0, 0},
-    {"RsDofCameras",       RS_CHECK,  "DOF IN CAMERA VIEWS", 0, 0, 4, 0, 0},
-    {"RsFishEye",          RS_CHECK,  "NO FISH-EYE VISION", 0, 0, 4, 0, 0},
-    {"RsCargoSway",        RS_CHECK,  "NO CARGO SHIP SWAY", 0, 0, 4, 0, 0},
-    {"RsShotExposure",     RS_HSLIDER, "EXPOSURE", 40, 0, 5, 0, 0},      // (the screenshot mode's labels)
-    {"RsGamma",            RS_HSLIDER, "GAMMA", 20, 0, 5, 0, 0},
-    {"RsShotContrast",     RS_HSLIDER, "CONTRAST", 150, 50, 5, 0, 0},
-    {"RsShotSaturation",   RS_HSLIDER, "SATURATION", 200, 0, 5, 0, 0},
-    {"RsShotTemperature",  RS_HSLIDER, "TEMPERATURE", 200, 0, 5, 0, 0},
+    {"RsFieldOfView",      RS_SLIDER, "FIELD OF VIEW", 120, 70, 5, 0, 0},
+    {"RsDofStrength",      RS_SLIDER, "DEPTH OF FIELD STRENGTH", 40, 1, 5, 0, 0},
+    {"RsDofFocusTime",     RS_SLIDER, "DOF FOCUS TIME (MS)", 100, 0, 5, 0, 0},           // (x 10 ms)
+    {"RsDofFirstPerson",   RS_CHECK,  "FPP DOF", 0, 0, 5, 0, 0},
+    {"RsDofFppMult",       RS_HSLIDER, "MULTIPLIER", 20, 1, 5, 1, 0},                     // (x 0.1)
+    {"RsDofAiming",        RS_CHECK,  "DOF WHILE AIMING", 0, 0, 5, 0, 0},
+    {"RsDofCameras",       RS_CHECK,  "DOF IN CAMERA VIEWS", 0, 0, 5, 0, 0},
+    {"RsFishEye",          RS_CHECK,  "NO FISH-EYE VISION", 0, 0, 5, 0, 0},
+    {"RsCargoSway",        RS_CHECK,  "NO CARGO SHIP SWAY", 0, 0, 5, 0, 0},
+    {"RsShotExposure",     RS_HSLIDER, "EXPOSURE", 40, 0, 6, 0, 0},      // (the screenshot mode's labels)
+    {"RsGamma",            RS_HSLIDER, "GAMMA", 20, 0, 6, 0, 0},
+    {"RsShotContrast",     RS_HSLIDER, "CONTRAST", 150, 50, 6, 0, 0},
+    {"RsShotSaturation",   RS_HSLIDER, "SATURATION", 200, 0, 6, 0, 0},
+    {"RsShotTemperature",  RS_HSLIDER, "TEMPERATURE", 200, 0, 6, 0, 0},
 };
 static const int RS_ROW_N = (int)(sizeof RS_ROWS / sizeof RS_ROWS[0]);
 

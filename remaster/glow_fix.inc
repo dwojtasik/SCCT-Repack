@@ -65,6 +65,9 @@ static IDirect3DBaseTexture9* Refl_MapTex(DWORD st, IDirect3DBaseTexture9* t);
 static bool Refl_ProbeBegin(IDirect3DDevice9* d);
 static void Refl_OnDraw(IDirect3DDevice9* d);
 static void Refl_ProbeEnd(IDirect3DDevice9* d);
+// ocean.inc: the sea drawn by ours in place of the game's; the caustics' texture swapped for ours
+static bool Ocean_Draw(IDirect3DDevice9* d, INT base, UINT minIdx, UINT nv);
+static IDirect3DBaseTexture9* Ocean_MapTex(IDirect3DDevice9* d, IDirect3DBaseTexture9* t);
 static void Dof_OnDraw();   // dof.inc: the draws a depth-stencil of ours is drawn with
 
 // ---------------------------------------------------------------------------- render target roles
@@ -700,10 +703,11 @@ static HRESULT __stdcall H_DrawIndexedPrimitive(IDirect3DDevice9* d, D3DPRIMITIV
     Refl_OnDraw(d);           // (reflections.inc: the materials' gloss)
     if (!g_internal) Dof_OnDraw();   // (dof.inc: the depth-stencils of ours drawn with)
     const bool suit = Suit_BeginDraw(d);   // (shoulder_light.inc: the goggles colour)
-    const HRESULT hr =
+    const bool ocean = !suit && Ocean_Draw(d, b, mi, nv);   // (ocean.inc: the sea drawn by ours in its place)
+    const HRESULT hr = ocean ? D3D_OK :
         MoonDraw(d, [&] { return GlowDraw(d, pc, [&] { return o_DrawIndexedPrimitive(d, t, b, mi, nv, si, pc); }); });
     if (suit) Suit_EndDraw(d);
-    if (g_psSmokeDraw && !g_internal) SmokeMirror(d, [&] { o_DrawIndexedPrimitive(d, t, b, mi, nv, si, pc); });
+    if (!ocean && g_psSmokeDraw && !g_internal) SmokeMirror(d, [&] { o_DrawIndexedPrimitive(d, t, b, mi, nv, si, pc); });
     if (Refl_ProbeBegin(d)) { o_DrawIndexedPrimitive(d, t, b, mi, nv, si, pc); Refl_ProbeEnd(d); }   // (reflections.inc: the planes)
     return hr;
 }
@@ -795,6 +799,7 @@ static HRESULT __stdcall H_SetDepthStencilSurface(IDirect3DDevice9* d, IDirect3D
 static HRESULT __stdcall H_SetTexture(IDirect3DDevice9* d, DWORD st, IDirect3DBaseTexture9* t) {
     if (!g_internal && st < 8) g_curTex[st] = t;
     if (!g_internal) t = Refl_MapTex(st, t);   // (reflections.inc: its views' own scene copies)
+    if (!g_internal) t = Ocean_MapTex(d, t);   // (ocean.inc: the caustics, ours)
     return o_SetTexture(d, st, t);
 }
 

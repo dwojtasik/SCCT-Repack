@@ -77,7 +77,7 @@ With use of SCCT-Repack I was able to prepare some quality improvements for Spli
 
 - REMASTER tab in the game settings menu (with Enhanced SCCT: second tab row, next to ENHANCED; without it: the fourth tab of the first row). SAVE writes `Remaster.ini` and applies the changes at once. Some settings stay in `Remaster.ini` only.
   - The remaster's own texts (new menu entries, the REMASTER page) are translated for every supported language in `System\Localization\Remastered.<lang>` (UTF-8, `Key=Text`; a missing key falls back to `Remastered.int`).
-  - Its sections: GAMEPLAY (goggles light colour, Blacklist indicators, reactive shoulder light, skip PRESS ANY KEY), SUBTITLES, CAMERA and COLOR CORRECTION.
+  - Its sections: GAMEPLAY (goggles light colour, Blacklist indicators, reactive shoulder light, skip PRESS ANY KEY), SUBTITLES, GRAPHICS (pyramid size, reflection quality, improved ocean), CAMERA and COLOR CORRECTION.
 - Customizable dialog subtitles overlay for all supported languages (`DisplayDialogs=1` in `Remaster.ini`).
   - Conversation lines are displayed at the bottom of the screen, synced to the spoken audio.
   - Configurable speaker name display, text language, color, size, position and backdrop.
@@ -98,6 +98,7 @@ https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
 - Configurable field of view (`FieldOfView` in `Remaster.ini`: horizontal degrees on a 16:9 screen, 70 - 120, the game's own is 91 - 75 at 4:3, widened by Enhanced SCCT; also in the REMASTER settings tab). Zooming (binoculars, sniper scope) still works.
 - Colour correction of the 3D view (`[ColorCorrection]` in `Remaster.ini`, also on the REMASTER settings tab): exposure, gamma, contrast, saturation and temperature, before the HUD, menus and subtitles. Each view has its own values: the normal view, night vision (`NightVision*`), thermal vision (`ThermalVision*`) and EMF vision (`EMFVision*`); on the settings page the arrows under the preview picture pick the view to set.
 - Real reflections on flat ground surfaces: wet ground, puddles, pools and polished floors that showed the game's baked cubemaps reflect the scene around them. Their resolution is `ReflectionQuality` in `[Effects]` (100 / 75 / 50 / 25 % of the screen's, default 50).
+- Improved ocean on Lighthouse, Cargo Ship and Battery (`ImprovedOcean` in `[Effects]`, default 1; also on the REMASTER tab's GRAPHICS page): the flat sea is replaced by a simulated one (Tessendorf's FFT waves on a thread of their own, moving swells, foam that builds on breaking crests and drifts with the waves), lit by the level's sky (its colour, the moon's or the sun's glitter path) and with animated caustics on Lighthouse. Frozen in the screenshot mode and the pause menu.
 - Option to disable cargo ship camera sway (to do that set `DisableCargoShipSway=1` in `Remaster.ini`).
 - Option to disable the fish-eye warp effect (to do that set `DisableFishEyeVision=1` in `Remaster.ini`).
 - Option to modify pistol / rifle accuracy:

@@ -53,6 +53,7 @@ struct Config {
     int   disableFishEye;   // 1 = no fisheye warp on NV / thermal / optic / cam goggles
     int   aimingDof;           // [Effects] ApplyDoFToAiming: depth of field while aiming
     float aimingDofStrength;   // ... DepthOfFieldStrength: blur radius x this
+    int   ocean;               // [Effects] ImprovedOcean (REMASTER tab, GRAPHICS): the sea drawn with waves of ours (ocean.inc)
     float dofFppMult;          // ... FPPDoFStrengthMultiplier: x this for the always-on first person blur (not aiming)
     int   fieldOfView;         // [Camera] FieldOfView: the player's field of view (degrees, horizontal at 16:9)
     float aimingDofFocusMs;    // ... DepthOfFieldFocusTime: ms for the focus to move (0 = instant)
@@ -326,6 +327,7 @@ static void LoadConfig(const char* dir) {
     if (g_cfg.dofFocusEnd > 1.0f) g_cfg.dofFocusEnd = 1.0f;
     g_cfg.dofCameras        = IniI("Effects", "ApplyDoFToCameras", 1, ini) ? 1 : 0;
     g_cfg.reflQuality       = ReflQualityStep(IniI("Effects", "ReflectionQuality", 50, ini));
+    g_cfg.ocean             = IniI("Effects", "ImprovedOcean", 1, ini) ? 1 : 0;
     g_cfg.dofFirstPerson    = IniI("Effects", "ApplyDoFToFirstPersonMode", 1, ini) ? 1 : 0;
     g_cfg.dofOn = (g_cfg.aimingDof || g_cfg.dofCameras || g_cfg.dofFirstPerson) && g_cfg.aimingDofStrength > 0.0f;
     for (int v = 0; v < 4; v++) {
@@ -819,6 +821,7 @@ static void PatchCall6(DWORD va, void* target);
 #include "seoul_moon.inc"
 #include "first_person.inc"
 #include "reflections.inc"
+#include "ocean.inc"
 #include "minimal_hud.inc"
 #include "overlay_text.inc"
 #include "dialog.inc"
@@ -1114,6 +1117,7 @@ static bool InstallGameHooks() {
     ApplyUiReloadCodeHooks();   // (Enhanced SCCT has looked for its patterns)
     ApplyScreenshotHooks();
     ApplyReflectionHooks();
+    ApplyOceanHooks();
     ApplyScreenQuadCoverage();
     ApplySplitScreen();
     if (g_cfg.enhanced && !GetModuleHandleA("EnhancedSCCT.asi"))
