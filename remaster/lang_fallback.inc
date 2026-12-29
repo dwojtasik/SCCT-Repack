@@ -851,6 +851,30 @@ static void HookIat(DWORD iatVa, void* hook, void** orig) {
     WriteMem(iat, &hook, 4);
 }
 
+// Where the game's file calls go now (a report): the imports that are no longer the remaster's hooks,
+// with the module that took them ("" all still ours).
+static void FileHookOwners(char* out, int n) {
+    struct { DWORD iat; void* hook; const char* name; } list[] = {
+        {IAT_CREATEFILEA, (void*)H_CreateFileA, "CreateFileA"},
+        {IAT_CREATEFILEW, (void*)H_CreateFileW, "CreateFileW"},
+        {IAT_GETFILEATTRIBUTESA, (void*)H_GetFileAttributesA, "GetFileAttributesA"},
+        {IAT_GETFILEATTRIBUTESW, (void*)H_GetFileAttributesW, "GetFileAttributesW"},
+    };
+    out[0] = 0;
+    for (const auto& e : list) {
+        void* cur = *(void**)VA(e.iat);
+        if (cur == e.hook) continue;
+        char mod[MAX_PATH] = "?";
+        HMODULE m = 0;
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               (LPCSTR)cur, &m) && m)
+            GetModuleFileNameA(m, mod, MAX_PATH);
+        const char* base = strrchr(mod, '\\');
+        const size_t len = strlen(out);
+        snprintf(out + len, n - len, "%s%s -> %s", len ? ", " : "", e.name, base ? base + 1 : mod);
+    }
+}
+
 static void ApplySoundFallback() {
     if (g_soundFb) return;
     EnsureUmdScan();

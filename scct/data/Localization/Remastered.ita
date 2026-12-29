@@ -4,6 +4,11 @@
 [Menus]
 ; Texts the remaster adds to the menus that the game has no translation for.
 Statistics=STATISTICHE
+SplitScreen=SCHERMO CONDIVISO
+SplitVertical=VERTICALE
+SplitHorizontal=ORIZZONTALE
+SplitStarting=Avvio della finestra co-op.
+SplitWait=Attendere...
 
 [Difficulties]
 ; New game difficulties after EXPERT (EnableCustomDifficulties).
@@ -24,11 +29,10 @@ Default=PREDEFINITO
 CatSubtitles=SOTTOTITOLI
 CatCamera=VISUALE
 CatColor=CORREZIONE COLORE
+CatGraphics=GRAFICA
 Gamma=GAMMA
 Back=INDIETRO
 Version=VERSIONE
-CatSubtitleFont=CARATTERE SOTTOTITOLI
-CatVideoFont=CARATTERE VIDEO
 FontButton=CARATTERE
 VideoFontButton=CARATTERE VIDEO
 EchelonComms=COMUNICAZIONI ECHELON
@@ -55,6 +59,7 @@ VideoDialogs=SOTTOTITOLI DEI VIDEO
 HideSpeaker=NASCONDI NOME
 PyramidSize=DIM. PIRAMIDE
 ReflectionQuality=QUALITÀ RIFLESSI
+ImprovedOcean=OCEANO MIGLIORATO
 ScreenshotKey=TASTO SCREENSHOT
 PressKey=PREMI UN TASTO
 FieldOfView=CAMPO VISIVO

@@ -98,6 +98,7 @@ static void ResetTextLanguage();        // lang_fallback.inc
 static void ApplyLocFontsLive();        // fonts.inc
 static void UiReloadLanguage(void* menus, const char* oldLang);   // ui_reload.inc
 static void LoadedAudioLanguage(char* out, int n);
+static void FileHookOwners(char* out, int n);   // lang_fallback.inc
 static void RsSetFishEye(int off);
 
 // ---------------------------------------------------------------------------- the menu file
@@ -187,8 +188,98 @@ static void* __fastcall H_RsLoadPackage(void* self, void*, void* owner, const ch
     return RsLoad(self, owner, dir, file);
 }
 
+// Split screen (split_screen.inc): Enhanced SCCT's online_PC.mgm with room for one more row on CREATE
+// GAME (P_MenuRoomCreateLan; 640 x 480 page units): its option list (Lst_RoomOptions, rows 20 apart)
+// shows 7 rows, and what is below it (its frame, the CREATE GAME / PROGRESS buttons, the strokes) goes
+// 20 lower. Written once per run to %TEMP%\SCCT-Remaster\online_PC.mgm; Enhanced SCCT only (its
+// TICK RATE and INPUT DELAY rows already fill the 6 it has room for), not in player 2's game.
+static char g_rsOnlinePath[MAX_PATH];   // "": not made, "-": could not be
+static wchar_t g_rsOnlinePathW[MAX_PATH];
+
+static bool RsMakeOnlineMenu() {
+    if (g_rsOnlinePath[0]) return g_rsOnlinePath[0] != '-';
+    strcpy(g_rsOnlinePath, "-");
+    if (!g_cfg.enhanced || strstr(GetCommandLineA(), "-remastersplit=")) return false;
+    char src[MAX_PATH];
+    ExeDir(src, MAX_PATH);
+    strncat(src, "Enhanced\\Data\\Magma\\DataPC\\online_PC.mgm", MAX_PATH - strlen(src) - 1);
+    std::string in;
+    FILE* f = fopen(src, "rb");
+    if (!f) { RLog("split screen: %s not found, CREATE GAME keeps its 6 rows", src); return false; }
+    char buf[65536];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof buf, f)) > 0) in.append(buf, n);
+    fclose(f);
+    const size_t page = in.find("<NAME>P_MenuRoomCreateLan</NAME>");
+    const size_t end = page == std::string::npos ? page : in.find("</Page>", page);
+    const size_t list = page == std::string::npos ? page : in.find("<NAME>Lst_RoomOptions</NAME>", page);
+    const size_t count = list == std::string::npos ? list : in.find("<BUTTONCOUNT>6</BUTTONCOUNT>", list);
+    if (end == std::string::npos || list > end || count > end || count - list > 400) {
+        RLog("split screen: CREATE GAME's page not as expected, it keeps its 6 rows");
+        return false;
+    }
+    std::string out = in.substr(0, page);
+    int moved = 0;
+    size_t at = page;
+    while (at < end) {
+        size_t e = in.find('\n', at);
+        if (e == std::string::npos || e > end) e = end;
+        std::string line = in.substr(at, e - at);
+        size_t lt = line.find('<');
+        int v = 0, x = 0;
+        char tag[16] = {};
+        if (lt != std::string::npos) {
+            const char* l = line.c_str() + lt;
+            if ((sscanf(l, "<TOP>%d</TOP>", &v) == 1 && strcpy(tag, "TOP")) ||
+                (sscanf(l, "<BOTTOM>%d</BOTTOM>", &v) == 1 && strcpy(tag, "BOTTOM"))) {
+                if (v >= 292 && v <= 360) {
+                    char t[64];
+                    snprintf(t, sizeof t, "<%s>%d</%s>", tag, v + 20, tag);
+                    line = line.substr(0, lt) + t + (line.size() && line.back() == '\r' ? "\r" : "");
+                    moved++;
+                }
+            } else if (sscanf(l, "<POSITION>%d %d</POSITION>", &x, &v) == 2 && v >= 292 && v <= 360) {
+                char t[64];
+                snprintf(t, sizeof t, "<POSITION>%d %d</POSITION>", x, v + 20);
+                line = line.substr(0, lt) + t + (line.size() && line.back() == '\r' ? "\r" : "");
+                moved++;
+            }
+        }
+        if (at <= count && count < e) line.replace(count - at, 28, "<BUTTONCOUNT>7</BUTTONCOUNT>");
+        out += line;
+        if (e < end) out += '\n';
+        at = e + 1;
+    }
+    out += in.substr(end);
+    char dir[MAX_PATH];
+    const DWORD tn = GetTempPathA(MAX_PATH, dir);
+    if (!tn || tn > MAX_PATH - 40) return false;
+    strcat(dir, "SCCT-Remaster");
+    CreateDirectoryA(dir, 0);
+    char path[MAX_PATH];
+    snprintf(path, sizeof path, "%s\\online_PC.mgm", dir);
+    f = fopen(path, "wb");
+    if (!f || fwrite(out.data(), 1, out.size(), f) != out.size()) {
+        if (f) fclose(f);
+        RLog("split screen: %s not written, CREATE GAME keeps its 6 rows", path);
+        return false;
+    }
+    fclose(f);
+    strcpy(g_rsOnlinePath, path);
+    MultiByteToWideChar(CP_ACP, 0, path, -1, g_rsOnlinePathW, MAX_PATH);
+    RLog("split screen: CREATE GAME with room for SPLIT SCREEN (7 rows, %d places moved)", moved);
+    return true;
+}
+
+static bool RsIsOnlineFile(const char* p) {
+    const size_t n = p ? strlen(p) : 0;
+    static const char tail[] = "magma\\datapc\\online_pc.mgm";
+    return n >= sizeof tail - 1 && !_stricmp(p + n - (sizeof tail - 1), tail);
+}
+
 // lang_fallback.inc H_CreateFileA / W, H_GetFileAttributesA / W: the options menu opened -> ours.
 static const char* RsMenuRedirectA(const char* name) {
+    if (RsIsOnlineFile(name) && RsMakeOnlineMenu()) return g_rsOnlinePath;
     if (!RsIsMenuFile(name) || !RsMakeMenu()) return 0;
     static int s_logged;
     if (!s_logged++) RLog("settings page: options menu opened from %s", name);
@@ -199,12 +290,13 @@ static const wchar_t* RsMenuRedirectW(const wchar_t* name) {
     if (!name) return 0;
     char a[MAX_PATH];
     if (!WideCharToMultiByte(CP_ACP, 0, name, -1, a, MAX_PATH, 0, 0)) return 0;
-    return RsMenuRedirectA(a) ? g_rsMenuPathW : 0;
+    const char* r = RsMenuRedirectA(a);
+    return !r ? 0 : r == g_rsOnlinePath ? g_rsOnlinePathW : g_rsMenuPathW;
 }
 
 // ---------------------------------------------------------------------------- settings
 enum {   // RS_ROWS' order (settings_menu.h)
-    RS_TEXT_LANG, RS_AUDIO_LANG, RS_PYRAMID, RS_REFLECTIONS, RS_SHOT_KEY,
+    RS_TEXT_LANG, RS_AUDIO_LANG, RS_PYRAMID, RS_REFLECTIONS, RS_OCEAN, RS_SHOT_KEY,
     RS_GOGGLES, RS_GOGGLES_R, RS_GOGGLES_G, RS_GOGGLES_B, RS_INDICATORS, RS_SHOULDER, RS_SKIP_KEY,
     RS_DIALOGS, RS_VIDEO_DIALOGS, RS_COMMS, RS_INTERROGATIONS, RS_BARKS, RS_ONLY_NATIVE, RS_MINIMAL_HUD,
     RS_DIALOG_FONT, RS_DIALOG_OUTLINE, RS_DIALOG_BOLD, RS_HIDE_SPEAKER,
@@ -376,6 +468,7 @@ static int RsCurrent(int row) {
         case RS_DOF_AIM:       return g_cfg.aimingDof ? 1 : 0;
         case RS_DOF_CAM:       return g_cfg.dofCameras ? 1 : 0;
         case RS_CARGO:         return g_cfg.disableCargoSway ? 1 : 0;
+        case RS_OCEAN:         return g_cfg.ocean ? 1 : 0;
         case RS_SHOT_KEY:      return ShotKeyIndex(g_cfg.screenshotKey);
         case RS_FISHEYE:       return g_cfg.disableFishEye ? 1 : 0;
         case RS_CC_EXPOSURE:   return g_cfg.ccExposure[g_rsCcView] + 20;   // (the view shown)
@@ -421,6 +514,7 @@ static int RsDefault(int row) {
         case RS_DOF_FPP_MULT: return 5;
         case RS_DOF_FP: case RS_DOF_AIM: case RS_DOF_CAM: return 1;
         case RS_CARGO: case RS_FISHEYE: return 0;
+        case RS_OCEAN:        return 1;
         case RS_SHOT_KEY:     return SHOT_KEY_DEFAULT;
         case RS_CC_EXPOSURE:   return 20;
         case RS_CC_GAMMA:      return 10;
@@ -523,6 +617,10 @@ static void RsApplyRow(int row, int v) {
         case RS_REFLECTIONS:                         // (reflections.inc: from the next drawn frame)
             RsWriteInt("Effects", "ReflectionQuality", RS_REFL_QUALITIES[v]);
             Refl_SetQuality(RS_REFL_QUALITIES[v]);
+            break;
+        case RS_OCEAN:                               // (ocean.inc: from the next drawn frame)
+            g_cfg.ocean = v;
+            RsWriteInt("Effects", "ImprovedOcean", v);
             break;
         case RS_DIALOGS:
             g_cfg.displayDialogs = v;
@@ -1106,7 +1204,7 @@ asm(
 );
 
 // ---------------------------------------------------------------------------- subtitle preview
-// The SUBTITLES FONT and VIDEO SUBTITLES FONT pages show a subtitle ("SPEAKER: Example text line",
+// The SUBTITLES > FONT and SUBTITLES > VIDEO FONT pages show a subtitle ("SPEAKER: Example text line",
 // a video's without its speaker, in the text language: Remastered.<lang> PreviewSpeaker /
 // PreviewText) drawn as dialog.inc draws
 // them, with the page's settings as they are being changed (not yet saved): under its rows, at
@@ -1431,6 +1529,18 @@ static void __fastcall RsDefaults(BYTE* self, void*) {
     RsSetModified();
 }
 
+// A category's name in the text language (a sub-category's after its parent's: SUBTITLES > FONT).
+static void RsCatText(int c, wchar_t* out, int n) {
+    const RsCatDef& d = RS_CATS[c];
+    if (d.parent < 0) { RsMenuText(d.key + 2, d.label, out, n); return; }
+    RsCatText(d.parent, out, n);
+    const size_t len = wcslen(out);
+    if ((int)len + 3 < n) {
+        wcscpy(out + len, L" > ");
+        RsMenuText(d.bkey, d.blabel, out + len + 3, n - (int)len - 3);
+    }
+}
+
 static void __fastcall RsLocalize(BYTE* self, void*) {
     ((RsCtrlVoidFn)g_rsBase[RS_SLOT_LOCALIZE])(self);
     const int page = RsPageOf(self);
@@ -1449,9 +1559,9 @@ static void __fastcall RsLocalize(BYTE* self, void*) {
         t[63] = 0;
         RsText(RsChild(self, "L_RsVersion"), t);
     }
-    if (page) {                                                  // the category as the title, BACK
-        RsMenuText(RS_CATS[page - 1].key + 2, RS_CATS[page - 1].label, t, 64);
-        RsText(RsChild(self, "L_Title"), t);
+    if (page) {                                                  // the category's name above the panel, BACK
+        RsCatText(page - 1, t, 64);
+        RsText(RsChild(self, "L_RsPageName"), t);
         RsMenuText("Back", "BACK", t, 64);
         RsButtonText(RsChild(self, "B_RsBack"), t);
     }
@@ -1529,7 +1639,16 @@ static void RsInitialise(void* controller) {
     void* menus = RsField<void*>(controller, 0);
     if (!menus) return;
     void* pkg = ((RsGetPackageFn)(*(DWORD**)menus)[0x34 / 4])(menus, "options_PC");
-    if (!pkg || !((RsFindFn)VA(RS_FUNC_FIND_AREA))(pkg, MgCrc("P_RemasteredSettings"))) return;
+    if (!pkg || !((RsFindFn)VA(RS_FUNC_FIND_AREA))(pkg, MgCrc("P_RemasteredSettings"))) {
+        static int s_told;
+        if (pkg && !g_rsMenuPath[0] && !s_told++) {   // (the menu file never came past the remaster's hooks)
+            char owners[512];
+            FileHookOwners(owners, sizeof owners);
+            RLog("settings page: the options menu was read without the remaster seeing it, no REMASTER tab (%s)",
+                 owners[0] ? owners : "its file hooks in place");
+        }
+        return;
+    }
     RsHandler& h = g_rsHandlers[controller];
     if (h.menus != menus) {
         h.menus = menus;

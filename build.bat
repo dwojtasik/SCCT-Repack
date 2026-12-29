@@ -40,6 +40,13 @@ if not exist "%SEVENZR%" (
 "%PYI%" %GUI_OPTS% --name remaster_installer --version-file "%~dp0%WORK%\version_remaster_installer.txt" --add-binary "%~dp0%SEVENZR%;." remaster_installer.py
 if errorlevel 1 exit /b 1
 
+rem Wine 9.0 starts them with a broken output handle when their output goes to a file (a file
+rem manager, a launcher's log), and Python 3.13 stops at start: fix_wine_stdio.py makes the EXEs drop
+rem such a handle before Python starts (no change on Windows).
+echo Making the EXEs start on Wine ...
+".venv\Scripts\python.exe" fix_wine_stdio.py "%DIST%\unpack.exe" "%DIST%\pack.exe" "%DIST%\patch_exe.exe" "%DIST%\remaster_patch_exe.exe" "%DIST%\remaster_installer.exe"
+if errorlevel 1 exit /b 1
+
 echo.
 echo Built:
 echo   %DIST%\unpack.exe

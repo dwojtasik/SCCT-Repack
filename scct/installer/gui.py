@@ -32,6 +32,9 @@ from scct.installer.components import (
     STATUS_SAMPLES,
     GROUP_ORDER,
     GROUP_TITLES,
+    GROUP_VIDEO,
+    VERSION_IN_LABEL,
+    VIDEO_QUALITIES,
     Catalog,
     Component,
     RunOptions,
@@ -43,13 +46,15 @@ from scct.installer.components import (
     initial_catalog,
     load_remote,
     probe_sizes,
+    video_pack,
+    widescreen_fix_files,
 )
 from scct.installer.locate import EXE_NAME, find_installs_labeled, game_root_from_exe, is_game_root
 from scct.installer.state import InstallState
 
 TITLE = f"Splinter Cell Chaos Theory Remastered - Installer {__version__}"
 IDLE_TEXT = "Waiting for install..."
-WINDOW_W, WINDOW_H = 1120, 880  # window size (pixels)
+WINDOW_W = 1120  # smallest window width (pixels); wider when the list needs it (_initial_size)
 
 
 def fit(text: str, px: int = 0) -> str:
@@ -129,6 +134,11 @@ class Row:
         self.comp, self.var, self.check, self.size, self.disk, self.status = comp, var, check, size, disk, status
         self.touched = False  # the user changed the checkbox
         self.text: ttk.Label | None = None
+        self.cell: ttk.Frame | None = None
+
+    def widgets(self) -> list:
+        """The widgets swapped with the other quality's (a video pack's cell is shared, never swapped)."""
+        return [w for w in (self.cell, self.size, self.disk, self.status) if w is not None]
 
 
 class InstallerApp:
@@ -146,19 +156,30 @@ class InstallerApp:
         self.log_fh = None
         self._last_prog = 0.0
         self.status_px = 0  # status column width, measured when the list is built
+        self._fit_need = 0  # the list's width the window was last widened for
+        self._fit_queued = False
 
         root.title(TITLE)
-        width = min(WINDOW_W, int(root.winfo_screenwidth() * 0.92))
-        height = min(WINDOW_H, int(root.winfo_screenheight() * 0.92))
-        root.geometry(f"{width}x{height}")
-        root.minsize(min(900, width), min(600, height))
         root.protocol("WM_DELETE_WINDOW", self.on_close)
 
         self.game_var = tk.StringVar()
         self.game_paths: dict[str, Path] = {}  # combobox text -> game folder
         self.all_var = tk.BooleanVar(value=False)
+        # Video packs: one line each with a checkbox per quality (4K / 1080p, at most one ticked); the
+        # quality shown (its file name, sizes, status) is the one ticked, else the last one.
+        # A pack with a newer version (MenuBg..._Updated.zip) has a "New" checkbox: the quality
+        # checkboxes then stand for the newer packs.
+        self.pack_quality: dict[str, tk.StringVar] = {}
+        self.pack_new: dict[str, tk.BooleanVar] = {}
+        self.pack_touched: set[str] = set()   # packs whose quality / version the user ticked
+        self.pack_labels: dict[str, ttk.Label] = {}
+        self.new_checks: list[ttk.Checkbutton] = []
         self.keep_var = tk.BooleanVar(value=keep_downloads)
         self._build()
+        # The predefined list right away (sizes, versions and file names follow), and the window
+        # sized for it before it shows.
+        self._show_catalog(initial_catalog())
+        self._initial_size()
         self.root.after(100, self._poll)
         self.root.after(50, lambda: self._init_game(game))
 
@@ -271,8 +292,6 @@ class InstallerApp:
             self.log("game not found automatically")
             messagebox.showinfo(TITLE, f"Splinter Cell Chaos Theory was not found.\nPlease select {EXE_NAME} (in the game's System folder).")
             self._browse()
-        # Predefined list right away; sizes, versions and file names follow.
-        self._show_catalog(initial_catalog())
         self.log("reading file list (download server) and releases (GitHub) ...")
         threading.Thread(target=self._load_remote, daemon=True).start()
 
@@ -302,12 +321,21 @@ class InstallerApp:
         elif self.state.load_error:
             info.append(f"install record unreadable: {self.state.load_error}")
         self.game_info.configure(text="\n".join(info))
+        before = self.game_info.winfo_reqheight() if self.game_info.winfo_manager() else 0
         if info:
             self.game_info.pack(fill="x", padx=14, after=self.game_top)
         else:
             self.game_info.pack_forget()
+        # The window grows / shrinks by that line, so the list keeps its height.
+        self.root.update_idletasks()
+        after = self.game_info.winfo_reqheight() if info else 0
+        if after != before and self.root.state() == "normal":
+            width, height = self.root.winfo_width(), self.root.winfo_height()
+            self.root.geometry(f"{width}x{height + after - before}")
         if self.catalog is not None:
             apply_state(self.catalog, self.state)
+            self._default_quality()
+            self._show_quality()
             self._refresh_rows(reset_checks="all")
 
     def game_dir(self) -> Path | None:
@@ -327,16 +355,204 @@ class InstallerApp:
         probe_sizes(cat, lambda c: self.q.put(("probe", c)))
         self.q.put(("probe_done",))
 
+    def _pack_var(self, pack: str) -> tk.StringVar:
+        var = self.pack_quality.get(pack)
+        if var is None:
+            var = self.pack_quality[pack] = tk.StringVar(value=VIDEO_QUALITIES[0])
+        return var
+
+    def _new_var(self, pack: str) -> tk.BooleanVar:
+        var = self.pack_new.get(pack)
+        if var is None:
+            var = self.pack_new[pack] = tk.BooleanVar(value=True)
+        return var
+
+    def _default_quality(self) -> None:
+        """Packs whose quality the user did not tick: the quality (and version) installed before
+        (that pack's; the quality else the other packs'), else 4K and the newer version; only
+        qualities the pack comes in."""
+        if self.catalog is None:
+            return
+        overall = self.catalog.installed_video_quality(self.state) if self.state is not None else ""
+        for pack, qualities in self.catalog.video_qualities().items():
+            var = self._pack_var(pack)
+            if pack in self.pack_touched and var.get() in qualities:
+                continue
+            mine = self.catalog.installed_pack_quality(self.state, pack) if self.state is not None else ""
+            pick = next((q for q in (mine, overall, *VIDEO_QUALITIES) if q in qualities), "")
+            if pick and pick != var.get():
+                var.set(pick)
+            new = self.catalog.installed_pack_new(self.state, pack) if self.state is not None else None
+            self._new_var(pack).set(True if new is None else new)
+
+    def _pack_rows(self, pack: str) -> list[Row]:
+        return [row for row in self.rows if row.comp.group == GROUP_VIDEO and video_pack(row.comp.key) == pack]
+
+    def _pick_pack(self, pack: str, comp: Component) -> None:
+        """The pack's quality and version set to the component's."""
+        self._pack_var(pack).set(comp.quality)
+        self._new_var(pack).set(comp.new)
+
+    def _one_quality(self) -> None:
+        """At most one of a pack's packs ticked (the shown one when more are, e.g. ticked by
+        default); the ticked one shown."""
+        for pack in {video_pack(row.comp.key) for row in self.rows if row.comp.group == GROUP_VIDEO}:
+            ticked = [row for row in self._pack_rows(pack) if row.var.get()]
+            keep = next((row for row in ticked if self._shown(row.comp)), ticked[0] if ticked else None)
+            for row in ticked:
+                if row is not keep:
+                    row.var.set(False)
+            if keep is not None:
+                self._pick_pack(pack, keep.comp)
+        self._show_quality()
+
+    def _on_video_check(self, row: Row) -> None:
+        """A quality ticked: the pack's other packs unticked, this one's file shown."""
+        pack = video_pack(row.comp.key)
+        if row.var.get():
+            self.pack_touched.add(pack)
+            for other in self._pack_rows(pack):
+                if other is not row and other.var.get():
+                    other.var.set(False)
+                    other.touched = True
+            self._pick_pack(pack, row.comp)
+            self._show_quality()
+        self._on_check(row)
+
+    def _on_new(self, pack: str) -> None:
+        """The pack's "New" checkbox: the other version shown, ticked if the shown one was."""
+        self.pack_touched.add(pack)
+        was = next((row for row in self._pack_rows(pack) if row.var.get()), None)
+        self._show_quality()
+        if was is not None:
+            now = next((row for row in self._pack_rows(pack) if self._shown(row.comp)), None)
+            if now is not None and now is not was and now.comp.available:
+                was.var.set(False)
+                now.var.set(True)
+                was.touched = now.touched = True
+        self._update_summary()
+
+    def _list_need(self) -> int:
+        """Width the list needs with its longest names: every video pack's file names (any quality or
+        version, not only the one shown) and the GitHub rows' names once their versions are known."""
+        font = tkfont.nametofont("TkDefaultFont")
+        inner = self.list.inner
+        cols, rows = inner.grid_size()
+        first = inner.grid_bbox(0, 0, 0, max(rows - 1, 0))[2] if rows else 0
+        longest = 0
+        for row in self.rows:
+            if row.comp.group == GROUP_VIDEO:
+                label = self.pack_labels.get(video_pack(row.comp.key))
+                if label is None:
+                    continue
+                cell = label.master
+                text = row.comp.label
+            else:
+                label, cell = row.text, row.cell
+                if label is None or cell is None:
+                    continue
+                text = row.comp.label
+                if row.comp.key in VERSION_IN_LABEL:   # "Enhanced SCCT v1.0.10 (Enhanced-SCCT-v1.0.10.7z)"
+                    text = f"{row.comp.base_label} v00.00.00 ({row.comp.base_label.replace(' ', '-')}-v00.00.00.7z)"
+            prefix = cell.winfo_reqwidth() - label.winfo_reqwidth()
+            longest = max(longest, prefix + font.measure(text) + 4 + 22)   # + the cell's padx
+        return inner.winfo_reqwidth() + max(0, longest - first)
+
+    def _initial_size(self) -> None:
+        """Window size, before it is shown: wide enough for the list's longest names, tall enough
+        for the list down to the last section's title, its first line and half the next (the rest
+        scrolls), and the log; within the screen, centred."""
+        root = self.root
+        root.update_idletasks()
+        inner = self.list.inner
+        full = inner.winfo_reqheight()
+        shown = full
+        last = [row for row in self.rows if row.comp.group == GROUP_ORDER[-1]]
+        if len(last) >= 2:
+            grid_row = int(last[1].size.grid_info()["row"])
+            _, top, _, h = inner.grid_bbox(0, grid_row, 3, grid_row)
+            shown = min(full, top + h // 2)
+        self.list.canvas.configure(height=full)
+        root.update_idletasks()
+        need = self._list_need()
+        self._fit_need = need
+        width = max(WINDOW_W, root.winfo_reqwidth(), need + self.list.bar.winfo_reqwidth() + 2 * 8 + 8)
+        height = root.winfo_reqheight() - (full - shown)
+        sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+        width, height = min(width, int(sw * 0.96)), min(height, int(sh * 0.9))
+        x, y = max(0, (sw - width) // 2), max(0, (sh - height) // 2 - 20)
+        root.geometry(f"{width}x{height}+{x}+{y}")
+        root.minsize(min(900, width), min(500, height))
+
+    def _queue_fit(self) -> None:
+        if not self._fit_queued:
+            self._fit_queued = True
+            self.root.after_idle(self._fit_width)
+
+    def _fit_width(self) -> None:
+        """The window widened (never narrowed) so the list's longest names show in full (font
+        sizes follow the screen's scaling; the window's default size does not), within the screen.
+        Only when the list needs more than it did, so a window made narrower by hand stays so."""
+        self._fit_queued = False
+        self.root.update_idletasks()
+        need = self.list.inner.winfo_reqwidth()
+        if need <= self._fit_need:   # (_initial_size allowed for the longest names)
+            return
+        self._fit_need = need
+        missing = need - self.list.canvas.winfo_width()
+        if missing <= 0:
+            return
+        screen = self.root.winfo_screenwidth()
+        width = min(self.root.winfo_width() + missing + 8, int(screen * 0.96))
+        x = max(0, min(self.root.winfo_x(), screen - width))
+        self.root.geometry(f"{width}x{self.root.winfo_height()}+{x}+{self.root.winfo_y()}")
+
+    def _show_quality(self) -> None:
+        """Each pack's row of its quality and version in its place, the others taken out (all are
+        built, a pack's rows in one grid row: switching only swaps them); the pack's checkboxes of
+        that version shown, its name showing that file."""
+        for row in self.rows:
+            if row.comp.group == GROUP_VIDEO:
+                shown = self._shown(row.comp)
+                for w in row.widgets():
+                    if shown:
+                        w.grid()
+                    else:
+                        w.grid_remove()
+                own_version = row.comp.new == self._version_shown(video_pack(row.comp.key), row.comp.quality)
+                if own_version and not row.check.winfo_manager():
+                    row.check.pack(side="left")
+                elif not own_version and row.check.winfo_manager():
+                    row.check.pack_forget()
+                label = self.pack_labels.get(video_pack(row.comp.key))
+                if shown and label is not None and label.cget("text") != row.comp.label:
+                    label.configure(text=row.comp.label)
+                    self._queue_fit()
+
+    def _version_shown(self, pack: str, quality: str) -> bool:
+        """The version shown of a pack's quality: the new one when ticked and there is one."""
+        return self._new_var(pack).get() and any(
+            row.comp.new and row.comp.quality == quality for row in self._pack_rows(pack))
+
+    def _shown(self, comp: Component) -> bool:
+        if comp.group != GROUP_VIDEO:
+            return True
+        pack = video_pack(comp.key)
+        return comp.quality == self._pack_var(pack).get() and comp.new == self._version_shown(pack, comp.quality)
+
     def _show_catalog(self, cat: Catalog) -> None:
         """Build (or rebuild) the component rows; ticks the user changed are kept."""
         self.catalog = cat
         kept = {row.comp.key: row.var.get() for row in self.rows if row.touched}
         if self.state is not None:
             apply_state(cat, self.state)
+        self._default_quality()
         inner = self.list.inner
         for child in inner.winfo_children():
             child.destroy()
         self.rows = []
+        self.pack_labels = {}
+        self.new_checks = []
         # The file column takes the free space; size and status columns have a fixed width,
         # the status one measured from the longest status text, so it ends at the right edge.
         # Status labels request no width, so status changes never move the columns.
@@ -358,20 +574,57 @@ class InstallerApp:
             comps = [c for c in cat.by_group(group) if not c.hidden]
             if not comps:
                 continue
-            ttk.Label(inner, text=GROUP_TITLES[group], font=("Segoe UI", 10, "bold")).grid(
-                row=r, column=0, columnspan=4, sticky="w", pady=(10 if r > 2 else 6, 2)
-            )
+            head = ttk.Frame(inner)
+            head.grid(row=r, column=0, columnspan=4, sticky="w", pady=(10 if r > 2 else 6, 2))
+            ttk.Label(head, text=GROUP_TITLES[group], font=("Segoe UI", 10, "bold")).pack(side="left")
             r += 1
+            first = r
+            places: dict[str, int] = {}   # a video pack's grid row, the same for both qualities
+            slots: dict[str, dict[str, ttk.Frame]] = {}   # a video pack's line: a place per quality's checkbox
+            new_packs = cat.video_new_packs() if group == GROUP_VIDEO else set()
+            new_gaps: list[ttk.Frame] = []
             for comp in comps:
                 var = tk.BooleanVar(value=kept.get(comp.key, comp.default))
-                # Checkbox + separate text label; clicking the text toggles the checkbox.
-                cell = ttk.Frame(inner)
-                cell.grid(row=r, column=0, sticky="w", padx=(18, 4))
-                check = ttk.Checkbutton(cell, variable=var, style="Row.TCheckbutton")
-                check.pack(side="left")
-                text = ttk.Label(cell, text=comp.label)
-                text.pack(side="left")
-                text.bind("<Button-1>", lambda e, c=check: c.invoke())
+                if group == GROUP_VIDEO:
+                    # One line per pack: [ ] 4K [ ] 1080p name, the name of the quality shown.
+                    pack = video_pack(comp.key)
+                    if pack not in places:
+                        places[pack] = first + len(places)
+                        cell = ttk.Frame(inner)
+                        cell.grid(row=places[pack], column=0, sticky="w", padx=(18, 4))
+                        slots[pack] = {}
+                        for quality in VIDEO_QUALITIES:
+                            slots[pack][quality] = ttk.Frame(cell)
+                            slots[pack][quality].pack(side="left", padx=(0, 6))
+                        if new_packs:   # "New": on the packs with a newer version, a gap on the others
+                            slot = ttk.Frame(cell)
+                            slot.pack(side="left", padx=(0, 6))
+                            if pack in new_packs:
+                                new = ttk.Checkbutton(slot, text="New", variable=self._new_var(pack), style="Row.TCheckbutton",
+                                                      command=lambda p=pack: self._on_new(p))
+                                new.pack(side="left")
+                                if self.runner is not None:
+                                    new.state(["disabled"])
+                                self.new_checks.append(new)
+                            else:
+                                new_gaps.append(slot)
+                        text = ttk.Label(cell, text=comp.label)
+                        text.pack(side="left")
+                        text.bind("<Button-1>", lambda e, p=pack: self._toggle_pack(p))
+                        self.pack_labels[pack] = text
+                    r = places[pack]
+                    check = ttk.Checkbutton(slots[pack][comp.quality], text=comp.quality, variable=var,
+                                            style="Row.TCheckbutton")   # packed by _show_quality
+                    cell = text = None
+                else:
+                    # Checkbox + separate text label; clicking the text toggles the checkbox.
+                    cell = ttk.Frame(inner)
+                    cell.grid(row=r, column=0, sticky="w", padx=(18, 4))
+                    check = ttk.Checkbutton(cell, variable=var, style="Row.TCheckbutton")
+                    check.pack(side="left")
+                    text = ttk.Label(cell, text=comp.label)
+                    text.pack(side="left")
+                    text.bind("<Button-1>", lambda e, c=check: c.invoke())
                 size = ttk.Label(inner, text=fmt_size(comp.total_size) if comp.all_probed else "...", width=13, anchor="e")
                 size.grid(row=r, column=1, sticky="e", padx=4)
                 disk = ttk.Label(inner, text=self._disk_text(comp), width=11, anchor="e")
@@ -381,13 +634,30 @@ class InstallerApp:
                 if not comp.available:
                     check.state(["disabled"])
                 row = Row(comp, var, check, size, disk, status)
-                row.text = text
+                row.text, row.cell = text, cell
                 row.touched = comp.key in kept
-                check.configure(command=lambda rw=row: self._on_check(rw))
+                if group == GROUP_VIDEO:
+                    check.configure(command=lambda rw=row: self._on_video_check(rw))
+                else:
+                    check.configure(command=lambda rw=row: self._on_check(rw))
                 self.rows.append(row)
                 r += 1
+            for pack_slots in slots.values():   # a quality the pack does not come in
+                for slot_quality, slot in pack_slots.items():
+                    if not slot.winfo_children():
+                        ttk.Checkbutton(slot, text=slot_quality, style="Row.TCheckbutton", state="disabled").pack(side="left")
+            if new_gaps:
+                probe = ttk.Checkbutton(inner, text="New", style="Row.TCheckbutton")
+                width = probe.winfo_reqwidth()
+                probe.destroy()
+                for gap in new_gaps:
+                    gap.configure(width=width, height=1)
+            if group == GROUP_VIDEO:
+                r = first + len(places)
+        self._one_quality()
         self.install_btn.configure(state="normal" if cat.loaded and self.runner is None else "disabled")
         self._update_summary()
+        self._queue_fit()
 
     @staticmethod
     def _disk_text(comp: Component) -> str:
@@ -403,10 +673,17 @@ class InstallerApp:
         row.touched = True
         self._update_summary()
 
+    def _toggle_pack(self, pack: str) -> None:
+        """A video pack's name clicked: its shown quality's checkbox toggled."""
+        for row in self._pack_rows(pack):
+            if self._shown(row.comp) and row.comp.available and "disabled" not in row.check.state():
+                row.check.invoke()
+                return
+
     def _toggle_all(self) -> None:
         val = self.all_var.get()
         for row in self.rows:
-            if row.comp.available:
+            if row.comp.available and self._shown(row.comp):
                 row.var.set(val)
                 row.touched = True
         self._update_summary()
@@ -418,6 +695,7 @@ class InstallerApp:
             row.disk.configure(text=self._disk_text(row.comp))
             if row.text is not None and row.text.cget("text") != row.comp.label:
                 row.text.configure(text=row.comp.label)
+                self._queue_fit()
             if not row.comp.available:
                 row.var.set(False)
                 row.check.state(["disabled"])
@@ -425,39 +703,43 @@ class InstallerApp:
             if reset_checks == "all" or (reset_checks and not row.touched):
                 row.var.set(row.comp.default)
                 row.touched = False if reset_checks == "all" else row.touched
+        self._one_quality()
         self._update_summary()
 
     def selected(self) -> list[Component]:
         """Components to install (tied parts included, up-to-date tied parts skipped)."""
         out: list[Component] = []
         for row in self.rows:
-            if row.var.get() and row.comp.available:
+            if row.var.get() and row.comp.available and self._shown(row.comp):
                 out += row.comp.to_install()
         return out
 
-    def _patch_installed(self) -> bool:
-        """True when splintercell3.exe already has the large UMD patch (checked in the EXE)."""
-        return self.catalog is not None and self.catalog.exe_patched
-
     def _apply_dependencies(self) -> None:
-        """UMD Remastered needs the EXE patch: without the patch ticked (and not installed
-        before) the UMD checkbox is cleared and locked. The patch alone is allowed."""
-        rows = {row.comp.key: row for row in self.rows}
-        umd, patch = rows.get("umd"), rows.get("patch_exe")
-        if umd is None or not umd.comp.available or self.runner is not None:
+        """A checkbox that needs another part: without that part ticked (and not installed
+        before) it is cleared and locked. UMD Remastered needs the large UMD patch (the patch
+        alone is allowed); Localization needs the Remaster patch."""
+        if self.runner is not None or self.catalog is None:
             return
-        allowed = (patch is not None and patch.var.get()) or self._patch_installed()
-        if allowed:
-            umd.check.state(["!disabled"])
-            umd.status.configure(text=fit(umd.comp.status, self.status_px))
-        else:
-            umd.var.set(False)
-            umd.check.state(["disabled"])
-            umd.status.configure(text=fit("needs the large UMD patch ticked", self.status_px))
+        rows = {row.comp.key: row for row in self.rows}
+
+        def _require(key: str, need: str, installed: bool, why: str) -> None:
+            row, other = rows.get(key), rows.get(need)
+            if row is None or not row.comp.available:
+                return
+            if (other is not None and other.var.get()) or installed:
+                row.check.state(["!disabled"])
+                row.status.configure(text=fit(row.comp.status, self.status_px))
+            else:
+                row.var.set(False)
+                row.check.state(["disabled"])
+                row.status.configure(text=fit(why, self.status_px))
+
+        _require("umd", "patch_exe", self.catalog.exe_patched, "needs the large UMD patch ticked")
+        _require("localization", "remaster", self.catalog.remaster_installed, "needs the Remaster patch ticked")
 
     def _update_summary(self) -> None:
         self._apply_dependencies()
-        avail = [row for row in self.rows if row.comp.available]
+        avail = [row for row in self.rows if row.comp.available and self._shown(row.comp)]
         self.all_var.set(bool(avail) and all(row.var.get() for row in avail))
         sel = self.selected()
         total = sum(c.size or 0 for c in sel)
@@ -497,6 +779,11 @@ class InstallerApp:
                     self.root.destroy()
             return
         assert self.state is not None
+        remove: list[Path] = []
+        if any(c.key in ("enhanced", "remaster") for c in sel):
+            found = widescreen_fix_files(gd)
+            if found and self._widescreen_fix_prompt(gd, found):
+                remove = found
         need = required_space(sel, self.keep_var.get())
         free = shutil.disk_usage(gd).free
         if need > free and not messagebox.askyesno(
@@ -512,12 +799,26 @@ class InstallerApp:
             log=lambda m: self.q.put(("log", m)),
             progress=self._progress_cb,
             step=lambda i, n, label: self.q.put(("step", i, n, label)),
-            options=RunOptions(keep_downloads=self.keep_var.get(), source_dirs=self.source_dirs),
+            options=RunOptions(keep_downloads=self.keep_var.get(), source_dirs=self.source_dirs, remove_files=remove),
             ask=self._ask_cb,
         )
         runner = self.runner
         self.worker = threading.Thread(target=lambda: self.q.put(("done",) + runner.run(sel)), daemon=True)
         self.worker.start()
+
+    def _widescreen_fix_prompt(self, gd: Path, found: list[Path]) -> bool:
+        """ThirteenAG's Widescreen Fix found in the game: remove its files first?"""
+        system = gd / "System"
+        names = ", ".join(str(f.relative_to(system)) for f in found)
+        return messagebox.askyesno(
+            f"{TITLE} - Widescreen Fix",
+            "Detected installed Widescreen Fix files. They are NOT compatible with Enhanced SCCT "
+            "and can break some features within Remaster patch.\n\n"
+            f"Found files: {names}\n\n"
+            "Do you want to remove them first?",
+            icon="warning",
+            parent=self.root,
+        )
 
     def _ask_cb(self, title: str, text: str) -> bool:
         """Yes / no question from the worker thread, answered on the GUI thread."""
@@ -543,6 +844,8 @@ class InstallerApp:
         for row in self.rows:
             if row.comp.available:
                 row.check.state(["disabled"] if running else ["!disabled"])
+        for check in self.new_checks:
+            check.state(["disabled"] if running else ["!disabled"])
         self.close_btn.configure(text="Cancel" if running else "Close", state="normal")
         if not running:
             self._update_summary()

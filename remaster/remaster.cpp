@@ -21,7 +21,7 @@
 #include <string.h>
 #include <wchar.h>
 
-#define REMASTER_VERSION "2.1.3"   // (also remaster.rc, Remaster_Version, scct/__init__.py)
+#define REMASTER_VERSION "2.2.0"   // (also remaster.rc, Remaster_Version, scct/__init__.py)
 
 // ------------------------------------------------------------------------------------------------
 // Config
@@ -53,6 +53,7 @@ struct Config {
     int   disableFishEye;   // 1 = no fisheye warp on NV / thermal / optic / cam goggles
     int   aimingDof;           // [Effects] ApplyDoFToAiming: depth of field while aiming
     float aimingDofStrength;   // ... DepthOfFieldStrength: blur radius x this
+    int   ocean;               // [Effects] ImprovedOcean (REMASTER tab, GRAPHICS): the sea drawn with waves of ours (ocean.inc)
     float dofFppMult;          // ... FPPDoFStrengthMultiplier: x this for the always-on first person blur (not aiming)
     int   fieldOfView;         // [Camera] FieldOfView: the player's field of view (degrees, horizontal at 16:9)
     float aimingDofFocusMs;    // ... DepthOfFieldFocusTime: ms for the focus to move (0 = instant)
@@ -140,6 +141,8 @@ struct Config {
     int   dialogMatchLineColor;       // 1 = body uses the speaker colour too
     int   dialogSpeakerColorN;
     int   reflQuality;                // [Effects] ReflectionQuality: flat reflections' size, % of the scene's (0: off, the game's cubemaps)
+    int   splitLayout;                // [SplitScreen] Layout: 0 off, 1 vertical, 2 horizontal (split_screen.inc)
+    int   splitSharedSounds;          // [SplitScreen] SharedSounds: 1 sounds both games play once, 0 off
 };
 static void LoadDialogConfig(const char* ini);
 static void LoLoadLocKeys();   // loadout.inc: Localization\Remastered.<lang>
@@ -162,14 +165,14 @@ static int IniI(const char* sec, const char* key, int def, const char* ini) {
 }
 
 // The keys the screenshot mode can be on ([Gameplay] ScreenshotModeKey: name; the settings page's
-// SCREENSHOT MODE KEY, bound by a key press): the function keys (not F12: the mode's picture), the
-// letters and digits (not the mode's own: W A S D Q E H), the numeric pad's digits, the editing
-// keys, Pause and Scroll Lock (the game's key codes: the virtual keys').
+// SCREENSHOT MODE KEY, bound by a key press): the function keys, the letters and digits (not the
+// mode's own: W A S D Q E H), the numeric pad's digits, the editing keys, Pause and Scroll Lock (the
+// game's key codes: the virtual keys').
 struct ShotKey { const char* name; const wchar_t* label; int vk; };
 static const ShotKey kShotKeys[] = {
     {"F1", L"F1", VK_F1}, {"F2", L"F2", VK_F2}, {"F3", L"F3", VK_F3}, {"F4", L"F4", VK_F4},
     {"F5", L"F5", VK_F5}, {"F6", L"F6", VK_F6}, {"F7", L"F7", VK_F7}, {"F8", L"F8", VK_F8},
-    {"F9", L"F9", VK_F9}, {"F10", L"F10", VK_F10}, {"F11", L"F11", VK_F11},
+    {"F9", L"F9", VK_F9}, {"F10", L"F10", VK_F10}, {"F11", L"F11", VK_F11}, {"F12", L"F12", VK_F12},
     {"B", L"B", 'B'}, {"C", L"C", 'C'}, {"F", L"F", 'F'}, {"G", L"G", 'G'}, {"I", L"I", 'I'}, {"J", L"J", 'J'},
     {"K", L"K", 'K'}, {"L", L"L", 'L'}, {"M", L"M", 'M'}, {"N", L"N", 'N'}, {"O", L"O", 'O'}, {"P", L"P", 'P'},
     {"R", L"R", 'R'}, {"T", L"T", 'T'}, {"U", L"U", 'U'}, {"V", L"V", 'V'}, {"X", L"X", 'X'}, {"Y", L"Y", 'Y'},
@@ -285,7 +288,9 @@ static void LoadConfig(const char* dir) {
     char ini[MAX_PATH];
     snprintf(ini, sizeof ini, "%sRemaster.ini", dir);
     snprintf(g_iniPath, sizeof g_iniPath, "%s", ini);
-    snprintf(g_logPath, sizeof g_logPath, "%sRemaster.log", dir);
+    // (split screen: player 2's game logs to its own file, split_screen.inc)
+    snprintf(g_logPath, sizeof g_logPath, "%s%s", dir,
+             strstr(GetCommandLineA(), "-remastersplit=") ? "Remaster_P2.log" : "Remaster.log");
     DeleteFileA(g_logPath);
     RLog("Remaster %s log", REMASTER_VERSION);
     g_cfg.enabled        = IniI("Bloom", "Enabled", 1, ini);
@@ -322,6 +327,7 @@ static void LoadConfig(const char* dir) {
     if (g_cfg.dofFocusEnd > 1.0f) g_cfg.dofFocusEnd = 1.0f;
     g_cfg.dofCameras        = IniI("Effects", "ApplyDoFToCameras", 1, ini) ? 1 : 0;
     g_cfg.reflQuality       = ReflQualityStep(IniI("Effects", "ReflectionQuality", 50, ini));
+    g_cfg.ocean             = IniI("Effects", "ImprovedOcean", 1, ini) ? 1 : 0;
     g_cfg.dofFirstPerson    = IniI("Effects", "ApplyDoFToFirstPersonMode", 1, ini) ? 1 : 0;
     g_cfg.dofOn = (g_cfg.aimingDof || g_cfg.dofCameras || g_cfg.dofFirstPerson) && g_cfg.aimingDofStrength > 0.0f;
     for (int v = 0; v < 4; v++) {
@@ -386,6 +392,9 @@ static void LoadConfig(const char* dir) {
     }
     g_cfg.blacklistIndicators = IniI("Gameplay", "BlacklistIndicators", 0, ini);
     g_cfg.skipPressAnyKey = IniI("Gameplay", "SkipPressAnyKeyToContinue", 0, ini);
+    g_cfg.splitLayout = IniI("SplitScreen", "Layout", 0, ini);
+    if (g_cfg.splitLayout < 0 || g_cfg.splitLayout > 2) g_cfg.splitLayout = 0;
+    g_cfg.splitSharedSounds = IniI("SplitScreen", "SharedSounds", 1, ini);
     // EnableCustomDifficulties (older: EnableHardcoreDifficulty)
     g_cfg.customDifficulties = IniI("Gameplay", "EnableCustomDifficulties",
                                     IniI("Gameplay", "EnabledCustomDifficulties",
@@ -539,6 +548,28 @@ static void RsPreview_OnPresent(IDirect3DDevice9* d);
 static void Cc_OnView(void* ctrl);
 static void Cc_SceneEnd();
 static void Cc_OnRelease(bool keepShaders);
+// split_screen.inc
+static void Ss_Early(const char* dir);
+static void Ss_OnPresent();
+static void Ss_DeviceDone(HRESULT hr, HWND w);
+static void Ss_FixPresent(D3DPRESENT_PARAMETERS* pp);
+static void Fp_OnPresent();
+static int Ss_IsChild();
+static int Ss_Running();
+static int Ss_MutedVol(void* inst, int* vol);
+static int Ss_OtherView(float* out);
+static int Ss_SubtitleArea(RECT* area);
+static void Ss_SubtitleShow(const RECT& area, const unsigned* px, int w, int h, unsigned ver, int pad);
+static void Ss_SubtitleHide();
+static void Ss_OnBinkOpen(void* bink, const char* name);
+static void Ss_OnBinkClose(void* bink);
+static bool Ss_RetryCreateDevice(HRESULT hr, HWND w, D3DPRESENT_PARAMETERS* pp, int tries);
+static void ApplySplitScreen();
+static int  Ss_AudioOn();
+static int  Ss_VoiceObj(void* obj);
+static void Ss_PreLeaf(void* res, void* params, int voiceSound);
+static void Ss_OnLeaf(void* res, void* inst, void* params);
+static void Ss_OnInstFree(void* inst);
 
 // keepShaders: the device is reset, not destroyed (device_reset.inc); shaders and the vertex
 // declaration survive IDirect3DDevice9::Reset, the state block and the render targets do not.
@@ -790,6 +821,7 @@ static void PatchCall6(DWORD va, void* target);
 #include "seoul_moon.inc"
 #include "first_person.inc"
 #include "reflections.inc"
+#include "ocean.inc"
 #include "minimal_hud.inc"
 #include "overlay_text.inc"
 #include "dialog.inc"
@@ -804,6 +836,8 @@ static void PatchCall6(DWORD va, void* target);
 #include "loading_pump.inc"
 #include "video_transcript.inc"
 #include "screenshot.inc"
+#include "game_exit.inc"
+#include "split_screen.inc"
 #include "proxy.inc"
 
 extern "C" {
@@ -1083,7 +1117,9 @@ static bool InstallGameHooks() {
     ApplyUiReloadCodeHooks();   // (Enhanced SCCT has looked for its patterns)
     ApplyScreenshotHooks();
     ApplyReflectionHooks();
+    ApplyOceanHooks();
     ApplyScreenQuadCoverage();
+    ApplySplitScreen();
     if (g_cfg.enhanced && !GetModuleHandleA("EnhancedSCCT.asi"))
         RLog("Enhanced SCCT: EnhancedSCCT.asi not loaded (its fixes are not in place)");
     if (g_cfg.overrideBloom)
@@ -1091,6 +1127,7 @@ static bool InstallGameHooks() {
                          "OverrideBloomAndPyramid");
     if (g_cfg.enhanced) NoiseRateApply();
     ApplyLoadingPump();
+    ApplyGameExitHooks();
 
     // verify every site before touching anything (SCCT PC v1.05.157 only)
     const BYTE DIP_CALL[6] = {0xFF, 0x91, 0x48, 0x01, 0x00, 0x00};   // call [ecx+148h]
@@ -1125,7 +1162,7 @@ static bool InstallGameHooks() {
 // Exports
 // ------------------------------------------------------------------------------------------------
 // Identifies the DLL (remaster_patch_exe checks for it before replacing / removing AVIFIL32.dll).
-extern "C" int Remaster_Version() { return 20103; }   // 2.1.3
+extern "C" int Remaster_Version() { return 20200; }   // 2.2.0
 
 // The Windows AVIFIL32.dll imports msvfw32.dll and msacm32.dll; mods such as Ultimate ASI Loader
 // (widescreen fix) are installed under those names next to the EXE. Import them too, so they are
@@ -1149,6 +1186,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID) {
         LoadConfig(dir);
         g_delta = (DWORD)GetModuleHandleA(NULL) - IMAGE_BASE;
         AddVectoredExceptionHandler(1, CrashLog);
+        Ss_Early(dir);   // split screen: player 2's game (before Enhanced SCCT reads its ini)
         NameGuard_Init();   // (ahead of CrashLog)
         InstallD3DHook();
         ApplyFirstPersonMode();

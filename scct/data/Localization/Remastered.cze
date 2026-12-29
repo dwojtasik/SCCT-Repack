@@ -4,6 +4,11 @@
 [Menus]
 ; Texts the remaster adds to the menus that the game has no translation for.
 Statistics=STATISTIKY
+SplitScreen=ROZDĚLENÁ OBRAZOVKA
+SplitVertical=SVISLE
+SplitHorizontal=VODOROVNĚ
+SplitStarting=Spouští se okno kooperace.
+SplitWait=Čekejte prosím...
 
 [Difficulties]
 ; New game difficulties after EXPERT (EnableCustomDifficulties).
@@ -26,11 +31,10 @@ Off=VYP.
 CatSubtitles=TITULKY
 CatCamera=KAMERA
 CatColor=KOREKCE BAREV
+CatGraphics=GRAFIKA
 Gamma=GAMA
 Back=ZPĚT
 Version=VERZE
-CatSubtitleFont=PÍSMO TITULKŮ
-CatVideoFont=PÍSMO VIDEÍ
 FontButton=PÍSMO
 VideoFontButton=PÍSMO VIDEÍ
 EchelonComms=KOMUNIKACE S ECHELONEM
@@ -57,6 +61,7 @@ VideoDialogs=TITULKY VE VIDEÍCH
 HideSpeaker=SKRÝT MLUVČÍHO
 PyramidSize=VELIKOST PYRAMIDY
 ReflectionQuality=KVALITA ODRAZŮ
+ImprovedOcean=VYLEPŠENÝ OCEÁN
 ScreenshotKey=KLÁVESA SNÍMKŮ
 PressKey=STISKNĚTE KLÁVESU
 FieldOfView=ZORNÉ POLE

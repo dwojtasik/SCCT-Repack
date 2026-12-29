@@ -49,7 +49,7 @@ With use of SCCT-Repack I was able to prepare some quality improvements for Spli
   - Possibly also solves issues with NPC pathfinding on high FPS.
 - Alt-tab / resolution change resets the Direct3D device instead of recreating it, so the Shader Model 3 shaders are not cached again ("Caching shaders").
 - Bink videos support up to 4K (stock is 640×480).
-  - 4K upscaled Bink videos are available in installer and described in [installation details](#installation-of-remastered-version).
+  - Upscaled Bink videos (4K or 1080p) are available in installer and described in [installation details](#installation-of-remastered-version).
 - Localization support (includes all retail and fan translations).
   - You can pick separate languages for in-game text, audio and subtitles (`[Localization]` options in `Remaster.ini`).
   - Custom fonts are supported.
@@ -77,7 +77,7 @@ With use of SCCT-Repack I was able to prepare some quality improvements for Spli
 
 - REMASTER tab in the game settings menu (with Enhanced SCCT: second tab row, next to ENHANCED; without it: the fourth tab of the first row). SAVE writes `Remaster.ini` and applies the changes at once. Some settings stay in `Remaster.ini` only.
   - The remaster's own texts (new menu entries, the REMASTER page) are translated for every supported language in `System\Localization\Remastered.<lang>` (UTF-8, `Key=Text`; a missing key falls back to `Remastered.int`).
-  - Its sections: GAMEPLAY (goggles light colour, Blacklist indicators, reactive shoulder light, skip PRESS ANY KEY), SUBTITLES, CAMERA and COLOR CORRECTION.
+  - Its sections: GAMEPLAY (goggles light colour, Blacklist indicators, reactive shoulder light, skip PRESS ANY KEY), SUBTITLES, GRAPHICS (pyramid size, reflection quality, improved ocean), CAMERA and COLOR CORRECTION.
 - Customizable dialog subtitles overlay for all supported languages (`DisplayDialogs=1` in `Remaster.ini`).
   - Conversation lines are displayed at the bottom of the screen, synced to the spoken audio.
   - Configurable speaker name display, text language, color, size, position and backdrop.
@@ -98,6 +98,7 @@ https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
 - Configurable field of view (`FieldOfView` in `Remaster.ini`: horizontal degrees on a 16:9 screen, 70 - 120, the game's own is 91 - 75 at 4:3, widened by Enhanced SCCT; also in the REMASTER settings tab). Zooming (binoculars, sniper scope) still works.
 - Colour correction of the 3D view (`[ColorCorrection]` in `Remaster.ini`, also on the REMASTER settings tab): exposure, gamma, contrast, saturation and temperature, before the HUD, menus and subtitles. Each view has its own values: the normal view, night vision (`NightVision*`), thermal vision (`ThermalVision*`) and EMF vision (`EMFVision*`); on the settings page the arrows under the preview picture pick the view to set.
 - Real reflections on flat ground surfaces: wet ground, puddles, pools and polished floors that showed the game's baked cubemaps reflect the scene around them. Their resolution is `ReflectionQuality` in `[Effects]` (100 / 75 / 50 / 25 % of the screen's, default 50).
+- Improved ocean on Lighthouse, Cargo Ship and Battery (`ImprovedOcean` in `[Effects]`, default 1; also on the REMASTER tab's GRAPHICS page): the flat sea is replaced by a simulated one (Tessendorf's FFT waves on a thread of their own, moving swells, foam that builds on breaking crests and drifts with the waves), lit by the level's sky (its colour, the moon's or the sun's glitter path) and with animated caustics on Lighthouse. Frozen in the screenshot mode and the pause menu.
 - Option to disable cargo ship camera sway (to do that set `DisableCargoShipSway=1` in `Remaster.ini`).
 - Option to disable the fish-eye warp effect (to do that set `DisableFishEyeVision=1` in `Remaster.ini`).
 - Option to modify pistol / rifle accuracy:
@@ -125,8 +126,9 @@ https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
   - All Sam's actions were verified in FPP view and updated for immersive feel.
   - Movement was adjusted in FPP (sidestepping, aiming, move on pipes, corner peek).
   - FPP view can be enabled for any difficulty in Remaster.ini with EnableFirstPersonMode=1.
+  - Co-op always uses the original camera: both games simulate both players in step, so a first person camera on one side only ends the session (a desync).
   - Saves are mostly compatible between TPP and FPP ones. There could be initial camera cut to new perspective though.
-- Screenshot mode (`EnableScreenshotMode` in `Remaster.ini`): press F2 in a level (or the key set in `ScreenshotModeKey`, or bound on the REMASTER tab: click SCREENSHOT MODE KEY and press a key) to freeze the game and take pictures with a free camera.
+- Screenshot mode (`EnableScreenshotMode` in `Remaster.ini`): press F2 in a level (or the key set in `ScreenshotModeKey`, or bound on the REMASTER tab: click SCREENSHOT MODE KEY and press a key) to freeze the game and take pictures with a free camera. Not available in co-op (it would break the session).
   - The HUD, menus and subtitles are hidden; game input (pause menu, quick save / load, actions) is blocked until the mode ends.
   - Camera: focal length (field of view), digital zoom, roll, vision mode (normal, night vision, thermal, EMF; the game's own vision keys work too), the goggles' fish-eye effect (starting as the `DisableFishEyeVision` setting is), ISO (brightness and film grain), camera speed.
   - Depth of field: aperture (f/1.4 - f/22) and a focus point (click the picture, or the middle).
@@ -158,6 +160,14 @@ https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
     - mission statistics in OPSAT are disabled
     - reactive shoulder light is disabled (the light keeps its own colour)
     - Blacklist indicators are disabled
+- Split-screen co-op (requires Enhanced SCCT and set SPLIT SCREEN row of the co-op CREATE GAME page: OFF, VERTICAL or HORIZONTAL).
+  - Creating a co-op game with it on puts the game (player 1: keyboard and mouse) in its half of the monitor and starts a second copy of the game (player 2: controller only) in the other half, which joins at once (through Enhanced SCCT's join, with or without Steam running). Until player 2's game shows, the screen behind player 1's window is black.
+  - Player 2 plays as the profile "Player 2" (made when missing, in its own save folder next to the game's); its game starts with its own Enhanced SCCT settings (windowed, controller input in the background) and logs to `Remaster_P2.log`.
+  - Player 2's game never takes the focus (but for a moment while it starts) and reads no mouse or keyboard, so the keyboard and mouse stay with player 1; player 1's game takes no controller input meanwhile.
+  - Music plays in player 1's game only; a sound both games play (a spoken line, rain, a shot...) plays once: in the game of the player nearer to it, or in player 1's game when it has no position (`SharedSounds`: `0` = off).
+  - The menus' background video fills each half (cut at the sides).
+  - Subtitles (and video transcripts) are shown once, by player 1's game, at the bottom middle of the whole screen, for the lines either player hears; player 2's game shows none.
+  - Backing out of the co-op session or closing player 2's game ends the split screen: player 2's game is closed and player 1's window goes back to fullscreen, borderless or windowed as it was.
 
 Modification was tested on Steam and Ubisoft Connect version but should work with any DRM version.
 
@@ -178,14 +188,15 @@ Modification was tested on Steam and Ubisoft Connect version but should work wit
       <br>
       <b>Virus exception prompt</b>
     </p>
+- If ThirteenAG's Widescreen Fix is found in the game while Enhanced SCCT or the remaster patch is being installed, the installer lists its files and asks to remove them first. Enhanced SCCT already includes the fix, and the fix's own ASI loaders (`System\msvfw32.dll`, `System\msacm32.dll`) take the game's file calls: Enhanced SCCT's settings then show raw text names (`<?int?Localization\Enhanced...?>`) and the REMASTER tab is missing.
 - Files that can be installed with installer:
   - [Enhanced SCCT](https://github.com/Joshhhuaaa/EnhancedSCCT) - A major patch for Splinter Cell: Chaos Theory, fixing bugs and adding gameplay improvements.
   - Remastered and large UMD files support patches from this repository.
   - `UMD_Remastered.zip` with updated static meshes, textures and synced vertex streams in *.SCL levels.
-  - `Localization.zip` with all translations, custom fonts and transcripts for the game.
+  - `Localization.zip` with all translations, custom fonts and transcripts for the game (with the remaster patch only: ticked, or installed before).
   - Audio files for your selected languages.
-  - 4K AI upscaled BINK Videos:
-    - 4K 60FPS story videos with all language tracks, upscaled with [FlashVSR+](https://github.com/OpenImagingLab/FlashVSR_Plus) and interpolated with [Practical-RIFE](https://github.com/hzwer/practical-rife).
+  - AI upscaled BINK Videos, in 4K or 1080p:
+    - 4K / 1080p 60FPS story videos with all language tracks, upscaled with [FlashVSR+](https://github.com/OpenImagingLab/FlashVSR_Plus) and interpolated with [Practical-RIFE](https://github.com/hzwer/practical-rife).
     <p align="center">
       <a href="https://dwojtasik.github.io/SliderCompareHtml/?l_img=https://raw.githubusercontent.com/dwojtasik/SliderCompareHtml/refs/heads/main/assets/SCCT-Repack/bink_lq.jpg&l_label=Original&r_img=https://raw.githubusercontent.com/dwojtasik/SliderCompareHtml/refs/heads/main/assets/SCCT-Repack/bink_hq.jpg&r_label=4K Upscaled">
         <img src="https://github.com/dwojtasik/SliderCompareHtml/blob/main/assets/SCCT-Repack/4k_bink.gif?raw=true" width="80%">
@@ -194,15 +205,15 @@ Modification was tested on Steam and Ubisoft Connect version but should work wit
       <b>Story videos comparison (click for slider comparison)</b>
     </p>
 
-    - 4K 30FPS training videos with all language tracks and widescreen support.
-    - 4K 30FPS menu background videos (solo & coop) with widescreen support.
+    - 4K / 1080p 30FPS training videos with all language tracks and widescreen support.
+    - 4K / 1080p 30FPS menu background videos (solo & coop) with widescreen support; also in an updated version, picked with the `New` checkbox on its line (ticked by default, unless the first version is installed).
     <p align="center">
       <img src="https://github.com/dwojtasik/SliderCompareHtml/blob/main/assets/SCCT-Repack/4k_bink_support.gif?raw=true" width="80%">
       <br>
       <b>Menu background videos comparison</b>
     </p>
 
-    - 4K 30FPS menu videos (logos, intro, credits) with widescreen support.
+    - 4K / 1080p 30FPS menu videos (logos, intro, credits) with widescreen support.
 
 ### Remastered visuals **(click in table to open slider view)**
 
@@ -445,7 +456,7 @@ setup_venv.bat
 build.bat
 ```
 
-Produces `dist\unpack.exe`, `dist\pack.exe`, `dist\patch_exe.exe`, and `dist\remaster_patch_exe.exe` (PyInstaller onefile, console), plus `dist\remaster_installer.exe` (onefile, windowed).
+Produces `dist\unpack.exe`, `dist\pack.exe`, `dist\patch_exe.exe`, and `dist\remaster_patch_exe.exe` (PyInstaller onefile, console), plus `dist\remaster_installer.exe` (onefile, windowed). `fix_wine_stdio.py` then patches all five so they start on Wine 9.0 when their output goes to a file (there Python 3.13 would stop at start on a broken output handle); nothing changes on Windows.
 
 `remaster_installer.exe` bundles `7zr.exe`, the standalone 7-Zip `.7z` extractor (LGPL, [7-zip.org](https://www.7-zip.org/)), because Enhanced SCCT releases are `.7z` archives with the BCJ2 filter that no Python library can unpack. `build.bat` downloads it into `vendor\` on the first build. Zips are unpacked by Python, so they must use Store or Deflate compression (not Deflate64; with a full 7-Zip installed on the PC, the installer uses it for those). The installer starts with a built-in list of items and fills in sizes and versions from `files.json` on the download server (`DOWNLOAD_BASE_URL` in `scct/installer/__init__.py`, a Cloudflare Worker serving an R2 bucket), and the EXEs and Enhanced SCCT from the latest GitHub releases. Every file in `files.json` is downloaded from the same server at its `path` (e.g. `Audio/deu.zip`, `4K BINK Videos/StoryVideos_4K60FPS.zip`). After uploading a new file, update its entry in `files.json` (`path`, `size`, `unpacked_size`, `version` = upload date); entries that are not in the built-in list are added to their group. The disk sizes of Enhanced SCCT and the remaster (DLL + INI) are in its `github` section (`"enhanced"` / `"remaster"`: `unpacked_size`); update them with new releases.
 
@@ -475,6 +486,7 @@ remaster/              Remaster.dll C++ source
 setup_venv.bat         create .venv and install build deps
 build.bat              PyInstaller onefile builds
 make_version_files.py  version resources for the PyInstaller EXEs
+fix_wine_stdio.py      patches the built EXEs to start on Wine 9.0 (build.bat runs it)
 build_dll.bat          Remaster.dll build (MinGW-w64 i686)
 ```
 

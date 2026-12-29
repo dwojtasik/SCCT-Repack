@@ -4,6 +4,11 @@
 [Menus]
 ; Texts the remaster adds to the menus that the game has no translation for.
 Statistics=STATISZTIKA
+SplitScreen=OSZTOTT KÉPERNYŐ
+SplitVertical=FÜGGŐLEGES
+SplitHorizontal=VÍZSZINTES
+SplitStarting=Indul a co-op ablak.
+SplitWait=Kérjük, várjon...
 
 [Difficulties]
 ; New game difficulties after EXPERT (EnableCustomDifficulties).
@@ -24,11 +29,10 @@ Default=ALAPÉRTELMEZETT
 CatSubtitles=FELIRATOK
 CatCamera=KAMERA
 CatColor=SZÍNKORREKCIÓ
+CatGraphics=GRAFIKA
 Gamma=GAMMA
 Back=VISSZA
 Version=VERZIÓ
-CatSubtitleFont=FELIRATOK BETŰTÍPUSA
-CatVideoFont=VIDEÓK BETŰTÍPUSA
 FontButton=BETŰTÍPUS
 VideoFontButton=VIDEÓ BETŰTÍPUS
 EchelonComms=ECHELON ÜZENETEI
@@ -55,6 +59,7 @@ VideoDialogs=VIDEÓK FELIRATAI
 HideSpeaker=NÉV ELREJTÉSE
 PyramidSize=PIRAMIS MÉRETE
 ReflectionQuality=TÜKRÖZŐDÉS MINŐSÉGE
+ImprovedOcean=JAVÍTOTT ÓCEÁN
 ScreenshotKey=KÉPERNYŐKÉP GOMB
 PressKey=NYOMJ MEG EGY GOMBOT
 FieldOfView=LÁTÓMEZŐ

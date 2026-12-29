@@ -22,7 +22,8 @@ read from ``Remaster.ini``:
                 ApplyDoFToAiming / ApplyDoFToCameras / ApplyDoFToFirstPersonMode,
                 FPPDoFStrengthMultiplier (the always-on FPP blur's strength),
                 ReflectionQuality (flat reflections on wet ground, puddles, pools: 100 / 75 / 50 / 25 %
-                of the screen's resolution, 0 = the game's cubemaps)
+                of the screen's resolution, 0 = the game's cubemaps),
+                ImprovedOcean (the sea of Lighthouse, Cargo Ship and Battery with real waves)
                 (depth of field while aiming, in the camera views and in first person;
                 the game's MSAA kept where the driver can resolve its depth, else SMAA)
     [ColorCorrection] Exposure, Gamma, Contrast, Saturation, Temperature (the 3D view, before
@@ -46,6 +47,9 @@ read from ``Remaster.ini``:
                 EnableFirstPersonMode (first person camera, always on),
                 EnableScreenshotMode (frozen game, free camera, photo settings, PNG shots),
                 ScreenshotModeKey (its key, F2 by default)
+    [SplitScreen] Layout (split-screen co-op: vertical / horizontal, needs Enhanced SCCT; also the
+                SPLIT SCREEN row of the co-op CREATE GAME page), SharedSounds (sounds both players
+                hear: once)
     [UI]        DisplayDialogs overlay, DialogShowVideos Bink transcript, DialogShowBarks P_Barks cues
 
 The remaster's own texts (menu entries, the REMASTERED settings page) are in
@@ -232,6 +236,15 @@ FPPDoFStrengthMultiplier=0.5
 ; 0 = off (the game's cubemaps)
 ReflectionQuality=50
 ; ----------------------------------------------------------------------------------------------------
+; Ocean
+; ----------------------------------------------------------------------------------------------------
+; The sea of Lighthouse, Cargo Ship and Battery drawn with real waves (moving swells, foam,
+; reflections of the sky, the moon's or the sun's glitter, animated caustics) (also on the
+; REMASTERED settings tab)
+; 1 = on
+; 0 = off (the game's flat sea)
+ImprovedOcean=1
+; ----------------------------------------------------------------------------------------------------
 
 
 [ColorCorrection]
@@ -402,6 +415,7 @@ MinimalHUD=0
 ;     follows his animations (doors, locks, ledges, ladders...); he looks up / down as fast
 ;     as left / right. SplinterCell3Settings.ini is changed in memory only (the file is not
 ;     modified). I AM A SPLINTER CELL (EnableCustomDifficulties) is always first person.
+;     Never in co-op (both games run both players alike there): the original camera.
 ; 0 = original camera
 EnableFirstPersonMode=0
 ; 1 = screenshot mode on its key (ScreenshotModeKey; in a level, outside the menus): the game
@@ -415,10 +429,26 @@ EnableFirstPersonMode=0
 ; 0 = off
 EnableScreenshotMode=1
 ; The screenshot mode's key (also on the REMASTER tab: SCREENSHOT MODE KEY, click it and press the
-;     key): F1 ... F11, a letter or digit (not W A S D Q E H), NumPad0 ... NumPad9, Insert, Delete,
+;     key): F1 ... F12, a letter or digit (not W A S D Q E H), NumPad0 ... NumPad9, Insert, Delete,
 ;     Home, End, PageUp, PageDown, Pause, ScrollLock.
 ; The key no longer does what the game has on it (F2: ShowDebug).
 ScreenshotModeKey=F2
+
+
+[SplitScreen]
+; Split-screen co-op (needs Enhanced SCCT; also the SPLIT SCREEN row of the co-op CREATE GAME page):
+; 1 = vertical (side by side), 2 = horizontal (one above the other), 0 = off.
+; Creating a co-op game with it on puts this game (player 1: keyboard and mouse) in its half of
+; the monitor and starts a second game for player 2 (controller only) in the other half. That one
+; joins at once as the profile "Player 2" (made when missing, in its own save folder; its log
+; Remaster_P2.log). Backing out of the co-op session or
+; closing player 2's game ends the split screen and puts this game's window back.
+Layout=0
+; Sounds both players hear: 1 = a spoken line plays once, in the game of the player nearer to it
+;     (radio and other lines without a position: player 1's game); every other sound both games
+;     play (the same sound at the same place: rain, a shot...) too; 0 = each game plays all it
+;     hears. Music plays in player 1's game only.
+SharedSounds=1
 
 
 [Pyramid]
@@ -497,6 +527,15 @@ FPPDoFStrengthMultiplier=0.5
 ; 100, 75, 50 or 25 (also on the REMASTERED settings tab)
 ; 0 = off (the game's cubemaps)
 ReflectionQuality=50
+; ----------------------------------------------------------------------------------------------------
+; Ocean
+; ----------------------------------------------------------------------------------------------------
+; The sea of Lighthouse, Cargo Ship and Battery drawn with real waves (moving swells, foam,
+; reflections of the sky, the moon's or the sun's glitter, animated caustics) (also on the
+; REMASTERED settings tab)
+; 1 = on
+; 0 = off (the game's flat sea)
+ImprovedOcean=1
 ; ----------------------------------------------------------------------------------------------------
 """
 
@@ -667,6 +706,7 @@ MinimalHUD=0
 ;     follows his animations (doors, locks, ledges, ladders...); he looks up / down as fast
 ;     as left / right. SplinterCell3Settings.ini is changed in memory only (the file is not
 ;     modified). I AM A SPLINTER CELL (EnableCustomDifficulties) is always first person.
+;     Never in co-op (both games run both players alike there): the original camera.
 ; 0 = original camera
 EnableFirstPersonMode=0
 ; 1 = screenshot mode on its key (ScreenshotModeKey; in a level, outside the menus): the game
@@ -680,7 +720,7 @@ EnableFirstPersonMode=0
 ; 0 = off
 EnableScreenshotMode=1
 ; The screenshot mode's key (also on the REMASTER tab: SCREENSHOT MODE KEY, click it and press the
-;     key): F1 ... F11, a letter or digit (not W A S D Q E H), NumPad0 ... NumPad9, Insert, Delete,
+;     key): F1 ... F12, a letter or digit (not W A S D Q E H), NumPad0 ... NumPad9, Insert, Delete,
 ;     Home, End, PageUp, PageDown, Pause, ScrollLock.
 ; The key no longer does what the game has on it (F2: ShowDebug).
 ScreenshotModeKey=F2
@@ -699,6 +739,23 @@ LOCALIZATION_BLOCK = """
 OverrideTextLanguage=
 ; Leave empty to follow Settings.ini. Overrides spoken audio + lipsync language.
 OverrideAudioLanguage=
+"""
+
+SPLIT_SCREEN_BLOCK = """
+[SplitScreen]
+; Split-screen co-op (needs Enhanced SCCT; also the SPLIT SCREEN row of the co-op CREATE GAME page):
+; 1 = vertical (side by side), 2 = horizontal (one above the other), 0 = off.
+; Creating a co-op game with it on puts this game (player 1: keyboard and mouse) in its half of
+; the monitor and starts a second game for player 2 (controller only) in the other half. That one
+; joins at once as the profile "Player 2" (made when missing, in its own save folder; its log
+; Remaster_P2.log). Backing out of the co-op session or
+; closing player 2's game ends the split screen and puts this game's window back.
+Layout=0
+; Sounds both players hear: 1 = a spoken line plays once, in the game of the player nearer to it
+;     (radio and other lines without a position: player 1's game); every other sound both games
+;     play (the same sound at the same place: rain, a shot...) too; 0 = each game plays all it
+;     hears. Music plays in player 1's game only.
+SharedSounds=1
 """
 
 UI_BLOCK = """
@@ -1047,6 +1104,19 @@ FPPDoFStrengthMultiplier=0.5
 ; 100, 75, 50 or 25 (also on the REMASTERED settings tab)
 ; 0 = off (the game's cubemaps)
 ReflectionQuality=50
+""" + text[m.end():]
+    if "ImprovedOcean=" not in text:
+        m = re.search(r"(?m)^ReflectionQuality=.*\n", text) or re.search(r"(?im)^\[Effects\][ \t]*\n", text)
+        if m is not None:
+            text = text[: m.end()] + """; ----------------------------------------------------------------------------------------------------
+; Ocean
+; ----------------------------------------------------------------------------------------------------
+; The sea of Lighthouse, Cargo Ship and Battery drawn with real waves (moving swells, foam,
+; reflections of the sky, the moon's or the sun's glitter, animated caustics) (also on the
+; REMASTERED settings tab)
+; 1 = on
+; 0 = off (the game's flat sea)
+ImprovedOcean=1
 """ + text[m.end():]
     if "FieldOfView=" not in text:
         m = re.search(r"(?im)^\[Camera\][ \t]*\n", text)
@@ -1515,6 +1585,7 @@ MinimalHUD=0
 ;     follows his animations (doors, locks, ledges, ladders...); he looks up / down as fast
 ;     as left / right. SplinterCell3Settings.ini is changed in memory only (the file is not
 ;     modified). I AM A SPLINTER CELL (EnableCustomDifficulties) is always first person.
+;     Never in co-op (both games run both players alike there): the original camera.
 ; 0 = original camera
 EnableFirstPersonMode=0
 """ + text[m.end():]
@@ -1532,7 +1603,7 @@ EnableFirstPersonMode=0
 ; 0 = off
 EnableScreenshotMode=1
 ; The screenshot mode's key (also on the REMASTER tab: SCREENSHOT MODE KEY, click it and press the
-;     key): F1 ... F11, a letter or digit (not W A S D Q E H), NumPad0 ... NumPad9, Insert, Delete,
+;     key): F1 ... F12, a letter or digit (not W A S D Q E H), NumPad0 ... NumPad9, Insert, Delete,
 ;     Home, End, PageUp, PageDown, Pause, ScrollLock.
 ; The key no longer does what the game has on it (F2: ShowDebug).
 ScreenshotModeKey=F2
@@ -1541,7 +1612,7 @@ ScreenshotModeKey=F2
         m = re.search(r"(?m)^EnableScreenshotMode=.*\n", text)
         if m is not None:
             text = text[: m.end()] + """; The screenshot mode's key (also on the REMASTER tab: SCREENSHOT MODE KEY, click it and press the
-;     key): F1 ... F11, a letter or digit (not W A S D Q E H), NumPad0 ... NumPad9, Insert, Delete,
+;     key): F1 ... F12, a letter or digit (not W A S D Q E H), NumPad0 ... NumPad9, Insert, Delete,
 ;     Home, End, PageUp, PageDown, Pause, ScrollLock.
 ; The key no longer does what the game has on it (F2: ShowDebug).
 ScreenshotModeKey=F2
@@ -1865,7 +1936,7 @@ def _move_to_fixes_section(text: str) -> str:
 
 def _append_missing_ini_sections(text: str) -> str | None:
     """Add missing [Localization] (top, below [Mods]) / [Effects] / [ColorCorrection] (above [Camera]) /
-    [Camera] / [Fixes] / [UI].
+    [Camera] / [Fixes] / [UI] / [SplitScreen] (above [Pyramid]).
     None if present."""
     lower = text.lower()
     extra = ""
@@ -1893,6 +1964,14 @@ def _append_missing_ini_sections(text: str) -> str | None:
     if "[effects]" not in lower:   # above [Camera]
         block = EFFECTS_BLOCK.strip("\n")
         m = re.search(r"(?im)^\[Camera\]", out)
+        if m:
+            out = out[: m.start()] + block + "\n\n\n" + out[m.start():]
+        else:
+            out = out.rstrip() + "\n\n\n" + block + "\n"
+        changed = True
+    if "[splitscreen]" not in lower:   # above [Pyramid]
+        block = SPLIT_SCREEN_BLOCK.strip("\n")
+        m = re.search(r"(?im)^\[Pyramid\]", out)
         if m:
             out = out[: m.start()] + block + "\n\n\n" + out[m.start():]
         else:
@@ -1984,7 +2063,7 @@ def patch_remaster_exe(path: Path, pyramid_size: int = DEFAULT_PYRAMID_SIZE) -> 
         log.append(f"wrote {len(texts)} remaster text files to {loc}")
     ini = path.parent / INI_NAME
     if write_remaster_ini(ini, pyramid_size):
-        log.append(f"wrote {ini} [Pyramid] Size={pyramid_size}")
+        log.append(f"wrote {ini}")
     else:
         log.append(f"kept {ini}")
     return log

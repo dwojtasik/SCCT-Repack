@@ -126,7 +126,11 @@ static const float FP_HEAD_TO_EYES = 8.0f;  // head bone (top of the neck) up to
 
 // First person is installed at start ([Gameplay] EnableFirstPersonMode, or EnableCustomDifficulties
 // for I AM A SPLINTER CELL) and on while EnableFirstPersonMode is set or that difficulty is
-// played (g_hcSplinter): g_fpActive, updated at every view (FpUpdateActive).
+// played (g_hcSplinter), never in a co-op game: g_fpActive, updated at every view (FpUpdateActive).
+// Co-op is lockstep (both games simulate both players from their inputs, their checksums compared):
+// first person turns this game's player, his camera and view on this machine only, and the session
+// ends at once (a desync). There the camera keeps the game's own values, its pitch speed too, also
+// with EnableFirstPersonMode (whose values the config holds): FpCamGuard, FpPitchSpeed.
 static int g_fpInstalled;   // the hooks are installed
 static int g_fpActive;      // first person is on
 static int g_fpEyesView;    // ... and this frame's view is drawn from Sam's eyes (dof.inc ApplyDoFToFirstPersonMode)
@@ -255,9 +259,26 @@ static void FpApply(std::vector<std::wstring>& lines, const FpEdit& e, bool crlf
     lines.insert(lines.begin() + end, std::wstring(e.key) + L"=" + e.value + (crlf ? L"\r" : L""));
 }
 
+static int g_fpAliasRead;   // a camera value set being read (FpReadCamSet): 1 the game's own, 2 first person's
+
+// EPlayerCam.m_pitchSpeed, the game's own (FpPitchSpeed): with EnableFirstPersonMode the config's is
+// first person's, the game's read from the file before its edit (a co-op game puts it back).
+static float g_fpPitchVanilla;
+static int   g_fpHavePitch;
+static void FpPitchFromFile(const std::wstring& text) {
+    const size_t h = text.find(L"[Echelon.EPlayerCam]");
+    if (h == std::wstring::npos) return;
+    const size_t end = text.find(L"\n[", h);
+    const size_t k = text.find(L"m_pitchSpeed=", h);
+    if (k == std::wstring::npos || (end != std::wstring::npos && k > end)) return;
+    const float v = (float)wcstod(text.c_str() + k + 13, 0);
+    if (v > 0.f && v != 40000.f) { g_fpPitchVanilla = v; g_fpHavePitch = 1; }
+}
+
 static void FpPatch(FpString* s) {
     if (!s->data || s->num <= 1) return;
     std::wstring text(s->data, wcsnlen(s->data, s->num));
+    if (!g_fpAliasRead && !g_fpHavePitch) FpPitchFromFile(text);
     std::vector<std::wstring> lines;
     for (size_t p = 0;;) {
         size_t q = text.find(L'\n', p);
@@ -282,7 +303,6 @@ static void FpPatch(FpString* s) {
 
 typedef int (__cdecl *FpLoadFn)(FpString*, const wchar_t*, void*);
 
-static int g_fpAliasRead;   // a camera value set being read (FpReadCamSet): 1 the game's own, 2 first person's
 
 // SplinterCell3Settings.ini: first person's settings when EnableFirstPersonMode is set (the
 // config itself); under the other names FpReadCamSet uses, as that set asks
@@ -1261,6 +1281,7 @@ static void FpCamGuard(BYTE* cam) {
     }
 }
 // (not by its address alone: a camera loaded later can be at the address of the one before it)
+static void FpPitchSpeed(BYTE* cam);
 static void FpEnsureCamInit(void* cam) {
     if (!cam || !ObjPtrOk(cam)) return;
     if (cam != g_fpCamInited || FpCamEmpty(cam)) {
@@ -1268,6 +1289,7 @@ static void FpEnsureCamInit(void* cam) {
         FpInitCameraSettings(cam);
     }
     FpCamGuard((BYTE*)cam);
+    if (g_cfg.firstPersonMode && !g_fpActive) FpPitchSpeed((BYTE*)cam);   // (a co-op game: every camera)
 }
 
 // Before the camera's natives that use its values (FollowingRotation, which computes the view,
@@ -2344,18 +2366,18 @@ static void FpFaceView(int yaw) {
 // First person forced (I AM A SPLINTER CELL, EnableFirstPersonMode off): the config has the game's
 // own EPlayerCam.m_pitchSpeed (the camera's class default), first person's (FP_PITCH_SPEED, as its
 // config edit) is set on the camera while it is on, the game's own (as first seen, in the menu)
-// put back when it is off and for saves.
+// put back when it is off and for saves. With EnableFirstPersonMode the class default is first
+// person's: left while it is on; in a co-op game (off) every camera gets the game's own (as the
+// file has it, FpPitchFromFile), so both games' cameras turn alike.
 static const float FP_PITCH_SPEED = 40000.f;    // g_fpEdits' m_pitchSpeed
 static int   g_fpPitchOff = -2;
-static float g_fpPitchVanilla;
-static int   g_fpHavePitch;
 static void FpPitchSpeed(BYTE* cam) {
-    if (g_cfg.firstPersonMode || !g_fpInstalled || !cam || !ObjPtrOk(cam)) return;
+    if ((g_cfg.firstPersonMode && g_fpActive) || !g_fpInstalled || !cam || !ObjPtrOk(cam)) return;
     if (g_fpPitchOff == -2) g_fpPitchOff = BhPropOffset(cam, L"m_pitchSpeed", L"FloatProperty");
     if (g_fpPitchOff < 0) return;
     float* p = (float*)(cam + g_fpPitchOff);
     if (g_fpActive && !g_fpMgHold) *p = FP_PITCH_SPEED;
-    else if (!g_fpHavePitch) { g_fpPitchVanilla = *p; g_fpHavePitch = 1; }
+    else if (!g_fpHavePitch) { if (!g_cfg.firstPersonMode) { g_fpPitchVanilla = *p; g_fpHavePitch = 1; } }
     else if (*p == FP_PITCH_SPEED) *p = g_fpPitchVanilla;
 }
 
@@ -3523,15 +3545,18 @@ static void FpRepairSaved(void* ctrl) {
     }
 }
 
-// First person on or off as wanted (EnableFirstPersonMode, I AM A SPLINTER CELL being played):
-// turned off, Sam and his goggles are shown again and its steering stops; either way the camera
-// gets the values of the other set at its next use (FpCamGuard) and the walking values are
-// taken again (FpUpdatePlayer).
+// First person on or off as wanted (EnableFirstPersonMode, I AM A SPLINTER CELL being played; off
+// in a co-op game): turned off, Sam and his goggles are shown again and its steering stops; either
+// way the camera gets the values of the other set at its next use (FpCamGuard) and the walking
+// values are taken again (FpUpdatePlayer).
+static int Ss_InCoop();   // split_screen.inc
 static void FpUpdateActive() {
-    const int want = g_fpInstalled && (g_cfg.firstPersonMode || g_hcSplinter);
+    const int coop = Ss_InCoop();
+    const int want = g_fpInstalled && !coop && (g_cfg.firstPersonMode || g_hcSplinter);
     if (want == g_fpActive) return;
     g_fpActive = want;
-    RLog("first person %s (I AM A SPLINTER CELL %d)", want ? "on" : "off", g_hcSplinter);
+    if (coop) RLog("first person off (a co-op game)");
+    else RLog("first person %s (I AM A SPLINTER CELL %d)", want ? "on" : "off", g_hcSplinter);
     g_fpWalkCam = 0;
     g_fpCamRewrite = 1;
     if (!want) {
@@ -3751,10 +3776,68 @@ static void FpCalcView(int site, void* ctrl, void** viewActor, float* loc, int* 
 
 }
 
+// The local player's controller. In co-op each game has both players' controllers and draws the scene
+// from both every frame (UGameEngine::Draw with the viewport's Actor set to each): its own first (the
+// frame shown), then the other's (left in the viewport's Actor at the present). The local one: the
+// first view worked out (site 0) after a present, the same for 8 frames running. Only its view is
+// changed (the other's: the game's alone, not first person, depth of field, colour, the listener...).
+static void* g_fpLocalCtrl;
+static void* g_fpPresentCtrl;   // the last frame's first
+static void* g_fpFirstCtrl;     // this frame's first (site 0)
+static int g_fpPresentRun;
+
+static void* FpViewportActor() {
+    BYTE* engine = *(BYTE**)VA(LO_GLOBAL_ENGINE);
+    if (!engine || ((DWORD)engine & 3) || !ReadableMem(engine, 0x48)) return 0;
+    BYTE* client = *(BYTE**)(engine + 0x44);
+    if (!client || ((DWORD)client & 3) || !ReadableMem(client, 0x34)) return 0;
+    void** vps = *(void***)(client + 0x2C);
+    if (*(int*)(client + 0x30) < 1 || !vps || !ReadableMem(vps, 4) || !vps[0] || ((DWORD)vps[0] & 3) ||
+        !ReadableMem(vps[0], 0x34))
+        return 0;
+    void* a = *(void**)((BYTE*)vps[0] + 0x30);   // UViewport::Actor (UGameEngine::Draw's [vp+30h])
+    return a && !((DWORD)a & 3) && ObjPtrOk(a) ? a : 0;
+}
+
+// After each frame is drawn (glow_fix.inc H_Present).
+static void Fp_OnPresent() {
+    void* a = g_fpFirstCtrl;
+    g_fpFirstCtrl = 0;
+    if (!a) a = FpViewportActor();   // (no view worked out this frame: the menus)
+    if (!a || !ObjPtrOk(a)) return;
+    if (a == g_fpPresentCtrl) g_fpPresentRun++;
+    else { g_fpPresentCtrl = a; g_fpPresentRun = 1; }
+    if (g_fpPresentRun >= 8 && a != g_fpLocalCtrl) {
+        g_fpLocalCtrl = a;
+        wchar_t n[64] = {};
+        ObjName(a, n, 64);
+        RLog("view: the local controller is %ls", n);
+    }
+}
+
+static int FpIsLocalCtrl(void* ctrl) {
+    if (!ctrl || !g_fpLocalCtrl || ctrl == g_fpLocalCtrl) return 1;
+    // a controller not seen at the present yet (a new level): local until one is
+    if (!ObjPtrOk(g_fpLocalCtrl) || g_fpPresentCtrl != g_fpLocalCtrl) return 1;
+    static void* s_logged;
+    if (s_logged != ctrl) {
+        s_logged = ctrl;
+        wchar_t n[64] = {};
+        ObjName(ctrl, n, 64);
+        RLog("view: co-op: %ls's view (the other player's) left to the game", n);
+    }
+    return 0;
+}
+
 static void __attribute__((thiscall)) H_FpCalcView(void* ctrl, void** viewActor, float* loc, int* rot) {
     const DWORD ret = (DWORD)__builtin_return_address(0) - 5;
     int site = 0;
     while (site < 5 && VA(FP_CALCVIEW_SITES[site]) != ret) site++;
+    if (site == 0 && !g_fpFirstCtrl) g_fpFirstCtrl = ctrl;
+    if (site == 0 && !FpIsLocalCtrl(ctrl)) {   // (co-op: the other player's view)
+        ((FpCalcViewFn)VA(FP_FUNC_CALCVIEW))(ctrl, viewActor, loc, rot);
+        return;
+    }
     if (site == 0) Fov_Note(ctrl);   // [Camera] FieldOfView: the game's DefaultFOV (gameplay.inc)
     FpCalcView(site, ctrl, viewActor, loc, rot);
     Shot_OnCalcView(site, ctrl, viewActor, loc, rot);   // screenshot mode: its free camera

@@ -8,7 +8,7 @@ download server and the latest GitHub releases), its state on this PC, and the r
 that downloads and installs the selected parts in order.
 
 Install order: Enhanced SCCT -> patch_exe -> remaster_patch_exe ->
-Localization -> audio -> UMD Remastered -> 4K Bink videos.
+UMD Remastered -> Bink videos (4K or 1080p) -> Localization, audio.
 
 :copyright: (c) 2026 by Dominik Wojtasik.
 :license: MIT, see LICENSE for more details.
@@ -56,7 +56,7 @@ GROUP_VIDEO = "video"
 GROUP_TITLES = {
     GROUP_BASE: "Base (Enhanced SCCT, Remastered patch, translations)",
     GROUP_UMD: "Remastered game data (meshes, 4K textures)",
-    GROUP_VIDEO: "4K Bink videos",
+    GROUP_VIDEO: "Bink videos",
     GROUP_AUDIO: "Additional audio",
 }
 GROUP_ORDER = [GROUP_BASE, GROUP_UMD, GROUP_VIDEO, GROUP_AUDIO]
@@ -75,28 +75,37 @@ STATUS_SAMPLES = (
     "not patched",
     "not patched (EXE was replaced)",
     "needs the large UMD patch ticked",
+    "needs the Remaster patch ticked",
 )
 UP_TO_DATE = "installed, up to date"
-# 4K video files ticked by default (file name contains one of these words).
+# Video files ticked by default (file name contains one of these words).
 VIDEO_DEFAULT_RE = re.compile(r"story|background|bg", re.I)
-# Display names of known 4K video packs (file name part before "Videos", lower case).
+# Display names of known video packs (file name part before "Videos", lower case).
 VIDEO_NAMES = {"menubg": "Backgrounds", "menubackground": "Backgrounds", "menubackgrounds": "Backgrounds"}
+# The video packs come in two qualities (the pack's file name: _4K30FPS, _1080P60FPS, ...); the
+# installer shows one quality of each pack at a time (picked per pack). Both replace the same files in
+# Data\Videos.
+VIDEO_QUALITIES = ("4K", "1080p")
+VIDEO_QUALITY_RE = re.compile(r"_(4K|1080P)", re.I)
+# A pack can also come in a newer version (``MenuBgVideos_4K30FPS_Updated.zip``), picked with the
+# pack's "New" checkbox in place of the first one (same files in Data\Videos).
+VIDEO_NEW_RE = re.compile(r"_Updated\b", re.I)
 # Installed first, in this order; then UMD Remastered and the videos, then the rest (see ordered()).
 KEY_ORDER = ["enhanced", "patch_exe", "remaster"]
-# Files of the 4K video packs (in Data\Videos) with the size of the game's own video of the
-# same name. Each pack replaces only some of the game's videos (Backgrounds: 2 files).
+# Files of the video packs (in Data\Videos; by pack, both qualities) with the size of the game's
+# own video of the same name. Each pack replaces only some of the game's videos (Backgrounds: 2 files).
 VIDEO_FILES = {
-    "menubgvideos_4k30fps.zip": {
+    "menubg": {
         "back_menu_PC.bik": 4776172,
         "back_menu_PC_Coop.bik": 4788696,
     },
-    "menuvideos_4k30fps.zip": {
+    "menu": {
         "Credits.bik": 57246540,
         "ESRB.bik": 256092,
         "introteaser_PC.bik": 55614764,
         "logos_PC.bik": 4449176,
     },
-    "storyvideos_4k60fps.zip": {
+    "story": {
         "01_lighthouse_intro.bik": 97841036,
         "02_cargoship_intro.bik": 21927836,
         "03_bank_intro.bik": 24172392,
@@ -112,7 +121,7 @@ VIDEO_FILES = {
         "11_kokubososho_intro.bik": 25964748,
         "11_kokubososho_outro.bik": 35417172,
     },
-    "trainingvideos_4k30fps.zip": {
+    "training": {
         "training_01_Gadgets-1.bik": 41787308,
         "training_02_Gadgets-2.bik": 48050200,
         "training_03_Stealth Basic.bik": 38329980,
@@ -126,8 +135,8 @@ VIDEO_FILES = {
     },
 }
 # A video pack counts as installed when its files on disk are at least this many times
-# bigger than the game's own videos (each 4K pack is 8x to 22x bigger in total).
-VIDEO_4K_FACTOR = 2
+# bigger than the game's own videos (each pack is 5x to 22x bigger in total).
+VIDEO_UPSCALED_FACTOR = 2
 
 LogFn = Callable[[str], None]
 
@@ -169,6 +178,8 @@ class Component:
     available: bool = True
     up_to_date: bool = False
     hidden: bool = False  # installed through another component's checkbox (``linked``)
+    quality: str = ""  # a video pack's: "4K" / "1080p" (video_quality)
+    new: bool = False  # a video pack's newer version (video_new)
     linked: list["Component"] = field(default_factory=list)
 
     def parts(self) -> list["Component"]:
@@ -247,10 +258,38 @@ class Catalog:
     components: list[Component] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     exe_patched: bool = False  # splintercell3.exe already reads large UMDs (checked in the EXE)
+    remaster_installed: bool = False  # the remaster DLL is in the game (or recorded as installed)
     loaded: bool = False  # files.json and GitHub releases were read
 
     def by_group(self, group: str) -> list[Component]:
         return [c for c in self.components if c.group == group]
+
+    def installed_video_quality(self, state: InstallState) -> str:
+        """The quality of the recorded video packs ("" none; the 4K one when both)."""
+        recorded = {c.quality for c in self.by_group(GROUP_VIDEO) if state.get(c.key)}
+        return next((q for q in VIDEO_QUALITIES if q in recorded), "")
+
+    def video_qualities(self) -> dict[str, list[str]]:
+        """Each video pack's qualities (in VIDEO_QUALITIES order)."""
+        out: dict[str, list[str]] = {}
+        for c in self.by_group(GROUP_VIDEO):
+            if not c.hidden:
+                out.setdefault(video_pack(c.key), []).append(c.quality)
+        return {pack: [q for q in VIDEO_QUALITIES if q in qs] for pack, qs in out.items()}
+
+    def video_new_packs(self) -> set[str]:
+        """Video packs that also come in a newer version."""
+        return {video_pack(c.key) for c in self.by_group(GROUP_VIDEO) if c.new and not c.hidden}
+
+    def installed_pack_new(self, state: InstallState, pack: str) -> bool | None:
+        """Whether the recorded version of a video pack is the newer one (None: none recorded)."""
+        recorded = [c.new for c in self.by_group(GROUP_VIDEO) if video_pack(c.key) == pack and state.get(c.key)]
+        return any(recorded) if recorded else None
+
+    def installed_pack_quality(self, state: InstallState, pack: str) -> str:
+        """The recorded quality of one video pack ("" none; the 4K one when both)."""
+        recorded = {c.quality for c in self.by_group(GROUP_VIDEO) if video_pack(c.key) == pack and state.get(c.key)}
+        return next((q for q in VIDEO_QUALITIES if q in recorded), "")
 
 
 LANGUAGE_NAMES = {
@@ -274,6 +313,24 @@ def describe_audio(path: str) -> str:
     stem = re.split(r"[._\-\s]", path.rsplit("/", 1)[-1], maxsplit=1)[0].lower()
     lang = LANGUAGE_NAMES.get(stem)
     return f"{lang} ({path})" if lang else path
+
+
+def video_quality(path: str) -> str:
+    """``4K`` / ``1080p`` from a video pack's file name (``..._1080P60FPS.zip``); 4K when not named."""
+    m = VIDEO_QUALITY_RE.search(path.rsplit("/", 1)[-1])
+    return "1080p" if m and m.group(1).upper() == "1080P" else "4K"
+
+
+def video_new(path: str) -> bool:
+    """A video pack's newer version: ``MenuBgVideos_4K30FPS_Updated.zip``."""
+    return bool(VIDEO_NEW_RE.search(path.rsplit("/", 1)[-1]))
+
+
+def video_pack(path: str) -> str:
+    """A video pack's name, the same for both qualities: ``TrainingVideos_4K30FPS.zip`` (also as a
+    path or a ``video:`` key) -> ``training``."""
+    head = re.split(r"[_\-\s.]", re.split(r"[/:]", path)[-1], maxsplit=1)[0]
+    return (re.sub(r"(?i)videos?$", "", head) or head).lower()
 
 
 def describe_video(path: str) -> str:
@@ -304,6 +361,12 @@ PREDEFINED = (
     ("video:MenuVideos_4K30FPS.zip", GROUP_VIDEO, "", "4K BINK Videos/MenuVideos_4K30FPS.zip", None, ""),
     ("video:StoryVideos_4K60FPS.zip", GROUP_VIDEO, "", "4K BINK Videos/StoryVideos_4K60FPS.zip", None, ""),
     ("video:TrainingVideos_4K30FPS.zip", GROUP_VIDEO, "", "4K BINK Videos/TrainingVideos_4K30FPS.zip", None, ""),
+    ("video:MenuBgVideos_1080P30FPS.zip", GROUP_VIDEO, "", "1080p BINK Videos/MenuBgVideos_1080P30FPS.zip", None, ""),
+    ("video:MenuVideos_1080P30FPS.zip", GROUP_VIDEO, "", "1080p BINK Videos/MenuVideos_1080P30FPS.zip", None, ""),
+    ("video:StoryVideos_1080P60FPS.zip", GROUP_VIDEO, "", "1080p BINK Videos/StoryVideos_1080P60FPS.zip", None, ""),
+    ("video:TrainingVideos_1080P30FPS.zip", GROUP_VIDEO, "", "1080p BINK Videos/TrainingVideos_1080P30FPS.zip", None, ""),
+    ("video:MenuBgVideos_4K30FPS_Updated.zip", GROUP_VIDEO, "", "4K BINK Videos/MenuBgVideos_4K30FPS_Updated.zip", None, ""),
+    ("video:MenuBgVideos_1080P30FPS_Updated.zip", GROUP_VIDEO, "", "1080p BINK Videos/MenuBgVideos_1080P30FPS_Updated.zip", None, ""),
     ("audio:deu.zip", GROUP_AUDIO, "", "Audio/deu.zip", None, ""),
     ("audio:int.zip", GROUP_AUDIO, "", "Audio/int.zip", None, ""),
     ("audio:esp.zip", GROUP_AUDIO, "", "Audio/esp.zip", None, ""),
@@ -352,7 +415,8 @@ def initial_catalog() -> Catalog:
         cat.components.append(
             Component(
                 key, group, text, kind, json_path=path or "", repo=repo or "", asset_name=asset_name,
-                base_label=label or text, pending=True,
+                base_label=label or text, pending=True, quality=video_quality(path) if group == GROUP_VIDEO else "",
+                new=group == GROUP_VIDEO and video_new(path),
             )
         )
     return cat
@@ -398,7 +462,11 @@ def load_remote(cat: Catalog, log: LogFn) -> bool:
             if comp is None:
                 if group not in GROUP_TITLES:
                     continue
-                comp = Component(_json_key(group, path), group, _json_label(group, path), _kind_for(path), json_path=path)
+                comp = Component(
+                    _json_key(group, path), group, _json_label(group, path), _kind_for(path), json_path=path,
+                    quality=video_quality(path) if group == GROUP_VIDEO else "",
+                    new=group == GROUP_VIDEO and video_new(path),
+                )
                 last = max((i for i, c in enumerate(cat.components) if c.group == group), default=len(cat.components) - 1)
                 cat.components.insert(last + 1, comp)
                 by_path[path.lower()] = comp
@@ -482,8 +550,9 @@ def probe_sizes(cat: Catalog, on_update: Callable[[Component], None], workers: i
 def detect_media(cat: Catalog, game_dir: Path) -> set[str]:
     """Keys of video / audio packs already on disk without a record.
 
-    Video: the pack's .bik files in Data/Videos are at least ``VIDEO_4K_FACTOR`` times bigger
-    than the game's own videos of the same names. Audio: Data/Sounds/<code>
+    Video: the pack's .bik files in Data/Videos are at least ``VIDEO_UPSCALED_FACTOR`` times bigger
+    than the game's own videos of the same names (any quality or version: all packs of that name count).
+    Audio: Data/Sounds/<code>
     (deu, int, ...) is a folder with files in it.
     """
     found: set[str] = set()
@@ -492,10 +561,10 @@ def detect_media(cat: Catalog, game_dir: Path) -> set[str]:
         name = (c.json_path.rsplit("/", 1)[-1] if c.json_path else c.file_name).lower()
         try:
             if c.group == GROUP_VIDEO:
-                files = VIDEO_FILES.get(name, {})
+                files = VIDEO_FILES.get(video_pack(name), {})
                 present = [(data / "Videos" / f, orig) for f, orig in files.items() if (data / "Videos" / f).is_file()]
                 on_disk = sum(p.stat().st_size for p, _ in present)
-                if present and on_disk >= sum(orig for _, orig in present) * VIDEO_4K_FACTOR:
+                if present and on_disk >= sum(orig for _, orig in present) * VIDEO_UPSCALED_FACTOR:
                     found.add(c.key)
             elif c.group == GROUP_AUDIO and name.endswith(".zip"):
                 folder = data / "Sounds" / name[:-4]
@@ -515,8 +584,10 @@ def apply_state(cat: Catalog, state: InstallState) -> None:
     """
     found = detect_existing(state.game_dir) | detect_media(cat, state.game_dir)
     dll = remaster_dll_version(state.game_dir)
+    cat.remaster_installed = bool(dll or state.get("remaster"))
     # The EXE itself tells whether the large UMD patch is in place (a few ms to read).
     cat.exe_patched = is_patched(exe_of(state.game_dir))
+    recorded_packs = {video_pack(c.key) for c in cat.by_group(GROUP_VIDEO) if state.get(c.key)}
     for c in cat.components:
         rec = state.get(c.key)
         if c.pending:
@@ -551,6 +622,7 @@ def apply_state(cat: Catalog, state: InstallState) -> None:
             c.status = "older version" if c.key in found else "not installed"
             c.default = c.group in (GROUP_BASE, GROUP_UMD) or (
                 c.group == GROUP_VIDEO and bool(VIDEO_DEFAULT_RE.search(c.entry.name if c.entry else c.label))
+                and video_pack(c.key) not in recorded_packs   # that pack is in, in another quality / version
             )
         if c.key == "remaster" and c.available and dll:
             c.status += f" (DLL {dll})"
@@ -565,7 +637,7 @@ def apply_state(cat: Catalog, state: InstallState) -> None:
 
 
 def ordered(comps: list[Component]) -> list[Component]:
-    """Install order: Enhanced SCCT, large UMD patch, remaster patch, UMD Remastered, 4K videos
+    """Install order: Enhanced SCCT, large UMD patch, remaster patch, UMD Remastered, videos
     (biggest download first), then everything else (biggest download first)."""
 
     def _rank(c: Component) -> tuple[int, int, str]:
@@ -619,10 +691,39 @@ def can_write(game_dir: Path) -> bool:
         return False
 
 
+# ThirteenAG's Widescreen Fix (System\): its ASI loaders (msvfw32.dll, msacm32.dll), its plugin and its
+# controller layer (Xidi: Xidi.32.dll, Xidi.ini and its own dinput8.dll). Enhanced SCCT includes the fix;
+# with these files the game's file calls pass by Enhanced SCCT's loader (its texts, its files in
+# System\Enhanced) and the remaster (the REMASTER tab). Removed on request before installing.
+WSF_FILES = (
+    "msvfw32.dll",
+    "msacm32.dll",
+    "scripts/SplinterCellChaosTheory.WidescreenFix.asi",
+    "scripts/SplinterCellChaosTheory.WidescreenFix.ini",
+    "Xidi.32.dll",
+    "Xidi.ini",
+)
+
+
+def widescreen_fix_files(game_dir: Path) -> list[Path]:
+    """The Widescreen Fix's files in the game's System folder (dinput8.dll only when it is Xidi's, not
+    Enhanced SCCT's ASI loader)."""
+    system = exe_of(game_dir).parent
+    found = [system / name for name in WSF_FILES if (system / name).is_file()]
+    dinput = system / "dinput8.dll"
+    try:
+        if dinput.is_file() and dinput.stat().st_size < 1 << 20 and b"Xidi" in dinput.read_bytes():
+            found.append(dinput)
+    except OSError:
+        pass
+    return found
+
+
 @dataclass
 class RunOptions:
     keep_downloads: bool = False
     source_dirs: list[Path] = field(default_factory=list)
+    remove_files: list[Path] = field(default_factory=list)   # deleted before installing
 
 
 class Runner:
@@ -837,6 +938,23 @@ class Runner:
             self.log(f"copied to {rel}")
         return files
 
+    def _other_quality(self, comp: Component) -> list[str]:
+        """Recorded keys of the same video pack in the other quality or version."""
+        pack = video_pack(comp.key)
+        return [key for key in list(self.state.components)
+                if key.startswith("video:") and key != comp.key and video_pack(key) == pack]
+
+    def _remove(self, files: list[Path]) -> None:
+        for f in files:
+            rel = f.relative_to(self.game_dir)
+            try:
+                f.unlink()
+                self.log(f"removed {rel}")
+            except FileNotFoundError:
+                pass
+            except OSError as exc:
+                self.log(f"ERROR: {rel} not removed: {exc}")
+
     # ------------------------------------------------------------ main
 
     def run(self, comps: list[Component]) -> tuple[list[str], list[str]]:
@@ -845,6 +963,9 @@ class Runner:
         installed: list[str] = []
         failed: list[str] = []
         self.downloads.mkdir(parents=True, exist_ok=True)
+        if self.options.remove_files:
+            self.log("== Widescreen Fix's files")
+            self._remove(self.options.remove_files)
         try:
             for i, comp in enumerate(todo):
                 if self.cancel.is_set():
@@ -865,6 +986,9 @@ class Runner:
                         break
                     continue
                 self.state.record(comp.key, info)
+                if comp.group == GROUP_VIDEO:   # its files replaced the other quality's pack of that name
+                    for key in self._other_quality(comp):
+                        self.state.forget(key)
                 installed.append(comp.label)
                 self.log("done")
             self.step(len(todo), len(todo), "")

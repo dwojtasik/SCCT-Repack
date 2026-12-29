@@ -65,6 +65,10 @@ static IDirect3DBaseTexture9* Refl_MapTex(DWORD st, IDirect3DBaseTexture9* t);
 static bool Refl_ProbeBegin(IDirect3DDevice9* d);
 static void Refl_OnDraw(IDirect3DDevice9* d);
 static void Refl_ProbeEnd(IDirect3DDevice9* d);
+// ocean.inc: the sea drawn by ours in place of the game's; the caustics' texture swapped for ours
+static bool Ocean_Draw(IDirect3DDevice9* d, INT base, UINT minIdx, UINT nv);
+static IDirect3DBaseTexture9* Ocean_MapTex(IDirect3DDevice9* d, IDirect3DBaseTexture9* t);
+static void Dof_OnDraw();   // dof.inc: the draws a depth-stencil of ours is drawn with
 
 // ---------------------------------------------------------------------------- render target roles
 enum Role { R_SOURCE = 1, R_TOP = 2, R_CHAIN = 4 };
@@ -219,6 +223,10 @@ static IDirect3DTexture9* SmokeMaskFor(IDirect3DDevice9* d, RTInfo* src) {
 // target, the colour writes and the blend).
 template <class F>
 static void SmokeMirror(IDirect3DDevice9* d, F draw) {
+    // (the mask is read only by the remastered glow's reduction of the scene; its targets are made
+    // with the common passes' device. Not in reflections.inc's views: their smoke, mirrored and at
+    // their size, took the glow off the view's lights where it lay on the screen.)
+    if (!g_cfg.enabled || !g_cfg.fixDownsample || Refl_Drawing() || !Common_Ensure(d)) return;
     DWORD blend = 0, sb = 0, db = 0;
     d->GetRenderState(D3DRS_ALPHABLENDENABLE, &blend);
     d->GetRenderState(D3DRS_SRCBLEND, &sb);
@@ -683,6 +691,7 @@ static HRESULT MoonDraw(IDirect3DDevice9* d, F draw) {
 
 static HRESULT __stdcall H_DrawPrimitive(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT s, UINT c) {
     Refl_OnDraw(d);           // (reflections.inc: the materials' gloss)
+    if (!g_internal) Dof_OnDraw();   // (dof.inc: the depth-stencils of ours drawn with)
     const HRESULT hr = MoonDraw(d, [&] { return GlowDraw(d, c, [&] { return o_DrawPrimitive(d, t, s, c); }); });
     if (g_psSmokeDraw && !g_internal) SmokeMirror(d, [&] { o_DrawPrimitive(d, t, s, c); });
     if (Refl_ProbeBegin(d)) { o_DrawPrimitive(d, t, s, c); Refl_ProbeEnd(d); }   // (reflections.inc: the planes)
@@ -692,16 +701,19 @@ static HRESULT __stdcall H_DrawPrimitive(IDirect3DDevice9* d, D3DPRIMITIVETYPE t
 static HRESULT __stdcall H_DrawIndexedPrimitive(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT b, UINT mi, UINT nv, UINT si, UINT pc) {
     Shoulder_OnDraw(d);
     Refl_OnDraw(d);           // (reflections.inc: the materials' gloss)
+    if (!g_internal) Dof_OnDraw();   // (dof.inc: the depth-stencils of ours drawn with)
     const bool suit = Suit_BeginDraw(d);   // (shoulder_light.inc: the goggles colour)
-    const HRESULT hr =
+    const bool ocean = !suit && Ocean_Draw(d, b, mi, nv);   // (ocean.inc: the sea drawn by ours in its place)
+    const HRESULT hr = ocean ? D3D_OK :
         MoonDraw(d, [&] { return GlowDraw(d, pc, [&] { return o_DrawIndexedPrimitive(d, t, b, mi, nv, si, pc); }); });
     if (suit) Suit_EndDraw(d);
-    if (g_psSmokeDraw && !g_internal) SmokeMirror(d, [&] { o_DrawIndexedPrimitive(d, t, b, mi, nv, si, pc); });
+    if (!ocean && g_psSmokeDraw && !g_internal) SmokeMirror(d, [&] { o_DrawIndexedPrimitive(d, t, b, mi, nv, si, pc); });
     if (Refl_ProbeBegin(d)) { o_DrawIndexedPrimitive(d, t, b, mi, nv, si, pc); Refl_ProbeEnd(d); }   // (reflections.inc: the planes)
     return hr;
 }
 
 static HRESULT __stdcall H_DrawPrimitiveUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT c, const void* v, UINT st) {
+    if (!g_internal) Dof_OnDraw();   // (dof.inc: the depth-stencils of ours drawn with)
     const HRESULT hr = MoonDraw(d, [&] { return GlowDraw(d, c, [&] { return o_DrawPrimitiveUP(d, t, c, v, st); }); });
     if (g_psSmokeDraw && !g_internal) SmokeMirror(d, [&] { o_DrawPrimitiveUP(d, t, c, v, st); });
     return hr;
@@ -725,6 +737,8 @@ static HRESULT __stdcall H_Present(IDirect3DDevice9* d, const RECT* a, const REC
     FirstPerson_OnPresent();
     Shot_OnPresent(d);
     Refl_OnPresent(d);        // reflections.inc: the planes found
+    Ss_OnPresent();           // split screen (split_screen.inc): its engine tick hook
+    Fp_OnPresent();           // first_person.inc: the local player's controller (co-op)
     const HRESULT hr = o_Present(d, a, b, w, r);
     Dof_AfterPresent(d);
     return hr;
@@ -785,6 +799,7 @@ static HRESULT __stdcall H_SetDepthStencilSurface(IDirect3DDevice9* d, IDirect3D
 static HRESULT __stdcall H_SetTexture(IDirect3DDevice9* d, DWORD st, IDirect3DBaseTexture9* t) {
     if (!g_internal && st < 8) g_curTex[st] = t;
     if (!g_internal) t = Refl_MapTex(st, t);   // (reflections.inc: its views' own scene copies)
+    if (!g_internal) t = Ocean_MapTex(d, t);   // (ocean.inc: the caustics, ours)
     return o_SetTexture(d, st, t);
 }
 
@@ -821,8 +836,17 @@ static HRESULT __stdcall H_EndStateBlock(IDirect3DDevice9* d, IDirect3DStateBloc
 }
 
 // The device slots hooked here.
+// Split screen (split_screen.inc): player 1's device stays windowed in its half (a fullscreen one asked
+// for past the game's SetRes: a lost device made again, a reset).
+static HRESULT (__stdcall* o_DevReset)(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*);
+static HRESULT __stdcall H_DevReset(IDirect3DDevice9* d, D3DPRESENT_PARAMETERS* pp) {
+    Ss_FixPresent(pp);
+    return o_DevReset(d, pp);
+}
+
 struct DevHook { int idx; void* fn; void** orig; };
 static const DevHook kDevHooks[] = {
+    {16, (void*)H_DevReset, (void**)&o_DevReset},
     {17, (void*)H_Present, (void**)&o_Present},
     {23, (void*)H_CreateTexture, (void**)&o_CreateTexture},
     {34, (void*)H_StretchRect, (void**)&o_StretchRect},
@@ -866,7 +890,11 @@ static void GlowRehook(IDirect3DDevice9* d) {
 }
 
 static HRESULT __stdcall H_CreateDevice(IDirect3D9* d3d, UINT a, D3DDEVTYPE t, HWND w, DWORD flags, D3DPRESENT_PARAMETERS* pp, IDirect3DDevice9** dev) {
+    Ss_FixPresent(pp);
     HRESULT hr = o_CreateDevice(d3d, a, t, w, flags, pp, dev);
+    for (int k = 0; FAILED(hr) && Ss_RetryCreateDevice(hr, w, pp, k); k++)   // (split_screen.inc: logged; player 2's game tries again)
+        hr = o_CreateDevice(d3d, a, t, w, flags, pp, dev);
+    Ss_DeviceDone(hr, w);
     if (SUCCEEDED(hr) && *dev) {
         void** vt = *(void***)*dev;
         for (const DevHook& h : kDevHooks) HookVtbl(vt, h.idx, h.fn, h.orig);

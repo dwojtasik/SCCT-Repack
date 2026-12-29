@@ -11,9 +11,9 @@ splintercell3.exe), then downloads and installs, as selected:
     1. Enhanced SCCT (latest GitHub release)
     2. patch_exe.exe            (run on splintercell3.exe)
     3. remaster_patch_exe.exe   (run on splintercell3.exe)
-    4. Localization.zip         (+ optional audio files)
-    5. UMD_Remastered.zip
-    6. 4K Bink videos
+    4. UMD_Remastered.zip
+    5. Bink videos (4K or 1080p)
+    6. Localization.zip         (with the remaster patch) + optional audio files
 
 What was installed is recorded in SCCT_Remaster_Install.json in the game folder.
 
