@@ -525,7 +525,7 @@ static const char* const HLSL_OCEAN_PS =
     "  float nl = saturate(1 - dist / 120);\n"
     "  float lace = lerp(0.3, saturate(max(lc, lc2 * 0.85)), nl);\n"
     "  float fa = saturate((cap * cap * 0.8 + lace * saturate(cap * 2.5 + fine * 1.5) * 0.85 + lace * k6.z * nl) *\n"
-    "                      clamp(1 - dist / k8.w, 0.12, 1) * k6.y);\n"
+    "                      clamp(1 - dist / k8.w, 0.05, 1) * k6.y);\n"
     "  float3 foamc = k3.rgb * 2.0 + k11.rgb * 0.3 * wr;\n"
     "  col = lerp(col, max(foamc, col * 1.15), fa);\n"
     // the game's fog and a haze, towards the horizon's colour (lighter towards the light)
@@ -1046,9 +1046,11 @@ static bool OcDrawGrid(IDirect3DDevice9* d, OcRect& rc) {
     const float skyGain = 1.6f * sea.bright;
     float hz[3], amb[3], lc[3];
     const float lumH = (sky.hz[0] * 0.3f + sky.hz[1] * 0.55f + sky.hz[2] * 0.15f) * skyGain;
-    const float ag = std::max(1.0f, 0.14f / std::max(lumH, 1e-4f));   // (a dark sky's horizon brought up to the least the water is lit by)
+    const float ag = std::max(1.0f, 0.12f / std::max(lumH, 1e-4f));   // (a dark sky's horizon brought up to the least the water is lit by)
+    float hzSky[3];                                                    // (the horizon as it is: the haze's colour, the reflection's least)
     for (int k = 0; k < 3; k++) {
-        hz[k] = sky.hz[k] * 1.6f * ag;                                     // (the horizon: the haze's colour)
+        hzSky[k] = sky.hz[k] * 1.6f;
+        hz[k] = hzSky[k] * ag;                                             // (brought up: the water's light)
         amb[k] = (hz[k] * 0.9f + sky.sky[k] * 1.6f * ag * 0.1f) * sea.bright;
         lc[k] = sky.light[k] * 1.6f;
     }
@@ -1093,14 +1095,14 @@ static bool OcDrawGrid(IDirect3DDevice9* d, OcRect& rc) {
     const float pc[OC_PNC * 4] = {
         sky.dir[0], sky.dir[1], sky.dir[2], 0.25f,
         lg[0], lg[1], lg[2], sky.hasLight ? 2.2f : 0.0f,
-        hz[0], hz[1], hz[2], 0.02f,
+        hzSky[0], hzSky[1], hzSky[2], 0.02f,
         amb[0], amb[1], amb[2], 0.6f,
         sea.tint[0], sea.tint[1], sea.tint[2], 0.5f,
         1 / upm, 1 / std::max(Hs, 0.05f), 0.008f, 0.0000035f,
-        1.4f, 0.8f, 0.08f, 0.12f,
+        1.4f, 0.8f, 0.04f, 0.12f,
         sea.bright, skyGain, g_ocOpacity, planar ? 1.0f : 0.0f,
         wind[0], wind[1], 0.03f, 450.0f,
-        S0, 0.00035f, turn[0], turn[1],
+        S0, 0.0002f, turn[0], turn[1],
         wturn[0], wturn[1], (float)fmod(g_oc.t, 256.0) * 0.5625f, 0,   // (the lace drifting with the waves: 144 m a loop, whole tiles of both)
         lb[0], lb[1], lb[2], 0,
     };

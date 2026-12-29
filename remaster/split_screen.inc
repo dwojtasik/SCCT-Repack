@@ -751,6 +751,37 @@ static bool SsWindowRight(HWND hwnd) {
 
 static int g_ssInSetRes;   // a SetRes the window's resize (WM_SIZE) asks for meanwhile is not done again
 
+// A window marked fullscreen for the taskbar (ITaskbarList2::MarkFullscreenWindow: the taskbar goes
+// under it while it is active, as under a window covering the whole monitor), or no longer. COM from
+// ole32 loaded at run time (nothing more linked); on the game's thread.
+static bool SsMarkFullscreen(HWND h, bool on) {
+    typedef HRESULT (WINAPI* CoInitExFn)(void*, DWORD);
+    typedef HRESULT (WINAPI* CoCreateFn)(const GUID&, void*, DWORD, const GUID&, void**);
+    typedef ULONG (WINAPI* ReleaseFn)(void*);
+    typedef HRESULT (WINAPI* HrInitFn)(void*);
+    typedef HRESULT (WINAPI* MarkFn)(void*, HWND, BOOL);
+    static CoCreateFn s_create;
+    static bool s_tried;
+    if (!s_tried) {
+        s_tried = true;
+        if (HMODULE m = LoadLibraryW(L"ole32.dll")) {
+            // (COINIT_APARTMENTTHREADED; COM already set up on the thread: left as it is)
+            if (CoInitExFn init = (CoInitExFn)GetProcAddress(m, "CoInitializeEx")) init(0, 2);
+            s_create = (CoCreateFn)GetProcAddress(m, "CoCreateInstance");
+        }
+    }
+    if (!s_create || !h) return false;
+    static const GUID clsid = {0x56FDF344, 0xFD6D, 0x11D0, {0x95, 0x8A, 0x00, 0x60, 0x97, 0xC9, 0xA0, 0x90}};   // CLSID_TaskbarList
+    static const GUID iid = {0x602D4995, 0xB13A, 0x429B, {0xA6, 0x6E, 0x19, 0x35, 0xE4, 0x4F, 0x43, 0x17}};     // IID_ITaskbarList2
+    void* tb = 0;
+    if (FAILED(s_create(clsid, 0, 1 /* CLSCTX_INPROC_SERVER */, iid, &tb)) || !tb) return false;
+    void** vt = *(void***)tb;   // IUnknown (0 - 2), ITaskbarList (3 HrInit - 7), ITaskbarList2 (8 MarkFullscreenWindow)
+    HRESULT hr = ((HrInitFn)vt[3])(tb);
+    if (SUCCEEDED(hr)) hr = ((MarkFn)vt[8])(tb, h, on ? TRUE : FALSE);
+    ((ReleaseFn)vt[2])(tb);
+    return SUCCEEDED(hr);
+}
+
 // Borderless in its half, above other windows; player 2's never activates.
 static void SsApplyWindow(HWND hwnd) {
     if (!hwnd) return;
@@ -973,7 +1004,11 @@ static BOOL WINAPI H_SsSetWindowPos(HWND h, HWND after, int x, int y, int cx, in
     if (g_ss.layoutOn && h && h == g_ss.hwnd) {
         if (!(flags & SWP_NOMOVE)) { x = g_ss.rect.left; y = g_ss.rect.top; }
         if (!(flags & SWP_NOSIZE)) { cx = g_ss.rect.right - g_ss.rect.left; cy = g_ss.rect.bottom - g_ss.rect.top; }
-        if (!(flags & SWP_NOZORDER)) after = HWND_TOPMOST;
+        // (already on top: its place kept, not over the other window or the subtitles)
+        if (!(flags & SWP_NOZORDER)) {
+            if (GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_TOPMOST) flags |= SWP_NOZORDER;
+            else after = HWND_TOPMOST;
+        }
     }
     return o_SsSetWindowPos(h, after, x, y, cx, cy, flags);
 }
@@ -1508,6 +1543,15 @@ static void SsSubLockInit() {
 }
 
 static int Ss_IsChild() { return g_ss.child; }
+// A co-op game (first_person.inc: first person never in one; co-op is lockstep, both games simulate
+// both players from their inputs, and first person changes this game's player only: a desync): in a
+// session (+B0h: 1 host, 2 joined) or in a mission played online (+A4h / +A8h: bOnline, bMultiplayer).
+static int Ss_InCoop() {
+    BYTE* engine = SsEngine();
+    if (!engine) return 0;
+    const int role = SsAt<int>(engine, 0xB0);
+    return role == 1 || role == 2 || (SsAt<int>(engine, 0xA4) && SsAt<int>(engine, 0xA8));
+}
 // Split screen running, or any co-op session (screenshot.inc: no screenshot mode then: it stops this
 // game's co-op ticks and breaks the session): the engine's network role (+B0h: 1 host, 2 joined).
 static int Ss_Running() {
@@ -1636,7 +1680,17 @@ static void SsSubtitleTick(bool end) {
         ShowWindow(g_ssSub, SW_SHOWNA);
         g_ssSubTopAt = 0;
     }
-    if (!g_ssSubTopAt || (int)(now - g_ssSubTopAt) > 500) {   // over player 1's window (also topmost)
+    // over both games' windows (both topmost; player 2's put on top by its own game, when that one
+    // gets to it): put over them again as soon as either is above them (looked at every tick), and
+    // every 500 ms
+    bool under = false;
+    {
+        const HWND p2 = g_ss.sh ? (HWND)(UINT_PTR)g_ss.sh->hwnd[1] : 0;
+        HWND w = GetWindow(g_ssSub, GW_HWNDPREV);
+        for (int n = 0; w && n < 64 && !under; n++, w = GetWindow(w, GW_HWNDPREV))
+            under = w == g_ss.hwnd || (p2 && w == p2);
+    }
+    if (under || !g_ssSubTopAt || (int)(now - g_ssSubTopAt) > 500) {
         SetWindowPos(g_ssSub, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
         g_ssSubTopAt = now ? now : 1;
     }
@@ -1715,6 +1769,42 @@ static void SsWaitShow(const RECT& r) {
     if (!g_ssWait) { RLog("split screen: placeholder not made (%lu)", GetLastError()); return; }
     ShowWindow(g_ssWait, SW_SHOWNOACTIVATE);
     UpdateWindow(g_ssWait);
+}
+
+// The split ending: a black backdrop over the whole screen, under player 1's window, from player 2's
+// game closing till player 1's window has been back (fullscreen) SS_BLACK_MS: the desktop not seen
+// meanwhile.
+static const DWORD SS_BLACK_MS = 1500;
+static HWND g_ssBlack;
+static DWORD g_ssBlackAt;   // when player 1's window was put back (0: not yet)
+
+static void SsBlackShow(HWND p1) {
+    static bool reg;
+    HINSTANCE hi = GetModuleHandleW(0);
+    if (!reg) {
+        WNDCLASSW wc = {};
+        wc.lpfnWndProc = DefWindowProcW;
+        wc.hInstance = hi;
+        wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
+        wc.lpszClassName = L"SCCTRemasterSplitBlack";
+        reg = RegisterClassW(&wc) != 0;
+    }
+    const RECT& r = g_ss.area;
+    if (!reg || g_ssBlack || r.right <= r.left || r.bottom <= r.top) return;
+    g_ssBlack = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"SCCTRemasterSplitBlack", L"",
+                                WS_POPUP, r.left, r.top, r.right - r.left, r.bottom - r.top, 0, 0, hi, 0);
+    if (!g_ssBlack) return;
+    g_ssBlackAt = 0;
+    SetWindowPos(g_ssBlack, p1 ? p1 : HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    UpdateWindow(g_ssBlack);
+}
+
+// Every tick of player 1's game: the backdrop gone SS_BLACK_MS after its window was put back.
+static void SsBlackTick() {
+    if (g_ssBlack && g_ssBlackAt && (int)(GetTickCount() - g_ssBlackAt) > (int)SS_BLACK_MS) {
+        DestroyWindow(g_ssBlack);
+        g_ssBlack = 0;
+    }
 }
 
 // Player 1's engine tick: the placeholder kept over player 2's window (made topmost by its game) and
@@ -1871,6 +1961,8 @@ static bool SsStart(BYTE* engine) {
     g_ss.pid = pi.dwProcessId;
     g_ss.active = 1;
     SsWaitShow(p2);
+    if (!SsMarkFullscreen(hwnd, true))
+        RLog("split screen: player 1's window not marked fullscreen for the taskbar (it may show over the halves)");
     g_ss.startedAt = GetTickCount();
     g_ss.endSeenAt = 0;
     g_ss.fgFixes = 0;
@@ -1886,6 +1978,8 @@ static bool SsStart(BYTE* engine) {
 static void SsStop(BYTE* engine, const char* why) {
     if (!g_ss.active) return;
     g_ss.active = 0;
+    SsBlackShow(g_ss.hwnd && IsWindow(g_ss.hwnd) ? g_ss.hwnd : 0);
+    if (g_ss.hwnd && IsWindow(g_ss.hwnd)) SsMarkFullscreen(g_ss.hwnd, false);
     SsWaitHide();
     SsSubtitleTick(true);
     if (g_ss.clipped) { ClipCursor(0); g_ss.clipped = 0; }
@@ -1928,27 +2022,44 @@ static void SsStop(BYTE* engine, const char* why) {
         g_ss.joySaved = 0;
     }
     g_ss.createShown = 1;   // (backing out of the lobby goes back to Create Game, without its Show)
+    g_ssBlackAt = GetTickCount() | 1;
     RLog("split screen: ended (%s)", why);
 }
 
-// Both halves over the taskbar: a window not covering the whole monitor does not hide it, and it
-// comes back on top as the windows change (both are topmost: put on top of the topmost ones again,
-// twice a second, while one of the games is in front).
+// Both halves over the taskbar: a window not covering the whole monitor does not hide it, so player
+// 1's window is marked fullscreen for the taskbar (SsMarkFullscreen, at the start: the taskbar goes
+// under the game while that window is in front). Player 2's is not (never active: marked too, player
+// 1's window lost the front again and again). Both windows are topmost and put on top of the topmost
+// ones: player 2's once its window is up (the placeholder gone, its device made), both again each
+// time one of the games comes back in front from another program; not over and over (player 2's
+// posted change came over the subtitles each time: their half over it blinked).
 // Player 2's window belongs to the other game: a plain SetWindowPos on it waits until that game's
 // window thread takes the change, and player 2's game does not read its messages while it waits for
 // player 1's (loading a map, co-op ready): both games stopped. Its change is posted instead
 // (SWP_ASYNCWINDOWPOS).
-static void SsOverTaskbar(HWND hwnd, HWND fg, DWORD now) {
-    static DWORD s_at;
-    if (!hwnd || (s_at && (int)(now - s_at) < 500)) return;
-    s_at = now;
+static void SsOverTaskbar(HWND hwnd, HWND fg) {
+    static bool s_ours;      // one of the games in front at the last look
+    static HWND s_p2Done;    // player 2's window put on top
+    if (!hwnd) return;
     HWND p2 = g_ss.sh ? (HWND)(UINT_PTR)g_ss.sh->hwnd[1] : 0;
-    if (fg != hwnd && (!p2 || fg != p2)) return;   // (another program in front: left alone)
+    if (fg != hwnd && (!p2 || fg != p2)) {   // (another program in front: left alone)
+        s_ours = false;
+        return;
+    }
+    const bool back = !s_ours;
+    s_ours = true;
     const UINT f = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
-    if (p2 && IsWindow(p2) && !g_ssWait && !(g_ss.sh && g_ss.sh->p2Front))
+    bool did = false;
+    if (p2 && IsWindow(p2) && !g_ssWait && !(g_ss.sh && g_ss.sh->p2Front) && (back || s_p2Done != p2)) {
         SetWindowPos(p2, HWND_TOPMOST, 0, 0, 0, 0, f | SWP_ASYNCWINDOWPOS);
-    SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, f);
-    g_ssSubTopAt = 0;   // (the subtitles over them again)
+        s_p2Done = p2;
+        did = true;
+    }
+    if (back) {
+        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, f);
+        did = true;
+    }
+    if (did) g_ssSubTopAt = 0;   // (the subtitles over them again)
 }
 
 // Player 1's mouse kept in its window (half of the screen) while that window is in front (the client
@@ -1966,6 +2077,186 @@ static void SsClipMouse(const RECT* c) {
     g_ss.clipped = 1;
 }
 
+// Player 1's mouse kept off other programs' windows over its half (an always-on-top one over the
+// middle of the screen: a Chromium program's, Chrome_WidgetWin_1). The game's capture holds the mouse
+// only while the cursor is over its window (SetCapture: over another thread's window, only with a
+// button pressed over ours first): over that window the cursor is that one's (shown) and a click goes
+// to it. So, with another program's window under the middle of the half (where the game and Enhanced
+// SCCT put the cursor), the mouse is kept in a part of the half where the game's window is the one
+// under it (the closest to the middle, looked for on a grid; a square SS_SAFE_DIV of the half): the
+// game reads the mouse from the raw mouse there, so where the cursor stands does not matter. Looked
+// at again every SS_SAFE_MS; no such part: the whole half (and player 1's window put on top again).
+static const DWORD SS_SAFE_MS = 250;
+static const int SS_SAFE_DIV = 8;
+
+static bool SsOursAt(HWND hwnd, int x, int y) {
+    const POINT p = {x, y};
+    HWND w = WindowFromPoint(p);
+    return w && GetAncestor(w, GA_ROOT) == hwnd;
+}
+
+static const RECT* SsSafeClip(HWND hwnd, const RECT* c, DWORD now) {
+    static DWORD s_at;
+    static RECT s_rect, s_for;
+    static bool s_part;
+    static int s_logged;
+    if (!c) { s_at = 0; s_part = false; return 0; }
+    if (s_at && (int)(now - s_at) < (int)SS_SAFE_MS && EqualRect(&s_for, c)) return s_part ? &s_rect : c;
+    s_at = now;
+    s_for = *c;
+    const int w = c->right - c->left, h = c->bottom - c->top, cx = c->left + w / 2, cy = c->top + h / 2;
+    const bool was = s_part;
+    s_part = false;
+    if (w <= 0 || h <= 0 || SsOursAt(hwnd, cx, cy)) return c;
+    // the closest grid point (16 x 16) whose square is all the game's (its corners and middle)
+    const int sw = std::max(w / SS_SAFE_DIV, 16), sh = std::max(h / SS_SAFE_DIV, 16);
+    long best = -1;
+    RECT pick = {};
+    for (int j = 0; j < 16; j++)
+        for (int i = 0; i < 16; i++) {
+            const int x = c->left + sw / 2 + (w - sw) * i / 15, y = c->top + sh / 2 + (h - sh) * j / 15;
+            const long d = (long)(x - cx) * (x - cx) + (long)(y - cy) * (y - cy);
+            if (best >= 0 && d >= best) continue;
+            const RECT r = {x - sw / 2, y - sh / 2, x - sw / 2 + sw, y - sh / 2 + sh};
+            if (!SsOursAt(hwnd, x, y) || !SsOursAt(hwnd, r.left, r.top) || !SsOursAt(hwnd, r.right - 1, r.top) ||
+                !SsOursAt(hwnd, r.left, r.bottom - 1) || !SsOursAt(hwnd, r.right - 1, r.bottom - 1))
+                continue;
+            best = d;
+            pick = r;
+        }
+    if (best < 0) {   // (covered all over: player 1's window on top again, the whole half)
+        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+        g_ssSubTopAt = 0;
+        return c;
+    }
+    s_rect = pick;
+    s_part = true;
+    if (!was && s_logged < 4) {
+        s_logged++;
+        const POINT mid = {cx, cy};
+        HWND o = WindowFromPoint(mid);
+        char cls[64] = "";
+        if (o) GetClassNameA(GetAncestor(o, GA_ROOT), cls, sizeof cls);
+        RLog("split screen: another program's window (%s) over the middle of player 1's half: the mouse kept at "
+             "%ld,%ld %ldx%ld", cls, pick.left, pick.top, pick.right - pick.left, pick.bottom - pick.top);
+    }
+    return &s_rect;
+}
+
+// The game's mouse capture kept while the game has it (SetMouseCapture, viewport slot 59: SetCapture
+// on its window, the cursor hidden (ShowCursor till below 0), clipped; +210h set, +218h the cursor's
+// place before; with +218h set, a capture again skips SetCapture and the hiding).
+// Whether the Windows cursor shows goes by the cursor count of the thread the mouse was last handed
+// to (ShowCursor counts for its own thread only), and Windows hands the mouse to a thread with its
+// legacy mouse messages. Enhanced SCCT's raw mouse (while the game has the mouse, and always in
+// fullscreen in front) turns them off (RIDEV_NOLEGACY): the mouse stays with the thread that had it
+// before (at the game's start the desktop's or the launcher's), whose cursor shows over the game
+// whatever the game does.
+// So, the window in front with the game holding the mouse and the Windows cursor showing over it:
+// the window's capture taken back if lost, the game thread's count below 0, and the mouse handed to
+// the game's thread (SsHandMouse: the raw mouse registered for SS_LEGACY_MS with legacy messages, the
+// mouse moved a pixel and back (a move of 0 is dropped: nothing handed), whose legacy messages go to
+// the game's window; the registration put back as it was after, unless changed meanwhile). With no
+// raw mouse to hand it through, the game's capture is let go and taken again from the second try. A
+// cursor that no try hides (another program showing it on purpose: an overlay) is left alone after
+// FIXES_MAX tries in a row, till it is gone.
+static const DWORD SS_LEGACY_MS = 100;
+static struct {
+    DWORD fixAt, hiddenAt;
+    int fixes, leftAlone, logged;
+    RAWINPUTDEVICE raw;      // the raw mouse's registration while it has the legacy messages
+    DWORD rawAt;             // (0: not)
+} g_ssHold;
+
+static bool SsCursorShowsIn(const RECT* c) {
+    CURSORINFO ci = {sizeof ci};
+    return GetCursorInfo(&ci) && (ci.flags & CURSOR_SHOWING) && PtInRect(c, ci.ptScreenPos);
+}
+
+// The process's raw mouse registration (usage page 1, usage 2), if any.
+static bool SsRawMouse(RAWINPUTDEVICE* out) {
+    RAWINPUTDEVICE list[16];
+    UINT n = 16;
+    const UINT got = GetRegisteredRawInputDevices(list, &n, sizeof(RAWINPUTDEVICE));
+    if (got == (UINT)-1) return false;
+    for (UINT i = 0; i < got; i++)
+        if (list[i].usUsagePage == 1 && list[i].usUsage == 2) { *out = list[i]; return true; }
+    return false;
+}
+
+// The raw mouse's registration put back once SS_LEGACY_MS is over (every tick).
+static void SsLegacyBack(DWORD now) {
+    if (!g_ssHold.rawAt || (int)(now - g_ssHold.rawAt) < (int)SS_LEGACY_MS) return;
+    g_ssHold.rawAt = 0;
+    RAWINPUTDEVICE cur;
+    if (!SsRawMouse(&cur) || cur.hwndTarget != g_ssHold.raw.hwndTarget ||
+        cur.dwFlags != (g_ssHold.raw.dwFlags & ~(DWORD)RIDEV_NOLEGACY))
+        return;   // (changed meanwhile: left as it is)
+    RegisterRawInputDevices(&g_ssHold.raw, 1, sizeof(RAWINPUTDEVICE));
+}
+
+// The mouse handed to the game's thread: true when done (a raw mouse without legacy messages).
+static bool SsHandMouse(DWORD now) {
+    RAWINPUTDEVICE cur;
+    if (!SsRawMouse(&cur) || !(cur.dwFlags & RIDEV_NOLEGACY)) return false;
+    RAWINPUTDEVICE lent = cur;
+    lent.dwFlags &= ~(DWORD)RIDEV_NOLEGACY;
+    if (!RegisterRawInputDevices(&lent, 1, sizeof(RAWINPUTDEVICE))) return false;
+    g_ssHold.raw = cur;
+    g_ssHold.rawAt = now | 1;
+    INPUT in[2] = {};
+    for (int i = 0; i < 2; i++) {   // (a pixel and back: the raw mouse's deltas add to 0)
+        in[i].type = INPUT_MOUSE;
+        in[i].mi.dx = i ? -1 : 1;
+        in[i].mi.dwFlags = MOUSEEVENTF_MOVE | 0x2000;   // MOUSEEVENTF_MOVE_NOCOALESCE
+    }
+    SendInput(2, in, sizeof(INPUT));
+    return true;
+}
+
+// Every tick the game does not hold the mouse in front (the raw mouse's registration still put back).
+static void SsHoldReset() {
+    g_ssHold.fixes = 0;
+    g_ssHold.leftAlone = 0;
+    g_ssHold.fixAt = 0;
+    SsLegacyBack(GetTickCount());
+}
+
+static void SsHoldCapture(BYTE* vp, HWND hwnd, const RECT* c, DWORD now, const char* who) {
+    enum { FIXES_MAX = 20 };
+    SsLegacyBack(now);
+    if (!SsCursorShowsIn(c)) {
+        if (g_ssHold.fixes && !g_ssHold.hiddenAt && g_ssHold.logged < 8) {
+            g_ssHold.logged++;
+            RLog("mouse: %s: the Windows cursor showed over the game while it had the mouse; hidden (%d %s)", who,
+                 g_ssHold.fixes, g_ssHold.fixes == 1 ? "try" : "tries");
+        }
+        if (!g_ssHold.hiddenAt) g_ssHold.hiddenAt = now | 1;
+        if (!g_ssHold.leftAlone || (int)(now - g_ssHold.hiddenAt) > 1000) { g_ssHold.fixes = 0; g_ssHold.leftAlone = 0; }
+        return;
+    }
+    g_ssHold.hiddenAt = 0;
+    if (g_ssHold.leftAlone || g_ssHold.rawAt || (g_ssHold.fixAt && (int)(now - g_ssHold.fixAt) < 150)) return;
+    g_ssHold.fixAt = now;
+    if (++g_ssHold.fixes > FIXES_MAX) {
+        g_ssHold.leftAlone = 1;
+        if (g_ssHold.logged < 8) {
+            g_ssHold.logged++;
+            RLog("mouse: %s: the Windows cursor keeps showing over the game; left to it (another program's)", who);
+        }
+        return;
+    }
+    if (GetCapture() != hwnd) SetCapture(hwnd);
+    int level = ShowCursor(FALSE);
+    for (int n = 0; level >= 0 && n < 64; n++) level = ShowCursor(FALSE);
+    if (level < -1) ShowCursor(TRUE);   // (kept at -1, as the game's capture leaves it)
+    if (!SsHandMouse(now) && g_ssHold.fixes > 1) {
+        if (GetFocus() != hwnd) SetFocus(hwnd);
+        ((SsCaptureFn)(*(DWORD**)vp)[SS_CAPTURE_SLOT])(vp, 0, 0, 0);
+        ((SsCaptureFn)(*(DWORD**)vp)[SS_CAPTURE_SLOT])(vp, 1, 1, 0);
+    }
+}
+
 // Player 1's mouse while its window is in front: the game's own capture (as a click in its window
 // takes it: the Windows cursor hidden, the mouse clipped and read by the game).
 //  - Taken when it is not (it is let go whenever another window comes in front: player 2's while it
@@ -1974,13 +2265,9 @@ static void SsClipMouse(const RECT* c) {
 //    kept inside player 1's window: taken in fullscreen it was the middle of the screen, which is
 //    player 2's half now; let go there, the Windows cursor showed over player 2's window beside the
 //    game's own, and it jumped between the two middles at each capture.
-//  - Taken again (let go, then taken) if the Windows cursor still shows over player 1's window while
-//    the game has it (a capture made before the window was really in front): half a second apart, at
-//    most twice until the window leaves the front or the game lets the mouse go (a cursor the game
-//    itself shows is then left alone).
+//  - Kept while the game has it (SsHoldCapture).
 static void SsKeepCapture(BYTE* vp, HWND hwnd, const RECT* c, DWORD now) {
-    static DWORD s_triedAt, s_retakeAt;
-    static int s_retakes;
+    static DWORD s_triedAt;
     if (!vp) return;
     int& savedX = SsAt<int>(vp, 0x218);
     int& savedY = SsAt<int>(vp, 0x21C);
@@ -1989,10 +2276,9 @@ static void SsKeepCapture(BYTE* vp, HWND hwnd, const RECT* c, DWORD now) {
         const POINT pt = {savedX, savedY};
         if (!PtInRect(&r, pt)) { savedX = (r.left + r.right) / 2; savedY = (r.top + r.bottom) / 2; }
     }
-    const int captured = c ? SsAt<int>(vp, 0x210) : 0;
-    if (!captured) s_retakes = 0;
-    if (!c) return;
-    if (!captured) {
+    if (!c) { SsHoldReset(); return; }
+    if (!SsAt<int>(vp, 0x210)) {
+        SsHoldReset();
         if (s_triedAt && (int)(now - s_triedAt) < 250) return;
         s_triedAt = now;
         if (GetFocus() != hwnd) SetFocus(hwnd);
@@ -2004,77 +2290,51 @@ static void SsKeepCapture(BYTE* vp, HWND hwnd, const RECT* c, DWORD now) {
         }
         return;
     }
-    if (s_retakes >= 2 || (s_retakeAt && (int)(now - s_retakeAt) < 500)) return;
-    CURSORINFO ci = {sizeof ci};
-    if (!GetCursorInfo(&ci) || !(ci.flags & CURSOR_SHOWING) || !PtInRect(c, ci.ptScreenPos)) return;
-    s_retakeAt = now;
-    s_retakes++;
-    if (GetFocus() != hwnd) SetFocus(hwnd);
-    ((SsCaptureFn)(*(DWORD**)vp)[SS_CAPTURE_SLOT])(vp, 0, 0, 0);
-    ((SsCaptureFn)(*(DWORD**)vp)[SS_CAPTURE_SLOT])(vp, 1, 1, 0);
-    static int s_logged;
-    if (s_logged < 3) {
-        s_logged++;
-        RLog("split screen: the Windows cursor showed over player 1's window; the game's capture taken again (%d)",
-             SsAt<int>(vp, 0x210));
-    }
+    SsHoldCapture(vp, hwnd, c, now, "player 1");
 }
 
-// The game's mouse capture in fullscreen, not split (Enhanced SCCT takes it when the window comes to
-// the front, once: FocusCapture; a capture made before the window was really in front was kept, the
-// Windows cursor shown and the game not reading the mouse till a click in it):
-//  - not taken: taken, every 250 ms, for 15 s after the window first came to the front (the game
-//    starting: its device made and reset meanwhile) and for 3 s after it comes there again;
-//  - taken while the Windows cursor still shows over the window: let go and taken again, half a
-//    second apart, at most twice each time the window is in front (then left as it is).
+// The game's mouse capture, not split, while its window is in front (Enhanced SCCT takes it when the
+// window comes to the front, once: FocusCapture; that one is made only with the window focused, and
+// at the game's start the window comes to the front before it is: nothing taken):
+//  - fullscreen and not taken: taken, every 250 ms (the mouse was not clipped to the game: it went
+//    onto another monitor);
+//  - taken (fullscreen or windowed): kept clipped to the window and kept (SsHoldCapture).
 static void SsSoloCapture(BYTE* engine) {
-    static DWORD s_frontAt, s_triedAt, s_retakeAt;
-    static int s_retakes, s_firstDone, s_logged;
+    static DWORD s_triedAt;
+    static int s_logged;
     BYTE *client, *rd;
     HWND hwnd;
     BYTE* vp = SsViewport(engine, &client, &rd, &hwnd);
     RECT c;
-    if (!vp || !hwnd || !(SsAt<DWORD>(vp, 0x204) & 1) || GetForegroundWindow() != hwnd || IsIconic(hwnd) ||
-        !GetClientRect(hwnd, &c) || c.right <= 0 || c.bottom <= 0) {
-        if (s_frontAt) s_firstDone = 1;
-        s_frontAt = 0;
-        s_retakes = 0;
+    if (!vp || !hwnd || GetForegroundWindow() != hwnd || IsIconic(hwnd) || !GetClientRect(hwnd, &c) || c.right <= 0 ||
+        c.bottom <= 0) {
+        SsHoldReset();
         return;
     }
     MapWindowPoints(hwnd, 0, (POINT*)&c, 2);
     const DWORD now = GetTickCount();
-    if (!s_frontAt) s_frontAt = now | 1;
-    const DWORD front = now - s_frontAt;
     if (!SsAt<int>(vp, 0x210)) {
-        if (front > (s_firstDone ? 3000u : 15000u) || (s_triedAt && (int)(now - s_triedAt) < 250)) return;
+        SsHoldReset();
+        if (!(SsAt<DWORD>(vp, 0x204) & 1) || (s_triedAt && (int)(now - s_triedAt) < 250)) return;
         s_triedAt = now;
         if (GetFocus() != hwnd) SetFocus(hwnd);
         ((SsCaptureFn)(*(DWORD**)vp)[SS_CAPTURE_SLOT])(vp, 1, 1, 0);
-        if (s_logged < 6) {
+        if (s_logged < 3) {
             s_logged++;
-            RLog("mouse: not captured by the game %lu ms after its window came to the front: captured%s", (unsigned long)front,
-                 SsAt<int>(vp, 0x210) ? "" : " - NOT taken (trying again)");
+            RLog("mouse: the game in front in fullscreen without the mouse: captured%s",
+                 SsAt<int>(vp, 0x210) ? "" : " - not taken (trying again)");
         }
         return;
     }
-    if (front < 300 || s_retakes >= 2 || (s_retakeAt && (int)(now - s_retakeAt) < 500)) return;
-    CURSORINFO ci = {sizeof ci};
-    if (!GetCursorInfo(&ci) || !(ci.flags & CURSOR_SHOWING) || !PtInRect(&c, ci.ptScreenPos)) return;
-    s_retakeAt = now;
-    s_retakes++;
-    if (GetFocus() != hwnd) SetFocus(hwnd);
-    ((SsCaptureFn)(*(DWORD**)vp)[SS_CAPTURE_SLOT])(vp, 0, 0, 0);
-    ((SsCaptureFn)(*(DWORD**)vp)[SS_CAPTURE_SLOT])(vp, 1, 1, 0);
-    if (s_logged < 6) {
-        s_logged++;
-        RLog("mouse: the Windows cursor showed over the game while it had the mouse; its capture taken again (%d)",
-             SsAt<int>(vp, 0x210));
-    }
+    RECT clip;
+    if (!GetClipCursor(&clip) || !EqualRect(&clip, &c)) ClipCursor(&c);
+    SsHoldCapture(vp, hwnd, &c, now, (SsAt<DWORD>(vp, 0x204) & 1) ? "fullscreen" : "windowed");
 }
 
 static void SsParentTick(BYTE* engine) {
     const int role = SsAt<int>(engine, 0xB0);
     if (!g_ss.active) {
+        SsBlackTick();
         if (role == 1 && g_ss.prevRole != 1 && g_cfg.splitLayout && g_ss.createShown) {
             g_ss.createShown = 0;
             SsStart(engine);
@@ -2116,9 +2376,9 @@ static void SsParentTick(BYTE* engine) {
         MapWindowPoints(hwnd, 0, (POINT*)&client1, 2);
         front = &client1;
     }
-    SsClipMouse(front);
+    SsClipMouse(SsSafeClip(hwnd, front, now));
     SsKeepCapture(vp, hwnd, front, now);
-    SsOverTaskbar(hwnd, fg, now);
+    SsOverTaskbar(hwnd, fg);
     SsSubtitleTick(false);
     SsWaitTop();
     if (g_ssWait && ((g_ss.sh && g_ss.sh->p2Drawn) || (int)(GetTickCount() - g_ss.startedAt) > 90000)) {

@@ -415,6 +415,7 @@ MinimalHUD=0
 ;     follows his animations (doors, locks, ledges, ladders...); he looks up / down as fast
 ;     as left / right. SplinterCell3Settings.ini is changed in memory only (the file is not
 ;     modified). I AM A SPLINTER CELL (EnableCustomDifficulties) is always first person.
+;     Never in co-op (both games run both players alike there): the original camera.
 ; 0 = original camera
 EnableFirstPersonMode=0
 ; 1 = screenshot mode on its key (ScreenshotModeKey; in a level, outside the menus): the game
@@ -705,6 +706,7 @@ MinimalHUD=0
 ;     follows his animations (doors, locks, ledges, ladders...); he looks up / down as fast
 ;     as left / right. SplinterCell3Settings.ini is changed in memory only (the file is not
 ;     modified). I AM A SPLINTER CELL (EnableCustomDifficulties) is always first person.
+;     Never in co-op (both games run both players alike there): the original camera.
 ; 0 = original camera
 EnableFirstPersonMode=0
 ; 1 = screenshot mode on its key (ScreenshotModeKey; in a level, outside the menus): the game
@@ -1583,6 +1585,7 @@ MinimalHUD=0
 ;     follows his animations (doors, locks, ledges, ladders...); he looks up / down as fast
 ;     as left / right. SplinterCell3Settings.ini is changed in memory only (the file is not
 ;     modified). I AM A SPLINTER CELL (EnableCustomDifficulties) is always first person.
+;     Never in co-op (both games run both players alike there): the original camera.
 ; 0 = original camera
 EnableFirstPersonMode=0
 """ + text[m.end():]

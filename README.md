@@ -126,6 +126,7 @@ https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
   - All Sam's actions were verified in FPP view and updated for immersive feel.
   - Movement was adjusted in FPP (sidestepping, aiming, move on pipes, corner peek).
   - FPP view can be enabled for any difficulty in Remaster.ini with EnableFirstPersonMode=1.
+  - Co-op always uses the original camera: both games simulate both players in step, so a first person camera on one side only ends the session (a desync).
   - Saves are mostly compatible between TPP and FPP ones. There could be initial camera cut to new perspective though.
 - Screenshot mode (`EnableScreenshotMode` in `Remaster.ini`): press F2 in a level (or the key set in `ScreenshotModeKey`, or bound on the REMASTER tab: click SCREENSHOT MODE KEY and press a key) to freeze the game and take pictures with a free camera. Not available in co-op (it would break the session).
   - The HUD, menus and subtitles are hidden; game input (pause menu, quick save / load, actions) is blocked until the mode ends.
