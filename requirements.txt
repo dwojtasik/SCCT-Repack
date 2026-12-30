@@ -1,1 +1,2 @@
 Pillow>=10.0
+truststore>=0.10
