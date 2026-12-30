@@ -99,6 +99,10 @@ https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
 - Colour correction of the 3D view (`[ColorCorrection]` in `Remaster.ini`, also on the REMASTER settings tab): exposure, gamma, contrast, saturation and temperature, before the HUD, menus and subtitles. Each view has its own values: the normal view, night vision (`NightVision*`), thermal vision (`ThermalVision*`) and EMF vision (`EMFVision*`); on the settings page the arrows under the preview picture pick the view to set.
 - Real reflections on flat ground surfaces: wet ground, puddles, pools and polished floors that showed the game's baked cubemaps reflect the scene around them. Their resolution is `ReflectionQuality` in `[Effects]` (100 / 75 / 50 / 25 % of the screen's, default 50).
 - Improved ocean on Lighthouse, Cargo Ship and Battery (`ImprovedOcean` in `[Effects]`, default 1; also on the REMASTER tab's GRAPHICS page): the flat sea is replaced by a simulated one (Tessendorf's FFT waves on a thread of their own, moving swells, foam that builds on breaking crests and drifts with the waves), lit by the level's sky (its colour, the moon's or the sun's glitter path) and with animated caustics on Lighthouse. Frozen in the screenshot mode and the pause menu.
+
+https://github.com/user-attachments/assets/79e14e15-0cb7-4de0-b83e-34f0724041d3
+
+https://github.com/user-attachments/assets/dc9044ad-352a-4409-b14f-470d21715286
 - Option to disable cargo ship camera sway (to do that set `DisableCargoShipSway=1` in `Remaster.ini`).
 - Option to disable the fish-eye warp effect (to do that set `DisableFishEyeVision=1` in `Remaster.ini`).
 - Option to modify pistol / rifle accuracy:
@@ -168,6 +172,11 @@ https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
   - The menus' background video fills each half (cut at the sides).
   - Subtitles (and video transcripts) are shown once, by player 1's game, at the bottom middle of the whole screen, for the lines either player hears; player 2's game shows none.
   - Backing out of the co-op session or closing player 2's game ends the split screen: player 2's game is closed and player 1's window goes back to fullscreen, borderless or windowed as it was.
+- <a name="models"></a>Updated Sam and NPC models and textures.
+  - Requires download of UMD_Remastered.zip in installer.
+  - Sam models (GLB and FBX) can be downloaded for further modification [HERE](https://downloads.scct-remaster.workers.dev/Files/SamModels.zip).
+
+https://github.com/user-attachments/assets/ca4c7205-b2ec-4776-8145-eb5db40d1d36
 
 Modification was tested on Steam and Ubisoft Connect version but should work with any DRM version.
 
