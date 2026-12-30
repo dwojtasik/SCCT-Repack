@@ -54,6 +54,7 @@ struct Config {
     int   aimingDof;           // [Effects] ApplyDoFToAiming: depth of field while aiming
     float aimingDofStrength;   // ... DepthOfFieldStrength: blur radius x this
     int   ocean;               // [Effects] ImprovedOcean (REMASTER tab, GRAPHICS): the sea drawn with waves of ours (ocean.inc)
+    int   footprints;          // [Effects] Footprints (REMASTER tab, GRAPHICS): prints in sand, gravel, mud, snow (footprints.inc): 0 off, 1 on, 2 on and warm in thermal vision
     float dofFppMult;          // ... FPPDoFStrengthMultiplier: x this for the always-on first person blur (not aiming)
     int   fieldOfView;         // [Camera] FieldOfView: the player's field of view (degrees, horizontal at 16:9)
     float aimingDofFocusMs;    // ... DepthOfFieldFocusTime: ms for the focus to move (0 = instant)
@@ -328,6 +329,8 @@ static void LoadConfig(const char* dir) {
     g_cfg.dofCameras        = IniI("Effects", "ApplyDoFToCameras", 1, ini) ? 1 : 0;
     g_cfg.reflQuality       = ReflQualityStep(IniI("Effects", "ReflectionQuality", 50, ini));
     g_cfg.ocean             = IniI("Effects", "ImprovedOcean", 1, ini) ? 1 : 0;
+    g_cfg.footprints        = IniI("Effects", "Footprints", 2, ini);
+    if (g_cfg.footprints < 0 || g_cfg.footprints > 2) g_cfg.footprints = 2;
     g_cfg.dofFirstPerson    = IniI("Effects", "ApplyDoFToFirstPersonMode", 1, ini) ? 1 : 0;
     g_cfg.dofOn = (g_cfg.aimingDof || g_cfg.dofCameras || g_cfg.dofFirstPerson) && g_cfg.aimingDofStrength > 0.0f;
     for (int v = 0; v < 4; v++) {
@@ -501,6 +504,7 @@ static void Stats_OnPresent();   // stats.inc
 static void Hardcore_OnPresent();   // hardcore.inc
 static void Loadout_OnPresent();    // loadout.inc
 static void Hardcore_OnLevelTick(void* level);   // hardcore.inc
+static void Footprints_OnLevelTick(void* level, float dt);   // footprints.inc
 static void MinimalHud_Apply();     // minimal_hud.inc
 static void ApplyShoulderLight(void* level);   // shoulder_light.inc
 static void ApplySuitLights(void* level);      // shoulder_light.inc
@@ -828,6 +832,7 @@ static void PatchCall6(DWORD va, void* target);
 #include "smaa.inc"
 #include "dof.inc"
 #include "color_correction.inc"
+#include "footprints.inc"
 #include "settings_page.inc"
 #include "lang_fallback.inc"
 #include "fonts.inc"
@@ -909,6 +914,7 @@ extern "C" void __stdcall OnRelease_C(BYTE*) {
     Cc_OnRelease(g_srInReset != 0);
     Shoulder_OnDeviceRelease();
     Refl_Release();
+    Footprints_OnRelease();
     LoadingPump_Release();
     g_builtThisFrame = false;
 }
@@ -1117,6 +1123,7 @@ static bool InstallGameHooks() {
     ApplyUiReloadCodeHooks();   // (Enhanced SCCT has looked for its patterns)
     ApplyScreenshotHooks();
     ApplyReflectionHooks();
+    ApplyFootprintsHooks();
     ApplyOceanHooks();
     ApplyScreenQuadCoverage();
     ApplySplitScreen();

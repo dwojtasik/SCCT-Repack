@@ -344,6 +344,7 @@ static const RsRowDef RS_ROWS[] = {
     {"RsPyramidSize",      RS_LIST,   "PYRAMID SIZE", 5, 0, 4, 0, 0},
     {"RsReflections",      RS_LIST,   "REFLECTION QUALITY", 5, 0, 4, 0, "ReflectionQuality"},
     {"RsImprovedOcean",    RS_CHECK,  "IMPROVED OCEAN", 0, 0, 4, 0, 0},
+    {"RsFootprints",       RS_LIST,   "FOOTPRINTS", 3, 0, 4, 0, 0},   // OFF, ON, ON WITH HEAT
     {"RsScreenshotKey",    RS_KEY,    "SCREENSHOT MODE KEY", 0, 0, -1, 0, 0},
     {"RsGogglesColor",     RS_LIST,   "GOGGLES LIGHT COLOR", 4, 0, 0, 0, 0},   // DEFAULT, CUSTOM, presets
     {"RsGogglesR",         RS_CELL,   "R", 255, 0, 0, 0, ""},    // (the goggle lights right of them:

@@ -77,7 +77,7 @@ With use of SCCT-Repack I was able to prepare some quality improvements for Spli
 
 - REMASTER tab in the game settings menu (with Enhanced SCCT: second tab row, next to ENHANCED; without it: the fourth tab of the first row). SAVE writes `Remaster.ini` and applies the changes at once. Some settings stay in `Remaster.ini` only.
   - The remaster's own texts (new menu entries, the REMASTER page) are translated for every supported language in `System\Localization\Remastered.<lang>` (UTF-8, `Key=Text`; a missing key falls back to `Remastered.int`).
-  - Its sections: GAMEPLAY (goggles light colour, Blacklist indicators, reactive shoulder light, skip PRESS ANY KEY), SUBTITLES, GRAPHICS (pyramid size, reflection quality, improved ocean), CAMERA and COLOR CORRECTION.
+  - Its sections: GAMEPLAY (goggles light colour, Blacklist indicators, reactive shoulder light, skip PRESS ANY KEY), SUBTITLES, GRAPHICS (pyramid size, reflection quality, improved ocean, footprints), CAMERA and COLOR CORRECTION.
 - Customizable dialog subtitles overlay for all supported languages (`DisplayDialogs=1` in `Remaster.ini`).
   - Conversation lines are displayed at the bottom of the screen, synced to the spoken audio.
   - Configurable speaker name display, text language, color, size, position and backdrop.
@@ -103,6 +103,7 @@ https://github.com/user-attachments/assets/85f0b06d-1161-422d-8518-6895ae9627e9
 https://github.com/user-attachments/assets/79e14e15-0cb7-4de0-b83e-34f0724041d3
 
 https://github.com/user-attachments/assets/dc9044ad-352a-4409-b14f-470d21715286
+- Footprints (`Footprints` in `[Effects]`: 0 OFF, 1 ON, 2 ON WITH HEAT, the default; also on the REMASTER tab's GRAPHICS page): Sam and the NPCs leave footprints in soft ground surfaces, placed where each foot is planted and pressed into the ground. Footprints can carry over dirt, mud or water leaving traces on hard ground surfaces. When heat is enabled (default option) the footprints are also visible for short time in thermal vision and decay over time.
 - Option to disable cargo ship camera sway (to do that set `DisableCargoShipSway=1` in `Remaster.ini`).
 - Option to disable the fish-eye warp effect (to do that set `DisableFishEyeVision=1` in `Remaster.ini`).
 - Option to modify pistol / rifle accuracy:

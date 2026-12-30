@@ -1011,7 +1011,7 @@ static void ReflEnd(IDirect3DDevice9* d, RfSaved& s) {
 //     camera's branch there draws more (0x10AF5110's lists, its render mode changed meanwhile),
 //     which left the main view's glow broken afterwards (goggle lights, glowing text);
 //   - pass 1, after them (0x10AFBE35).
-extern "C" { DWORD g_rfSkyMirrorVt, g_rfSkyFunc; }
+extern "C" { DWORD g_rfSkyMirrorVt, g_rfSkyFunc, g_ftCameraVt; }
 
 typedef void (__cdecl* RfSkyFn)(BYTE*, BYTE*, int, int);
 extern "C" void __cdecl Refl_SkyPass2(BYTE* ri, BYTE* list, int flag) {
@@ -1216,7 +1216,8 @@ asm(
 );
 
 // (in place of the scene node's +1Ch calls: eax, ecx as they leave them; ebx: the draw list, esi:
-// the render interface, edi: the flag)
+// the render interface, edi: the flag). g_ftCameraVt: a camera's view, where footprints.inc draws
+// its prints (after the projectors: its own site).
 extern "C" void ReflSkyThunk();
 extern "C" void ReflSky2Thunk();
 asm(
@@ -1275,8 +1276,9 @@ static void ApplyReflectionHooks() {
         BYTE k2[11] = {0x83, 0xC4, 0x18, 0xE8, 0, 0, 0, 0, 0x90, 0x90, 0x90};   // (its add esp kept first)
         *(DWORD*)(k2 + 4) = (DWORD)ReflSky2Thunk - (VA(RF_SITE_SKY2) + 8);
         WriteMem(VA(RF_SITE_SKY2), k2, sizeof k2);
+        g_ftCameraVt = VA(RF_VT_CAMERA);   // (footprints.inc: its prints drawn in a camera's view)
     } else {
-        RLog("reflections: sky sites not matching, no sky in them");
+        RLog("reflections: sky sites not matching, no sky in them (and no footprints drawn)");
     }
     RLog("reflections: %d%%", g_cfg.reflQuality);
 }

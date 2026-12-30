@@ -734,6 +734,7 @@ extern "C" void __stdcall LevelTick_C(void* level, float dt) {
     ApplyShoulderLight(level);
     ApplySuitLights(level);
     MinimalHud_Apply();
+    Footprints_OnLevelTick(level, dt);
 }
 
 asm(

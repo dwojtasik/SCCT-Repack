@@ -296,7 +296,7 @@ static const wchar_t* RsMenuRedirectW(const wchar_t* name) {
 
 // ---------------------------------------------------------------------------- settings
 enum {   // RS_ROWS' order (settings_menu.h)
-    RS_TEXT_LANG, RS_AUDIO_LANG, RS_PYRAMID, RS_REFLECTIONS, RS_OCEAN, RS_SHOT_KEY,
+    RS_TEXT_LANG, RS_AUDIO_LANG, RS_PYRAMID, RS_REFLECTIONS, RS_OCEAN, RS_FOOTPRINTS, RS_SHOT_KEY,
     RS_GOGGLES, RS_GOGGLES_R, RS_GOGGLES_G, RS_GOGGLES_B, RS_INDICATORS, RS_SHOULDER, RS_SKIP_KEY,
     RS_DIALOGS, RS_VIDEO_DIALOGS, RS_COMMS, RS_INTERROGATIONS, RS_BARKS, RS_ONLY_NATIVE, RS_MINIMAL_HUD,
     RS_DIALOG_FONT, RS_DIALOG_OUTLINE, RS_DIALOG_BOLD, RS_HIDE_SPEAKER,
@@ -360,7 +360,7 @@ static int RsLangIndex(const char* code) {
 
 static int RsItemCount(int row) {
     if (row == RS_SHOT_KEY) return SHOT_KEY_N;          // (remaster.cpp kShotKeys)
-    if (row == RS_INDICATORS) return 3;
+    if (row == RS_INDICATORS || row == RS_FOOTPRINTS) return 3;
     if (row == RS_GOGGLES) return 2 + SUIT_COLOR_N;     // DEFAULT, CUSTOM, shoulder_light.inc kSuitColors
     return row == RS_PYRAMID || row == RS_REFLECTIONS ? 5 : (row == RS_TEXT_LANG || row == RS_AUDIO_LANG) ? 12 : 0;
 }
@@ -469,6 +469,7 @@ static int RsCurrent(int row) {
         case RS_DOF_CAM:       return g_cfg.dofCameras ? 1 : 0;
         case RS_CARGO:         return g_cfg.disableCargoSway ? 1 : 0;
         case RS_OCEAN:         return g_cfg.ocean ? 1 : 0;
+        case RS_FOOTPRINTS:    return ClampI(g_cfg.footprints, 0, 2);
         case RS_SHOT_KEY:      return ShotKeyIndex(g_cfg.screenshotKey);
         case RS_FISHEYE:       return g_cfg.disableFishEye ? 1 : 0;
         case RS_CC_EXPOSURE:   return g_cfg.ccExposure[g_rsCcView] + 20;   // (the view shown)
@@ -515,6 +516,7 @@ static int RsDefault(int row) {
         case RS_DOF_FP: case RS_DOF_AIM: case RS_DOF_CAM: return 1;
         case RS_CARGO: case RS_FISHEYE: return 0;
         case RS_OCEAN:        return 1;
+        case RS_FOOTPRINTS:   return 2;   // (ON WITH HEAT)
         case RS_SHOT_KEY:     return SHOT_KEY_DEFAULT;
         case RS_CC_EXPOSURE:   return 20;
         case RS_CC_GAMMA:      return 10;
@@ -621,6 +623,10 @@ static void RsApplyRow(int row, int v) {
         case RS_OCEAN:                               // (ocean.inc: from the next drawn frame)
             g_cfg.ocean = v;
             RsWriteInt("Effects", "ImprovedOcean", v);
+            break;
+        case RS_FOOTPRINTS:                          // (footprints.inc: from the next step / frame)
+            Footprints_Set(v);
+            RsWriteInt("Effects", "Footprints", v);
             break;
         case RS_DIALOGS:
             g_cfg.displayDialogs = v;
@@ -913,6 +919,12 @@ static void RsItemText(int row, int i, wchar_t* out, int n) {
         if (i >= 2) RsMenuText(kSuitColors[i - 2].key, kSuitColors[i - 2].label, out, n);
         else if (i) RsMenuText("ColorCustom", "CUSTOM", out, n);
         else RsMenuText("Default", "DEFAULT", out, n);
+        return;
+    }
+    if (row == RS_FOOTPRINTS) {   // OFF, ON, ON WITH HEAT (warm in thermal vision too)
+        if (i == 2) RsMenuText("FootprintsHeat", "ON WITH HEAT", out, n);
+        else _snwprintf(out, n, L"%ls", RsOnOff(i == 1));
+        out[n - 1] = 0;
         return;
     }
     if (row == RS_INDICATORS) {
