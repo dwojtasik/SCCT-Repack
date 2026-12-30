@@ -55,10 +55,30 @@ class DownloadError(RuntimeError):
     """Raised when a download cannot be completed."""
 
 
+def _ssl_context() -> ssl.SSLContext:
+    """Return the TLS context for all HTTPS requests.
+
+    Certificates are verified by the operating system (``truststore``: on Windows
+    through CryptoAPI, as browsers do). Python's own check copies the Windows
+    certificate stores into OpenSSL, which can build a chain through an expired copy
+    of a certificate that is also there in a valid form and then fails with
+    "certificate has expired" where browsers connect fine. Without ``truststore``
+    (a run from source without it installed) Python's own check is used.
+
+    Returns:
+        ssl.SSLContext: Context that verifies server certificates.
+    """
+    try:
+        import truststore
+    except ImportError:
+        return ssl.create_default_context()
+    return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+
+
 _COOKIES = http.cookiejar.CookieJar()
 _OPENER = urllib.request.build_opener(
     urllib.request.HTTPCookieProcessor(_COOKIES),
-    urllib.request.HTTPSHandler(context=ssl.create_default_context()),
+    urllib.request.HTTPSHandler(context=_ssl_context()),
 )
 
 
