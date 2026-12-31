@@ -16,12 +16,16 @@
 //    screenshot mode is on (screenshot.inc) or the pause menu up: the frozen moment's waves and
 //    caustics kept still, going on from it after.
 //  - The surface: a grid of ours (rings around the eye, finer close to it, out to a few km), laid on
-//    the sea mesh's plane and kept within its rectangle (the mesh's own, read from its vertices), its
+//    the sea mesh and kept within its rectangle (read from its vertices) at its height; Lighthouse's
+//    discs level within circles (OcFoot: as far as their raised rims are seen), its squares by the
+//    lighthouse left out when seen from high up), its
 //    points moved by the waves (the waves fading out with distance and at the mesh's edges), drawn
 //    with the game's own matrices of the sea (so it sits where the game's sea was, in the world or
 //    in a sky box: the waves' metres from the eye's height above it, as in the sky boxes the eye
 //    stands a few units above the water; which of the two a sea is, and its scale, told once). The
-//    game's base pass of the sea is then not drawn. As the game's sea it writes no depth (its rings
+//    game's base pass of the sea is then not drawn (each mesh its own: Lighthouse's world sea and
+//    sky box sea are one material; the environment map pass known by its shader, the reflections'
+//    or any reading a cubemap at s3). As the game's sea it writes no depth (its rings
 //    drawn far to near), and it clears the frame's alpha under it (the game's glow mask: what was
 //    drawn under the sea not glowing through it). In the reflections' views the game's sea is kept.
 //    The waves are turned to run square to the light (their tilts then widen its glitter's path,
@@ -29,7 +33,8 @@
 //  - The shading: the water's body (the sky's colour, a little blue-green; lit by its horizon and by
 //    the light in the sky's colour, lighter on the crests and where the light shines through them),
 //    the sky reflected with a water fresnel (the game's cubemap, blurred with distance: the waves too
-//    small to be drawn there make a rougher mirror; where reflections.inc draws the sea as a plane,
+//    small to be drawn there make a rougher mirror; the sky box mirrored in its sea's plane (Ocean_Site:
+//    its mountains, clouds, lightning, as in flat water); where reflections.inc draws the sea as a plane,
 //    its planar reflection), the light's glitter (a normalized Blinn-Phong lobe widening with
 //    distance, in the colour of the sky around the light), foam (whitecaps and a lace that drifts
 //    with the waves and thins as it fades; further away the lace's average), the game's fog and a
@@ -41,8 +46,8 @@
 //    swapped for one of ours, made from the small waves' slopes each step (light refracted down
 //    through them, gathered where it lands: seamless, it tiles as the waves do), its dark border kept.
 //
-// What was found in a level (its seas, their rectangles, materials, skies, lights, the caustics'
-// texture) is forgotten when another level is drawn.
+// What was found in a level (its seas, their rectangles and circles, materials, skies, lights, the
+// caustics' texture) is forgotten when another level is drawn.
 //
 // The material drawn: the render interface's material slots (FD3DRenderInterface vtable 0x11110D98:
 // +60h water, +8Ch glass, +A4h basic), wrapped; a material of the sea is known by its name.
@@ -60,14 +65,23 @@ static OcMatFn o_OcMat[3];
 // the seas: their names; where they are (0: by their size, a sky box's small; 1: the world's; 2: a
 // sky box's); their waves' height (a cave's lower); the water's tint (a little blue-green on the sky's
 // own colour: the water takes the colour of its sky and light) and brightness (Lighthouse's darker
-// and greyer, as the game's waves on its beach)
-struct OcSeaName { const wchar_t* name; int where; float amp; float tint[3]; float bright; };
+// and greyer, as the game's waves on its beach); in a sky box, where its waves fade out (m: 0, as in
+// the world, from 600 m; Lighthouse's sky box sea is the far sea around the island, seen from its
+// heights: its waves gone towards its horizon, and over a wider band at its edge) and in the world
+// (Lighthouse's world sea); a sea drawn level within a circle (Lighthouse's discs, in the world and
+// in its sky box: their rims and outlines not kept, so the far edge is a smooth line where their
+// raised rims' tops are seen from the eye); a sea left out while such a sea of ours is drawn
+// (Lighthouse's Ocean_LGH by the lighthouse, seen from high up: no environment map pass ours could
+// draw it in; ours under it, the sky box's sea seen there as all around it; at the sea's level (the
+// beach) the game's, its waves on the shore); its foam (x the waves' own: Lighthouse's
+// calmer)
+struct OcSeaName { const wchar_t* name; int where; float amp; float tint[3]; float bright; float skyFade, worldFade; int circle, under; float foam; };
 static const OcSeaName OC_NAMES[] = {
-    {L"OceanWave_LGH", 0, 1.0f, {0.42f, 0.45f, 0.5f}, 0.6f},
-    {L"OceanWaveCave_LGH", 1, 0.25f, {0.42f, 0.45f, 0.5f}, 0.6f},
-    {L"Ocean_LGH", 1, 1.0f, {0.42f, 0.45f, 0.5f}, 0.6f},
-    {L"WaterOcean-01_CAR", 2, 1.0f, {0.44f, 0.47f, 0.53f}, 1.0f},
-    {L"skyboxOcean_BAT", 2, 1.0f, {0.5f, 0.47f, 0.44f}, 1.0f},
+    {L"OceanWave_LGH", 0, 1.0f, {0.42f, 0.45f, 0.5f}, 0.6f, 40.0f, 150.0f, 1, 0, 0.35f},
+    {L"OceanWaveCave_LGH", 1, 0.25f, {0.42f, 0.45f, 0.5f}, 0.6f, 0.0f, 0.0f, 0, 0, 1.0f},
+    {L"Ocean_LGH", 1, 1.0f, {0.42f, 0.45f, 0.5f}, 0.6f, 0.0f, 0.0f, 0, 1, 1.0f},
+    {L"WaterOcean-01_CAR", 2, 1.0f, {0.44f, 0.47f, 0.53f}, 1.0f, 0.0f, 0.0f, 0, 0, 1.0f},
+    {L"skyboxOcean_BAT", 2, 1.0f, {0.5f, 0.47f, 0.44f}, 1.0f, 0.0f, 0.0f, 0, 0, 1.0f},
 };
 // the sea meshes' rectangles when their vertices cannot be read (by the number drawn): x, y half sizes
 struct OcKnownMesh { UINT verts; float hx, hy; };
@@ -84,8 +98,9 @@ static const int OC_LEVELS = 8;                  // 128 .. 1
 // our pixel samplers (the game's sea uses s0 - s8, s12; reflections.inc s13, s14)
 static const int OC_PS_S0 = 9, OC_PS_S1 = 10, OC_PS_LACE = 11;
 static const DWORD OC_VS_S0 = D3DVERTEXTEXTURESAMPLER0, OC_VS_S1 = D3DVERTEXTEXTURESAMPLER1;
-static const int OC_VC = 240, OC_VNC = 8;        // our vertex constants (the game's: up to c123)
-static const int OC_PC = 210, OC_PNC = 12;       // our pixel constants (reflections.inc: c200 - c205)
+static const int OC_VC = 240, OC_VNC = 13;       // our vertex constants (the game's: up to c123)
+static const int OC_PC = 210, OC_PNC = 14;        // (ps_3_0: c0..c223; the reflections' c200..c205)
+       // our pixel constants (reflections.inc: c200 - c205)
 static const int OC_SEGS = 256, OC_RINGS = 240;  // the grid: around the eye, rings out
 static const float OC_R0 = 0.1f, OC_RG = 1.03f;  // (the rings: the first's spacing (m), each next's x)
 static const UINT OC_LACE = 256;
@@ -95,12 +110,24 @@ static std::map<void*, int> g_ocKnown;           // material -> its OC_NAMES ind
 static int g_ocSea;                              // the material drawn is the sea's (its OC_NAMES index + 1)
 static void* g_ocMatPtr;
 static int g_ocSeaLevel;                         // a sea seen since the level was loaded
-struct OcMatState { int ours; int skipped, drawn; };
-static std::map<void*, OcMatState> g_ocMats;     // material -> ours draws it (1), the game (0), not known yet (-1)
+// a mesh drawn with a sea's material (the same material may be a world's sea and a sky box's: each
+// mesh its own): ours draws it (1), the game (0), not known yet (-1); in the material's draw now:
+// its base pass left out, ours drawn, its environment map pass seen; drawn with none (OcSeaName.under)
+struct OcMatState { int ours; int skipped, drawn, env; DWORD call; UINT verts; int noEnv; };
+static std::map<std::pair<void*, std::pair<void*, UINT64>>, OcMatState> g_ocMats;   // (material, (vertex buffer, its draw))
+static std::vector<OcMatState*> g_ocTouched;     // the meshes drawn in the material draws now under way
+static DWORD g_ocCall;                           // (each material draw's own number)
+static DWORD g_ocCircleFrame;                    // g_frameNo of the last sea within a circle drawn by ours
+static float g_ocWorldSeaZ, g_ocWorldUpm;        // that sea's world's disc: its height, units per metre (0: not seen)
+static float g_ocEyeZ;                           // the player's eye's height (the camera's origin: Ocean_Site)
+static DWORD g_ocEyeFrame;
+static std::set<void*> g_ocCubePS;               // pixel shaders reading a cubemap at s3 (the environment map pass's)
 struct OcRect {
     float x0, x1, y0, y1, z;
     int sky;                                     // a sky box's sea (-1: not known yet)
     float upm;                                   // its units per metre (kept: the sky box's eye does not move)
+    int footTried;
+    float circR, circZ;                          // its covered texels' furthest from its middle, their highest (OcFoot; 0: not read)
 };
 static std::map<std::pair<void*, UINT64>, OcRect> g_ocRects;
 static float g_ocOpacity = 1.0f;
@@ -277,6 +304,9 @@ struct OcRes {
     IDirect3DVertexDeclaration9* decl;
     IDirect3DVertexShader9* vs;
     IDirect3DPixelShader9* ps;
+    IDirect3DVertexShader9* footVS;              // (the meshes' circles: OcFoot)
+    IDirect3DPixelShader9* footPS;
+    int footFailed;
     D3DFORMAT dispFmt;                           // D3DFMT_UNKNOWN: no displacement (no vertex textures)
     int alphaOff;                                // the frame's alpha (the glow's mask) cleared under the sea (separate alpha blending)
     LONG seq, causSeq;
@@ -386,7 +416,13 @@ static bool OcMakeGrid(IDirect3DDevice9* d) {
 // c243 = the rectangle (x min, x max, y min, y max); c244 = its plane's height, the grid's metres in
 // object units, units per metre, the edges' fade (object units); c245 = 1 / the tiles' sizes (m),
 // the waves' height, -; c246 = the cascades' fades (from, 1 / over: m); c247 = texels per metre
-// (each cascade's: the level read by the grid's spacing), the waves' turn in the world (cos, sin).
+// (each cascade's: the level read by the grid's spacing), the waves' turn in the world (cos, sin);
+// c248 = (OcSeaName.circle) the circle's middle (x, y), 1 (0: none, the rectangle), its radius (level
+// at its height within it); outside it the pixels are cut (misc.w: the distance in).
+// c249 - c251 = the point's place in the mirrored sky box's image (Ocean_Site, drawn this frame or
+// the last: the sky box's view x projection it was drawn with, its x, y, w columns), from c252.x 1:
+// the point in the world (the sky box's sea), 0: the draw's clip space (the world's sea: the image
+// as the frame, its view the sky box's).
 static const char* const HLSL_OCEAN_VS =
     "sampler2D sD0 : register(s0);\n"
     "sampler2D sD1 : register(s1);\n"
@@ -408,12 +444,23 @@ static const char* const HLSL_OCEAN_VS =
     "float4 g1 : register(c245);\n"
     "float4 g2 : register(c246);\n"
     "float4 g3 : register(c247);\n"
-    "struct O { float4 pos : POSITION; float4 uv : TEXCOORD0; float3 view : TEXCOORD1; float4 misc : TEXCOORD2; };\n"
+    "float4 g4 : register(c248);\n"
+    "float4 mr0 : register(c249);\n"
+    "float4 mr1 : register(c250);\n"
+    "float4 mr2 : register(c251);\n"
+    "float4 mrw : register(c252);\n"
+    "struct O { float4 pos : POSITION; float4 uv : TEXCOORD0; float3 view : TEXCOORD1; float4 misc : TEXCOORD2; float3 mir : TEXCOORD3; };\n"
     "O main(float2 g : POSITION) {\n"
     "  O o;\n"
     "  float2 c = clamp(oeye.xy + g * g0.y, rect.xz, rect.yw);\n"
     "  float edge = saturate(min(min(c.x - rect.x, rect.y - c.x), min(c.y - rect.z, rect.w - c.y)) / g0.w);\n"
-    "  float4 p = float4(c, g0.x, 1);\n"
+    "  float zb = g0.x, fin = 1;\n"
+    "  if (g4.z > 0.5) {\n"                     // (within a circle)
+    "    c = oeye.xy + g * g0.y;\n"
+    "    fin = g4.w - length(c - g4.xy);\n"
+    "    edge = saturate(fin / g0.w);\n"
+    "  }\n"
+    "  float4 p = float4(c, zb, 1);\n"
     "  float3 w = float3(dot(p, ow0), dot(p, ow1), dot(p, ow2));\n"
     "  float2 m = float2(w.x * g3.z + w.y * g3.w, w.y * g3.z - w.x * g3.w) / g0.z;\n"
     "  float r = length(w.xy - eye.xy) / g0.z;\n"
@@ -427,12 +474,14 @@ static const char* const HLSL_OCEAN_VS =
     "  w += float3(d.x * g3.z - d.y * g3.w, d.x * g3.w + d.y * g3.z, d.z) * g0.z;\n"
     "  float4 q = float4(dot(float4(w, 1), wo0), dot(float4(w, 1), wo1), dot(float4(w, 1), wo2), 1);\n"
     "  o.pos = float4(dot(q, wvp0), dot(q, wvp1), dot(q, wvp2), dot(q, wvp3));\n"
+    "  float4 mp = lerp(o.pos, float4(w, 1), mrw.x);\n"
+    "  o.mir = float3(dot(mp, mr0), dot(mp, mr1), dot(mp, mr2));\n"
     // (a crest coming nearer the eye than the near plane (the sky boxes' eye a few units above the
     // water): held on it, not cut away)
     "  if (o.pos.w > 0) o.pos.z = max(o.pos.z, o.pos.w * 0.000001);\n"
     "  o.uv = float4(uv0, uv1);\n"
     "  o.view = eye.xyz - w;\n"
-    "  o.misc = float4(dot(q, fogp), d.z * g0.z, d.z, 0);\n"
+    "  o.misc = float4(dot(q, fogp), d.z * g0.z, d.z, fin);\n"
     "  return o;\n"
     "}\n";
 
@@ -446,7 +495,9 @@ static const char* const HLSL_OCEAN_VS =
 // allowed; c218 = the wind's direction (xy), the planar reflection's ripple, the foam's distance (m);
 // c219 = the big tile's size (m: the lace's metres), the haze per metre, the cubemap's turn (cos, sin);
 // c220 = the waves' turn in the world (cos, sin), the lace's drift (m); c221 = the light on the
-// water's body and foam (the light's brightness in the sky's colour).
+// water's body and foam (the light's brightness in the sky's colour); c222 = 1 / the band its
+// ripples fade out over at its circle's edge (object units; 0: none); c223 = the mirrored sky box
+// (Ocean_Site, s15: 1, 0: none), the ripples' shift in it, half its texel (x, y).
 static const char* const HLSL_OCEAN_PS =
     "sampler2D sS0 : register(s9);\n"
     "sampler2D sS1 : register(s10);\n"
@@ -473,13 +524,18 @@ static const char* const HLSL_OCEAN_PS =
     "float4 k9 : register(c219);\n"
     "float4 k10 : register(c220);\n"
     "float4 k11 : register(c221);\n"
+    "float4 k12 : register(c222);\n"
+    "float4 kl : register(c223);\n"
+    "sampler2D sSky : register(s15);\n"
     "float pow5(float x) { float y = x * x; return y * y * x; }\n"
-    "float4 main(float4 uv : TEXCOORD0, float3 view : TEXCOORD1, float4 misc : TEXCOORD2, float2 vpos : VPOS) : COLOR0 {\n"
+    "float4 main(float4 uv : TEXCOORD0, float3 view : TEXCOORD1, float4 misc : TEXCOORD2, float3 mir : TEXCOORD3, float2 vpos : VPOS) : COLOR0 {\n"
+    "  clip(misc.w);\n"                         // (outside the circle)
     "  float dist = length(view) * k5.x;\n"
     "  float3 V = normalize(view);\n"
     "  float4 a = tex2D(sS0, uv.xy);\n"
     "  float4 b = tex2D(sS1, uv.zw);\n"
     "  float2 sl = a.xy + b.xy;\n"
+    "  if (k12.x > 0) sl *= saturate(misc.w * k12.x);\n"   // (a level edge: no ripples at its very rim)
     "  float3 N = normalize(float3(-(sl.x * k10.x - sl.y * k10.y), -(sl.x * k10.y + sl.y * k10.x), 1));\n"
     "  float nv = dot(N, V);\n"
     "  if (nv < 0.02) { N = normalize(N + V * (0.02 - nv)); nv = 0.02; }\n"   // (no faces turned away)
@@ -489,6 +545,19 @@ static const char* const HLSL_OCEAN_PS =
     "  float hr = 1 - saturate(R.z);\n"
     "  float3 Rc = float3(R.x * k9.z - R.y * k9.w, R.x * k9.w + R.y * k9.z, R.z);\n"
     "  float3 refl = max(texCUBElod(sEnv, float4(Rc, rl)).rgb * k7.y, k2.rgb * k7.x * hr * hr);\n"
+    // the background: the sky box mirrored in its sea's plane (Ocean_Site), where the sea is on the
+    // screen, moved a little by the ripples (as flat water; not fogged again below: its own mist
+    // drawn in it)
+    "  float4 skr = 0;\n"
+    "  if (kl.x > 0) {\n"
+    "    float2 mu = mir.xy / max(mir.z, 1e-6) * float2(0.5, -0.5) + 0.5 + kl.zw;\n"
+    "    float2 off = N.xy * kl.y * (30 / (dist + 30));\n"   // (the ripples' shift, less far off (as seen))
+    "    float3 sk = tex2D(sSky, mu + off).rgb;\n"
+    "    float3 sk0 = tex2D(sSky, mu).rgb;\n"     // (shifted over the mirrored horizon, nothing there: unshifted)
+    "    sk = lerp(sk0, sk, saturate(dot(sk, 1) / max(dot(sk0, 1) * 0.5, 1e-4)));\n"
+    "    refl = sk;\n"
+    "    skr = float4(sk, 1);\n"
+    "  }\n"
     // the planar reflection (the sea's plane: its undisplaced height)
     "  float h = r200.x - view.z - misc.y;\n"
     "  float2 sp = vpos * r201.xy + r201.zw + N.xy * k8.z;\n"
@@ -497,6 +566,7 @@ static const char* const HLSL_OCEAN_PS =
     "  float on1 = k7.w * r203.x * saturate(d1 * d1 * -r204.x + r204.y) * (1 - on0);\n"
     "  refl = lerp(refl, tex2D(sRefl0, sp).rgb, on0);\n"
     "  refl = lerp(refl, tex2D(sRefl1, sp).rgb, on1);\n"
+    "  skr.a *= 1 - on0 - on1;\n"
     "  float F = k2.w + (1 - k2.w) * pow5(1 - nv);\n"
     // the body: lit by the sky, lighter on the crests; the light through the crests, on the faces
     "  float3 L = k0.xyz;\n"
@@ -528,12 +598,13 @@ static const char* const HLSL_OCEAN_PS =
     "                      clamp(1 - dist / k8.w, 0.05, 1) * k6.y);\n"
     "  float3 foamc = k3.rgb * 2.0 + k11.rgb * 0.3 * wr;\n"
     "  col = lerp(col, max(foamc, col * 1.15), fa);\n"
+    "  float bgw = skr.a * F * (1 - fa);\n"      // (the backdrop's share: already as far and misty as it is)
     // the game's fog and a haze, towards the horizon's colour (lighter towards the light)
     "  float2 vh = normalize(-view.xy + 0.0001), lh = normalize(L.xy + 0.0001);\n"
     "  float3 hz = k2.rgb + k1.rgb * pow(saturate(dot(vh, lh)), 6) * k0.w;\n"
     "  float fog = 1 - exp(-dist * k9.y);\n"
     "  if (b3) fog = max(fog, saturate(saturate(misc.x) * c2.x + c2.y));\n"
-    "  col = lerp(col, hz, fog);\n"
+    "  col = lerp(col - skr.rgb * bgw, hz * (1 - bgw), fog) + skr.rgb * bgw;\n"   // (the backdrop's reflection not fogged again)
     "  return float4(col, k7.z);\n"
     "}\n";
 
@@ -711,8 +782,13 @@ static int OcIsSea(void* mat) {
 
 // A new level (its LevelInfo, looked at once a frame): what was found in the last one forgotten (its
 // objects and textures gone, their addresses reused); also while loading.
+static void OcMirForget();
 static void OcForgetLevel() {
-    g_ocKnown.clear(); g_ocMats.clear(); g_ocSkies.clear(); g_ocTexSeen.clear(); g_ocRects.clear();
+    g_ocCircleFrame = 0;
+    g_ocWorldSeaZ = g_ocWorldUpm = 0;
+    g_ocEyeFrame = 0;
+    OcMirForget();                               // (the mirrored sky box: this level's own, checked again)
+    g_ocKnown.clear(); g_ocMats.clear(); g_ocTouched.clear(); g_ocSkies.clear(); g_ocTexSeen.clear(); g_ocRects.clear();
     g_ocSeaLevel = 0; g_ocSkyLightsFound = 0;
 }
 static void OcLevelCheck() {
@@ -730,17 +806,28 @@ static void OcMat(int k, void* ri, void* mat, void* prim) {
     void* wasMat = g_ocMatPtr;
     g_ocSea = g_cfg.ocean && mat ? OcIsSea(mat) : 0;
     g_ocMatPtr = mat;
-    OcMatState* st = 0;
-    if (g_ocSea) {
-        g_ocOpacity = k == 1 ? 0.95f : 1.0f;     // (the glass sea: a little of the game's shallows through)
-        auto it = g_ocMats.find(mat);
-        if (it == g_ocMats.end()) it = g_ocMats.insert({mat, OcMatState{-1, 0, 0}}).first;
-        st = &it->second;
-        st->skipped = st->drawn = 0;
-    }
+    const size_t touched = g_ocTouched.size();
+    const DWORD wasCall = g_ocCall;
+    static DWORD s_calls;
+    g_ocCall = ++s_calls;
+    if (g_ocSea) g_ocOpacity = k == 1 ? 0.95f : 1.0f;   // (the glass sea: a little of the game's shallows through)
     o_OcMat[k](ri, mat, prim);
-    // (its base pass left out, but its environment map pass not seen: the game's again from now on)
-    if (st && st->skipped && !st->drawn && !Refl_Drawing()) st->ours = 0;
+    for (size_t i = touched; i < g_ocTouched.size(); i++) {
+        OcMatState& st = *g_ocTouched[i];
+        // (its base pass left out, but its environment map pass not drawn by ours: the game's again
+        // from now on)
+        if (Refl_Drawing()) continue;
+        if (st.skipped && !st.drawn) st.ours = 0;
+        if (st.env) st.noEnv = 0;
+        else if (!st.noEnv && g_ocSea) {
+            st.noEnv = 1;
+            RLog("ocean: %ls: a mesh of it (%u vertices) drawn with no environment map pass ours reads: %s",
+                 OC_NAMES[g_ocSea - 1].name, st.verts, OC_NAMES[g_ocSea - 1].under ? "left out over the sea of ours" :
+                                                       "the game's sea there");
+        }
+    }
+    g_ocTouched.resize(touched);
+    g_ocCall = wasCall;
     g_ocSea = was;
     g_ocMatPtr = wasMat;
 }
@@ -848,19 +935,9 @@ static void OcTakeFrame(IDirect3DDevice9* d) {
 }
 
 // ---------------------------------------------------------------------------- the sea's rectangle
-
-static OcRect* OcBounds(IDirect3DDevice9* d, INT base, UINT minIdx, UINT nv) {
-    IDirect3DVertexBuffer9* vb = 0;
-    UINT off = 0, stride = 0;
-    if (FAILED(d->GetStreamSource(0, &vb, &off, &stride)) || !vb) return 0;
-    const auto key = std::make_pair((void*)vb, (UINT64)(UINT)base << 40 | (UINT64)minIdx << 20 | nv);
-    auto it = g_ocRects.find(key);
-    if (it != g_ocRects.end()) { vb->Release(); return &it->second; }
-    bool ok = false;
-    OcRect r;
-    // its vertices' positions (stream 0, floats) when they can be read
+// the drawn mesh's positions in its vertices (stream 0, three floats; -1: not so)
+static int OcPosAt(IDirect3DDevice9* d) {
     IDirect3DVertexDeclaration9* decl = 0;
-    D3DVERTEXBUFFER_DESC vd;
     int posAt = -1;
     if (SUCCEEDED(d->GetVertexDeclaration(&decl)) && decl) {
         D3DVERTEXELEMENT9 el[MAXD3DDECLLENGTH + 1];
@@ -871,6 +948,21 @@ static OcRect* OcBounds(IDirect3DDevice9* d, INT base, UINT minIdx, UINT nv) {
                     posAt = el[i].Offset;
         decl->Release();
     }
+    return posAt;
+}
+
+static OcRect* OcBounds(IDirect3DDevice9* d, INT base, UINT minIdx, UINT nv) {
+    IDirect3DVertexBuffer9* vb = 0;
+    UINT off = 0, stride = 0;
+    if (FAILED(d->GetStreamSource(0, &vb, &off, &stride)) || !vb) return 0;
+    const auto key = std::make_pair((void*)vb, (UINT64)(UINT)base << 40 | (UINT64)minIdx << 20 | nv);
+    auto it = g_ocRects.find(key);
+    if (it != g_ocRects.end()) { vb->Release(); return it->second.x1 > it->second.x0 ? &it->second : 0; }
+    bool ok = false;
+    OcRect r;
+    // its vertices' positions (stream 0, floats) when they can be read
+    D3DVERTEXBUFFER_DESC vd;
+    const int posAt = OcPosAt(d);
     if (posAt >= 0 && stride && SUCCEEDED(vb->GetDesc(&vd)) && vd.Pool != D3DPOOL_DEFAULT) {
         const BYTE* p = 0;
         if (SUCCEEDED(vb->Lock(0, 0, (void**)&p, D3DLOCK_READONLY)) && p) {
@@ -892,20 +984,167 @@ static OcRect* OcBounds(IDirect3DDevice9* d, INT base, UINT minIdx, UINT nv) {
         for (const OcKnownMesh& k : OC_MESHES)
             if (k.verts == nv) { r = {-k.hx, k.hx, -k.hy, k.hy, 0.0f, -1, 0}; ok = true; break; }
     vb->Release();
-    if (ok) return &(g_ocRects[key] = r);
-    return 0;
+    if (!ok) {                                   // (none: the game's sea there, not tried again)
+        RLog("ocean: %ls: a mesh of it (%u vertices) whose vertices could not be read: the game's sea there", OC_NAMES[g_ocSea - 1].name, nv);
+        g_ocRects[key] = OcRect{0, -1, 0, -1, 0, -1, 0, 0, 0, 0};
+        return 0;
+    }
+    return &(g_ocRects[key] = r);
+}
+
+// ---------------------------------------------------------------------------- the sea mesh's circle
+// A sea within a circle (Lighthouse's discs: the world's around the island, out to 19150 units, its
+// rim raised 499 units at the edge out to 19700; the sky box's 215 units across, its rim raised a
+// little; beyond them the sky box's far shores and the land): the mesh drawn once from above by
+// the GPU (its own buffers, as the game draws it) into a float target of ours (OC_FOOT x OC_FOOT
+// over its rectangle: its height, 1), read back: its covered texels' furthest from its middle (the
+// circle's radius) and their highest (its rim's top). Once a mesh, as long as the level.
+static const int OC_FOOT = 256;
+static const char* const HLSL_OCEAN_FOOT_VS =
+    "float4 r : register(c240);\n"               // (the rectangle's x, y min, 1 / its sizes)
+    "float4 k : register(c241);\n"               // (half a texel)
+    "struct O { float4 pos : POSITION; float z : TEXCOORD0; };\n"
+    "O main(float3 p : POSITION) {\n"
+    "  O o;\n"
+    "  float2 u = (p.xy - r.xy) * r.zw;\n"
+    "  o.pos = float4(u.x * 2 - 1 - k.x, 1 - u.y * 2 + k.x, 0.5, 1);\n"
+    "  o.z = p.z;\n"
+    "  return o;\n"
+    "}\n";
+static const char* const HLSL_OCEAN_FOOT_PS =
+    "float4 main(float z : TEXCOORD0) : COLOR0 { return float4(z, 1, 0, 1); }\n";
+
+// the mesh's texels (height, covered) -> (height, distance in from its outer edge, 0, 0); false: none covered
+static bool OcFootShaders(IDirect3DDevice9* d) {
+    if (g_oc.footFailed) return false;
+    if (g_oc.footVS) return true;
+    static ID3DBlob *s_vs, *s_ps;
+    static int s_tried;
+    if (!s_tried) {
+        s_tried = 1;
+        s_vs = CompileHLSL(HLSL_OCEAN_FOOT_VS, "vs_3_0");
+        s_ps = CompileHLSL(HLSL_OCEAN_FOOT_PS, "ps_3_0");
+    }
+    if (!s_vs || !s_ps || FAILED(d->CreateVertexShader((const DWORD*)s_vs->GetBufferPointer(), &g_oc.footVS)) ||
+        FAILED(d->CreatePixelShader((const DWORD*)s_ps->GetBufferPointer(), &g_oc.footPS))) {
+        if (g_oc.footVS) g_oc.footVS->Release();
+        g_oc.footVS = 0;
+        g_oc.footFailed = 1;
+        RLog("ocean: the shaders reading the sea meshes' circles not made: their rectangles");
+        return false;
+    }
+    return true;
+}
+
+// The drawn mesh from above over x0..x1, y0..y1 (object units) into OC_FOOT x OC_FOOT texels: each
+// texel's height and whether the mesh covers it.
+static bool OcFootRender(IDirect3DDevice9* d, float x0, float y0, float x1, float y1, D3DPRIMITIVETYPE t, INT base, UINT minIdx,
+                         UINT nv, UINT si, UINT pc, std::vector<float>& z, std::vector<char>& cov) {
+    if (OcPosAt(d) < 0 || !OcFootShaders(d)) return false;
+    const int N = OC_FOOT;
+    IDirect3DTexture9* rtTex = 0;
+    IDirect3DSurface9 *rt = 0, *sys = 0;
+    g_internal = true;
+    bool ok = SUCCEEDED(d->CreateTexture(N, N, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A32B32G32R32F, D3DPOOL_DEFAULT, &rtTex, 0)) &&
+              SUCCEEDED(rtTex->GetSurfaceLevel(0, &rt)) &&
+              SUCCEEDED(d->CreateOffscreenPlainSurface(N, N, D3DFMT_A32B32G32R32F, D3DPOOL_SYSTEMMEM, &sys, 0));
+    if (ok) {
+        static const D3DRENDERSTATETYPE RS[11] = {D3DRS_ZENABLE, D3DRS_ZWRITEENABLE, D3DRS_ALPHABLENDENABLE, D3DRS_ALPHATESTENABLE,
+                                                  D3DRS_CULLMODE, D3DRS_COLORWRITEENABLE, D3DRS_STENCILENABLE,
+                                                  D3DRS_SCISSORTESTENABLE, D3DRS_SRGBWRITEENABLE, D3DRS_CLIPPLANEENABLE, D3DRS_FILLMODE};
+        static const DWORD SET[11] = {D3DZB_FALSE, FALSE, FALSE, FALSE, D3DCULL_NONE, 0xF, FALSE, FALSE, FALSE, 0, D3DFILL_SOLID};
+        DWORD rs[11];
+        IDirect3DSurface9 *oRT = 0, *oDS = 0;
+        IDirect3DVertexShader9* oVS = 0;
+        D3DVIEWPORT9 oVP;
+        float oC[8];
+        d->GetRenderTarget(0, &oRT);
+        d->GetDepthStencilSurface(&oDS);
+        d->GetViewport(&oVP);
+        d->GetVertexShader(&oVS);
+        d->GetVertexShaderConstantF(240, oC, 2);
+        for (int k = 0; k < 11; k++) { d->GetRenderState(RS[k], &rs[k]); d->SetRenderState(RS[k], SET[k]); }
+        o_SetRenderTarget(d, 0, rt);
+        o_SetDepthStencilSurface(d, 0);
+        D3DVIEWPORT9 vp = {0, 0, (DWORD)N, (DWORD)N, 0.0f, 1.0f};
+        o_SetViewport(d, &vp);
+        d->Clear(0, 0, D3DCLEAR_TARGET, 0, 1.0f, 0);
+        const float c[8] = {x0, y0, 1 / (x1 - x0), 1 / (y1 - y0), 1.0f / N, 0, 0, 0};
+        d->SetVertexShaderConstantF(240, c, 2);
+        d->SetVertexShader(g_oc.footVS);
+        o_SetPS(d, g_oc.footPS);
+        ok = SUCCEEDED(o_DrawIndexedPrimitive(d, t, base, minIdx, nv, si, pc));
+        o_SetPS(d, (IDirect3DPixelShader9*)g_curPS);
+        d->SetVertexShader(oVS);
+        d->SetVertexShaderConstantF(240, oC, 2);
+        for (int k = 0; k < 11; k++) d->SetRenderState(RS[k], rs[k]);
+        o_SetRenderTarget(d, 0, oRT);                // (first: it resets the viewport)
+        o_SetDepthStencilSurface(d, oDS);
+        o_SetViewport(d, &oVP);
+        if (oRT) oRT->Release();
+        if (oDS) oDS->Release();
+        if (oVS) oVS->Release();
+        ok = ok && SUCCEEDED(d->GetRenderTargetData(rt, sys));
+    }
+    z.assign(N * N, 0.0f);
+    cov.assign(N * N, 0);
+    D3DLOCKED_RECT lr;
+    if (ok && SUCCEEDED(sys->LockRect(&lr, 0, D3DLOCK_READONLY))) {
+        for (int y = 0; y < N; y++) {
+            const float* row = (const float*)((const BYTE*)lr.pBits + y * lr.Pitch);
+            for (int x = 0; x < N; x++) {
+                z[y * N + x] = row[x * 4];
+                cov[y * N + x] = row[x * 4 + 1] > 0.5f;
+            }
+        }
+        sys->UnlockRect();
+    } else {
+        ok = false;
+    }
+    if (sys) sys->Release();
+    if (rt) rt->Release();
+    if (rtTex) rtTex->Release();
+    g_internal = false;
+    return ok;
+}
+
+static void OcFoot(IDirect3DDevice9* d, OcRect& rc, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT si, UINT pc) {
+    rc.footTried = 1;
+    if (g_oc.dispFmt == D3DFMT_UNKNOWN) return;
+    const OcSeaName& sea = OC_NAMES[g_ocSea - 1];
+    const int N = OC_FOOT;
+    std::vector<float> z;
+    std::vector<char> cov;
+    bool ok = OcFootRender(d, rc.x0, rc.y0, rc.x1, rc.y1, t, base, minIdx, nv, si, pc, z, cov);
+    int inside = 0;
+    for (char v : cov) inside += v;
+    if (ok) {                                    // (its covered texels' furthest from the middle, their highest)
+        const float sx = (rc.x1 - rc.x0) / N, sy = (rc.y1 - rc.y0) / N;
+        float r2 = 0, zt = -1e30f;
+        for (int y = 0; y < N; y++)
+            for (int x = 0; x < N; x++)
+                if (cov[y * N + x]) {
+                    const float dx = (x + 0.5f - N * 0.5f) * sx, dy = (y + 0.5f - N * 0.5f) * sy;
+                    r2 = std::max(r2, dx * dx + dy * dy);
+                    zt = std::max(zt, z[y * N + x]);
+                }
+        if (inside) { rc.circR = sqrtf(r2) + 0.5f * std::max(sx, sy); rc.circZ = zt; }
+    }
+    if (rc.circR > 0) RLog("ocean: %ls: drawn within a circle (%.0f units across)", sea.name, 2 * rc.circR);
+    else RLog("ocean: %ls: its mesh's circle not read, drawn over its rectangle", sea.name);
 }
 
 // ---------------------------------------------------------------------------- the draw
 // the state ours changes, kept and put back
+static const int OC_NSAMP = 6;                   // (ours, and the background's)
 struct OcSaved {
     IDirect3DVertexShader9* vs;
     IDirect3DVertexDeclaration9* decl;
     IDirect3DVertexBuffer9* vb;
     UINT vbOff, vbStride;
     IDirect3DIndexBuffer9* ib;
-    IDirect3DBaseTexture9* tex[5];
-    DWORD samp[5][7];
+    IDirect3DBaseTexture9* tex[OC_NSAMP];
+    DWORD samp[OC_NSAMP][7];
     DWORD rs[11];
     float vc[OC_VNC * 4], pc[OC_PNC * 4];
 };
@@ -915,7 +1154,7 @@ static const DWORD OC_RS[11] = {D3DRS_ALPHABLENDENABLE, D3DRS_SRCBLEND, D3DRS_DE
                                 D3DRS_ZWRITEENABLE, D3DRS_CULLMODE, D3DRS_COLORWRITEENABLE,
                                 D3DRS_SEPARATEALPHABLENDENABLE, D3DRS_SRCBLENDALPHA, D3DRS_DESTBLENDALPHA,
                                 D3DRS_BLENDOPALPHA};
-static const DWORD OC_SAMPLERS[5] = {OC_PS_S0, OC_PS_S1, OC_PS_LACE, OC_VS_S0, OC_VS_S1};
+static const DWORD OC_SAMPLERS[OC_NSAMP] = {OC_PS_S0, OC_PS_S1, OC_PS_LACE, OC_VS_S0, OC_VS_S1, 15};
 
 static void OcSave(IDirect3DDevice9* d, OcSaved& s) {
     memset(&s, 0, sizeof(s));
@@ -923,7 +1162,7 @@ static void OcSave(IDirect3DDevice9* d, OcSaved& s) {
     d->GetVertexDeclaration(&s.decl);
     d->GetStreamSource(0, &s.vb, &s.vbOff, &s.vbStride);
     d->GetIndices(&s.ib);
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < OC_NSAMP; i++) {
         d->GetTexture(OC_SAMPLERS[i], &s.tex[i]);
         for (int k = 0; k < (OC_SAMPLERS[i] < 16 ? 7 : 6); k++)
             d->GetSamplerState(OC_SAMPLERS[i], (D3DSAMPLERSTATETYPE)OC_SAMP_STATES[k], &s.samp[i][k]);
@@ -939,7 +1178,7 @@ static void OcRestore(IDirect3DDevice9* d, OcSaved& s) {
     d->SetStreamSource(0, s.vb, s.vbOff, s.vbStride);
     d->SetIndices(s.ib);
     o_SetPS(d, (IDirect3DPixelShader9*)g_curPS);
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < OC_NSAMP; i++) {
         o_SetTexture(d, OC_SAMPLERS[i], s.tex[i]);
         for (int k = 0; k < (OC_SAMPLERS[i] < 16 ? 7 : 6); k++)
             d->SetSamplerState(OC_SAMPLERS[i], (D3DSAMPLERSTATETYPE)OC_SAMP_STATES[k], s.samp[i][k]);
@@ -963,6 +1202,386 @@ static void OcSampler(IDirect3DDevice9* d, DWORD s, IDirect3DBaseTexture9* t, bo
     d->SetSamplerState(s, D3DSAMP_MIPFILTER, D3DTEXF_LINEAR);
     d->SetSamplerState(s, D3DSAMP_MAXANISOTROPY, aniso ? 8 : 1);
     if (s < 16) d->SetSamplerState(s, D3DSAMP_SRGBTEXTURE, FALSE);
+}
+
+// ---------------------------------------------------------------------------- the background's reflection
+// The sky box's backdrop (its mountains, clouds, lightning: textures on its meshes, in no cubemap)
+// mirrored in the sea as in flat water, whatever the reflections' setting: a planar reflection of
+// the sky box about its own sea's plane.
+//  - Each frame, just before the level's surfaces (reflections.inc's site: Ocean_Site), for the
+//    player's view only, the sky box is drawn again into a target of ours (half the frame's size,
+//    its own depth-stencil): the camera's sky passes (2, then 1: 0x10AEF360) with the frame's target
+//    and depth-stencil redirected to ours (reflections.inc ReflBegin / ReflEnd), its sea left out;
+//  - mirrored by its own camera: each sky node's view mirrored in the sea's plane and its projection's
+//    near plane laid on that plane (OcMirrorCamera), so the game makes every draw's constants itself;
+//    the sky nodes with different views (the sky seen through more portals) each into a slot of
+//    their own; the draws with no stencil or scissor test (the portals' marks: none here), no culling
+//    (the mirror turns the faces' winding) (glow_fix.inc's draws: Ocean_MirrorBegin / End);
+//  - the plane: the sky box's sea's height in its world (from its draw), halfway up to its raised
+//    rim for a sea within a circle (Lighthouse's);
+//  - the seas read it where they are on the screen (the sky box's: its points into the slot of its
+//    own draw's view), moved by the ripples (a little: as flat water), the cubemap where it has
+//    nothing.
+// The sky box's view and projection are checked once against its sea's draw (theirs times the
+// sea's place: its projection): not matching, no mirror (the cubemap). Drawn while a sea of ours
+// is (in the last frames); its targets in video memory: released with the device's
+// (Ocean_OnRelease).
+static const DWORD OC_PS_BG = 15;
+
+static const int OC_BG_SLOTS = 3;                // (a mirrored sky box for each view of it: the sky nodes' own)
+static struct OcBg {
+    IDirect3DTexture9* tex;                      // (the slot drawn into: one of these)
+    IDirect3DSurface9 *rt, *ds;
+    IDirect3DTexture9* slotTex[OC_BG_SLOTS];
+    IDirect3DSurface9* slotRt[OC_BG_SLOTS];
+    float slotVp[OC_BG_SLOTS][16];               // the sky node's view x projection it was drawn with
+    DWORD slotFrame[OC_BG_SLOTS];                // g_frameNo it was drawn for (0: none)
+    UINT w, h;                                   // (half the frame's)
+    D3DFORMAT fmt;
+    IDirect3DDevice9* dev;
+    int failed, logged;
+    DWORD frame;                                 // g_frameNo it was drawn for (0: none)
+    DWORD want;                                  // g_frameNo a sea of ours was last drawn
+} g_ocBg;
+
+static struct OcMir {
+    int on;                                      // the mirrored sky box being drawn
+    float vp[16];                                // the sky box's view x projection (row vectors)
+    float seaZ;                                  // the mirror's plane's height (the sky box's world)
+    int seaOk;
+    int check;                                   // 0: not checked yet, 1: the view matches its sea's draw, -1: not
+    float seaW[16], seaC[16];                    // the sea's place (its world), its draw's projection (c8..c11)
+    DWORD seaFrame, vpFrame;                     // g_frameNo they, vp were read for
+} g_ocMir;
+
+static void OcMirForget() {
+    g_ocMir.seaOk = g_ocMir.check = 0;
+    g_ocBg.want = g_ocBg.frame = 0;
+}
+
+static void OcMul4(const float* a, const float* b, float* o) {
+    for (int i = 0; i < 4; i++)
+        for (int j = 0; j < 4; j++) o[i * 4 + j] = a[i * 4] * b[j] + a[i * 4 + 1] * b[4 + j] + a[i * 4 + 2] * b[8 + j] + a[i * 4 + 3] * b[12 + j];
+}
+
+static bool OcInv4(const float* mf, float* o) {   // (a general 4x4's inverse, by cofactors, in doubles: a
+    double m[16];                                    // projection's terms cancel in floats)
+    for (int i = 0; i < 16; i++) m[i] = mf[i];
+    double inv[16];
+    inv[0] = m[5] * m[10] * m[15] - m[5] * m[11] * m[14] - m[9] * m[6] * m[15] + m[9] * m[7] * m[14] + m[13] * m[6] * m[11] - m[13] * m[7] * m[10];
+    inv[4] = -m[4] * m[10] * m[15] + m[4] * m[11] * m[14] + m[8] * m[6] * m[15] - m[8] * m[7] * m[14] - m[12] * m[6] * m[11] + m[12] * m[7] * m[10];
+    inv[8] = m[4] * m[9] * m[15] - m[4] * m[11] * m[13] - m[8] * m[5] * m[15] + m[8] * m[7] * m[13] + m[12] * m[5] * m[11] - m[12] * m[7] * m[9];
+    inv[12] = -m[4] * m[9] * m[14] + m[4] * m[10] * m[13] + m[8] * m[5] * m[14] - m[8] * m[6] * m[13] - m[12] * m[5] * m[10] + m[12] * m[6] * m[9];
+    inv[1] = -m[1] * m[10] * m[15] + m[1] * m[11] * m[14] + m[9] * m[2] * m[15] - m[9] * m[3] * m[14] - m[13] * m[2] * m[11] + m[13] * m[3] * m[10];
+    inv[5] = m[0] * m[10] * m[15] - m[0] * m[11] * m[14] - m[8] * m[2] * m[15] + m[8] * m[3] * m[14] + m[12] * m[2] * m[11] - m[12] * m[3] * m[10];
+    inv[9] = -m[0] * m[9] * m[15] + m[0] * m[11] * m[13] + m[8] * m[1] * m[15] - m[8] * m[3] * m[13] - m[12] * m[1] * m[11] + m[12] * m[3] * m[9];
+    inv[13] = m[0] * m[9] * m[14] - m[0] * m[10] * m[13] - m[8] * m[1] * m[14] + m[8] * m[2] * m[13] + m[12] * m[1] * m[10] - m[12] * m[2] * m[9];
+    inv[2] = m[1] * m[6] * m[15] - m[1] * m[7] * m[14] - m[5] * m[2] * m[15] + m[5] * m[3] * m[14] + m[13] * m[2] * m[7] - m[13] * m[3] * m[6];
+    inv[6] = -m[0] * m[6] * m[15] + m[0] * m[7] * m[14] + m[4] * m[2] * m[15] - m[4] * m[3] * m[14] - m[12] * m[2] * m[7] + m[12] * m[3] * m[6];
+    inv[10] = m[0] * m[5] * m[15] - m[0] * m[7] * m[13] - m[4] * m[1] * m[15] + m[4] * m[3] * m[13] + m[12] * m[1] * m[7] - m[12] * m[3] * m[5];
+    inv[14] = -m[0] * m[5] * m[14] + m[0] * m[6] * m[13] + m[4] * m[1] * m[14] - m[4] * m[2] * m[13] - m[12] * m[1] * m[6] + m[12] * m[2] * m[5];
+    inv[3] = -m[1] * m[6] * m[11] + m[1] * m[7] * m[10] + m[5] * m[2] * m[11] - m[5] * m[3] * m[10] - m[9] * m[2] * m[7] + m[9] * m[3] * m[6];
+    inv[7] = m[0] * m[6] * m[11] - m[0] * m[7] * m[10] - m[4] * m[2] * m[11] + m[4] * m[3] * m[10] + m[8] * m[2] * m[7] - m[8] * m[3] * m[6];
+    inv[11] = -m[0] * m[5] * m[11] + m[0] * m[7] * m[9] + m[4] * m[1] * m[11] - m[4] * m[3] * m[9] - m[8] * m[1] * m[7] + m[8] * m[3] * m[5];
+    inv[15] = m[0] * m[5] * m[10] - m[0] * m[6] * m[9] - m[4] * m[1] * m[10] + m[4] * m[2] * m[9] + m[8] * m[1] * m[6] - m[8] * m[2] * m[5];
+    const double det = m[0] * inv[0] + m[1] * inv[4] + m[2] * inv[8] + m[3] * inv[12];
+    if (fabs(det) < 1e-30) return false;
+    for (int i = 0; i < 16; i++) o[i] = (float)(inv[i] / det);
+    return true;
+}
+
+// glow_fix.inc's draws: while the mirrored sky box is drawn, each drawn into ours, whole: begun
+// (true: to be ended after the draw), ended
+static struct OcMirSaved {
+    IDirect3DVertexShader9* vs;
+    DWORD cull, stencil, scissor;
+} g_ocMirSaved;
+
+// The mirrored sky box's camera (Ocean_Site): each sky node's own view and projection, as the game
+// hands them to its render interface for every draw of the node (0x10AFB877: its projection +8Ch,
+// its view +0Ch), changed while it is drawn:
+//   - its view mirrored in the sea's plane (the world mirrored first: V' = Mr x V), so every shader
+//     constant the game makes from it (each object's projection, its eye) is the mirror's, with no
+//     constant of the game's changed here;
+//   - its projection's depth (z) the distance beyond the sea's plane (an oblique near plane: what is
+//     under the sea, mirrored over it, cut away) x 0.5 (within its far plane), in view space: made in
+//     doubles here, a few small terms the GPU meets as they are (a plane in clip space out of the
+//     inverse of an infinite projection is two large near-equal terms cancelled in floats).
+static void OcInv4d(const double* m, double* o) {   // (an affine or general 4x4's inverse, in doubles)
+    double a[16];
+    for (int i = 0; i < 16; i++) a[i] = m[i];
+    // (Gauss-Jordan in doubles)
+    double b[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    for (int c = 0; c < 4; c++) {
+        int pr = c;
+        for (int r = c + 1; r < 4; r++) if (fabs(a[r * 4 + c]) > fabs(a[pr * 4 + c])) pr = r;
+        if (fabs(a[pr * 4 + c]) < 1e-300) { memcpy(o, b, sizeof b); return; }
+        if (pr != c)
+            for (int k = 0; k < 4; k++) { std::swap(a[c * 4 + k], a[pr * 4 + k]); std::swap(b[c * 4 + k], b[pr * 4 + k]); }
+        const double iv = 1 / a[c * 4 + c];
+        for (int k = 0; k < 4; k++) { a[c * 4 + k] *= iv; b[c * 4 + k] *= iv; }
+        for (int r = 0; r < 4; r++) {
+            if (r == c) continue;
+            const double f = a[r * 4 + c];
+            for (int k = 0; k < 4; k++) { a[r * 4 + k] -= f * a[c * 4 + k]; b[r * 4 + k] -= f * b[c * 4 + k]; }
+        }
+    }
+    memcpy(o, b, sizeof b);
+}
+
+static void OcMirrorCamera(BYTE* node, float zs, float saved[32]) {
+    float* V = (float*)(node + 0x0C);
+    float* P = (float*)(node + 0x8C);
+    memcpy(saved, V, 64);
+    memcpy(saved + 16, P, 64);
+    double Vd[16], Vi[16];
+    for (int i = 0; i < 16; i++) Vd[i] = V[i];
+    OcInv4d(Vd, Vi);
+    // the mirrored view: (p x Mr) x V; Mr = 1, 1, -1 with z' = 2 zs - z (rows: x, y, z, w)
+    double Vm[16];
+    for (int k = 0; k < 4; k++) {
+        Vm[0 * 4 + k] = Vd[0 * 4 + k];
+        Vm[1 * 4 + k] = Vd[1 * 4 + k];
+        Vm[2 * 4 + k] = -Vd[2 * 4 + k];
+        Vm[3 * 4 + k] = 2 * zs * Vd[2 * 4 + k] + Vd[3 * 4 + k];
+    }
+    // the sea's plane in the mirrored view's space: q = (p x Mr) x V, kept where p x Mr is under the
+    // plane (zs - z >= 0): pi = inv(V) x (0, 0, -1, zs) (a column)
+    double pi[4];
+    for (int r = 0; r < 4; r++) pi[r] = Vi[r * 4 + 2] * -1.0 + Vi[r * 4 + 3] * zs;
+    for (int i = 0; i < 16; i++) V[i] = (float)Vm[i];
+    for (int r = 0; r < 4; r++) P[r * 4 + 2] = (float)(0.5 * pi[r]);
+}
+
+static void OcMirrorCameraBack(BYTE* node, const float saved[32]) {
+    memcpy(node + 0x0C, saved, 64);
+    memcpy(node + 0x8C, saved + 16, 64);
+}
+
+static bool Ocean_MirrorBegin(IDirect3DDevice9* d) {
+    if (!g_ocMir.on || g_internal) return false;
+    OcMirSaved& s = g_ocMirSaved;
+    d->GetRenderState(D3DRS_CULLMODE, &s.cull);
+    d->GetRenderState(D3DRS_STENCILENABLE, &s.stencil);
+    d->GetRenderState(D3DRS_SCISSORTESTENABLE, &s.scissor);
+    // (ours, whatever the game set meanwhile: its own target or depth-stencil set again (its
+    // multisampled one, the frame's size) would leave the sky box's draws undrawn)
+    IDirect3DSurface9 *rt = 0, *ds = 0, *rt1 = 0;
+    d->GetRenderTarget(0, &rt);
+    d->GetDepthStencilSurface(&ds);
+    d->GetRenderTarget(1, &rt1);
+    if (rt && rt != g_ocBg.rt) o_SetRenderTarget(d, 0, g_ocBg.rt);
+    if (ds != g_ocBg.ds) o_SetDepthStencilSurface(d, g_ocBg.ds);
+    if (rt1) d->SetRenderTarget(1, 0);
+    if (rt) rt->Release();
+    if (ds) ds->Release();
+    if (rt1) rt1->Release();
+    // (the sky seen through the level's portals: each drawn within its portal's stencil mark and
+    // rectangle on the frame, the game's; ours has none (its stencil cleared): the whole sky box)
+    d->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+    d->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+    // (the mirrored view turns each face's winding: none culled (the sky box seen from within it;
+    // its depth keeps what is nearest))
+    d->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+    return true;
+}
+
+static void Ocean_MirrorEnd(IDirect3DDevice9* d) {
+    const OcMirSaved& s = g_ocMirSaved;
+    d->SetRenderState(D3DRS_CULLMODE, s.cull);
+    d->SetRenderState(D3DRS_STENCILENABLE, s.stencil);
+    d->SetRenderState(D3DRS_SCISSORTESTENABLE, s.scissor);
+}
+
+static void OcBgReleaseTargets() {
+    for (int i = 0; i < OC_BG_SLOTS; i++) {
+        if (g_ocBg.slotRt[i]) g_ocBg.slotRt[i]->Release();
+        if (g_ocBg.slotTex[i]) g_ocBg.slotTex[i]->Release();
+        g_ocBg.slotRt[i] = 0;
+        g_ocBg.slotTex[i] = 0;
+        g_ocBg.slotFrame[i] = 0;
+    }
+    if (g_ocBg.ds) g_ocBg.ds->Release();
+    g_ocBg.rt = g_ocBg.ds = 0;
+    g_ocBg.tex = 0;
+    g_ocBg.frame = 0;
+}
+
+// remaster.cpp OnRelease_C: the device's video memory released (a reset, or the device gone)
+static void Ocean_OnRelease() { OcBgReleaseTargets(); }
+
+static bool OcBgMake(IDirect3DDevice9* d) {
+    if (g_ocBg.dev != d) {                       // (a new device: the old one's are gone with it)
+        memset(&g_ocBg, 0, sizeof(g_ocBg));
+        g_ocBg.dev = d;
+    }
+    if (g_ocBg.failed || !g_curRT || g_curRTw < 64 || g_curRTh < 64) return false;
+    D3DSURFACE_DESC rd;
+    if (FAILED(g_curRT->GetDesc(&rd))) return false;
+    const UINT w = std::max(rd.Width / 2, 16u), h = std::max(rd.Height / 2, 16u);
+    if (g_ocBg.slotTex[0] && (g_ocBg.w != w || g_ocBg.h != h || g_ocBg.fmt != rd.Format)) OcBgReleaseTargets();
+    if (g_ocBg.slotTex[0]) return true;
+    g_internal = true;
+    bool ok = SUCCEEDED(d->CreateDepthStencilSurface(w, h, D3DFMT_D24S8, D3DMULTISAMPLE_NONE, 0, TRUE, &g_ocBg.ds, 0));
+    for (int i = 0; ok && i < OC_BG_SLOTS; i++)
+        ok = SUCCEEDED(d->CreateTexture(w, h, 1, D3DUSAGE_RENDERTARGET, rd.Format, D3DPOOL_DEFAULT, &g_ocBg.slotTex[i], 0)) &&
+             SUCCEEDED(g_ocBg.slotTex[i]->GetSurfaceLevel(0, &g_ocBg.slotRt[i]));
+    g_ocBg.tex = g_ocBg.slotTex[0];
+    g_ocBg.rt = g_ocBg.slotRt[0];
+    g_internal = false;
+    if (!ok) {
+        OcBgReleaseTargets();
+        g_ocBg.failed = 1;
+        RLog("ocean: the mirrored sky box's target (%ux%u) not made: the cubemap only in the sea", w, h);
+        return false;
+    }
+    g_ocBg.w = w; g_ocBg.h = h; g_ocBg.fmt = rd.Format;
+    if (!g_ocBg.logged++) RLog("ocean: the sky box mirrored in its sea's plane (%ux%u) for the sea's reflection", w, h);
+    return true;
+}
+
+// the player's view (as reflections.inc's Refl_Site: a viewport's actor, in a view's render mode)
+// drawn into the frame's own size: no other camera of the game's (the lantern's light, a texture's
+// view) the mirrored sky box made from
+static bool OcPlayersView(BYTE* node, BYTE* ri) {
+    BYTE* viewport = *(BYTE**)(node + 4);
+    BYTE* actor = viewport ? *(BYTE**)(viewport + 0x30) : 0;
+    if (!actor) return false;
+    const int rendMap = *(int*)(actor + 0x428);
+    if (rendMap != 5 && rendMap != 0xB && rendMap != 0xC && rendMap != 0x25) return false;
+    BYTE* rdev = *(BYTE**)(ri + 0x1A4);
+    IDirect3DDevice9* d = rdev ? *(IDirect3DDevice9**)(rdev + 0x4D3C) : 0;
+    if (!d) return false;
+    static DWORD s_frame;
+    static UINT s_w, s_h;
+    if (s_frame != g_frameNo || !s_w) {
+        s_frame = g_frameNo;
+        IDirect3DSurface9* bb = 0;
+        D3DSURFACE_DESC sd;
+        if (SUCCEEDED(d->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &bb)) && bb) {
+            if (SUCCEEDED(bb->GetDesc(&sd))) { s_w = sd.Width; s_h = sd.Height; }
+            bb->Release();
+        }
+    }
+    // (the game's scene target may be its own, scaled: the frame's shape, half its size or more)
+    return s_w && s_h && g_curRTw * 2 >= s_w && g_curRTh * 2 >= s_h &&
+           fabsf((float)g_curRTw / std::max(g_curRTh, 1u) - (float)s_w / s_h) < 0.05f;
+}
+
+// once, when both were read in one frame (Ocean_Site, the sea's draw: in either order): the sky
+// box's view and projection x the sea's place = the sea's projection (the mirror built on them)
+static void OcMirrorCheck() {
+    const DWORD fr = g_frameNo ? g_frameNo : 1;
+    if (g_ocMir.check || g_ocMir.seaFrame != fr || g_ocMir.vpFrame != fr) return;
+    float M[16];
+    const float* c = g_ocMir.seaC;
+    OcMul4(g_ocMir.seaW, g_ocMir.vp, M);
+    float err = 0, mag = 0;
+    for (int j = 0; j < 4; j++)
+        for (int k = 0; k < 4; k++) {
+            err = std::max(err, fabsf(M[k * 4 + j] - c[j * 4 + k]));
+            mag = std::max(mag, fabsf(c[j * 4 + k]));
+        }
+    g_ocMir.check = err <= mag * 0.01f + 1e-4f ? 1 : -1;
+    if (g_ocMir.check < 0) RLog("ocean: the sky box's view and projection do not match its sea's draw: no mirror, the cubemap only in the sea");
+}
+
+// at the sky box's sea's draw: the mirror's plane's height in its world kept, and the sea's place
+// and projection for the check (OcMirrorCheck)
+static void OcMirrorSea(IDirect3DDevice9* d, const float ow[12], float planeZ) {
+    g_ocMir.seaZ = planeZ;
+    g_ocMir.seaOk = 1;
+    if (g_ocMir.check) return;
+    const float W[16] = {ow[0], ow[4], ow[8], 0, ow[1], ow[5], ow[9], 0, ow[2], ow[6], ow[10], 0, ow[3], ow[7], ow[11], 1};
+    memcpy(g_ocMir.seaW, W, sizeof W);
+    d->GetVertexShaderConstantF(8, g_ocMir.seaC, 4);   // (c8 + j: the projection's column j)
+    g_ocMir.seaFrame = g_frameNo ? g_frameNo : 1;
+    OcMirrorCheck();                             // (the sea drawn in the sky's pass 1: after Ocean_Site)
+}
+
+// reflections.inc ReflSiteThunk: the level is about to draw its surfaces (as Refl_Site): the sky box
+// mirrored into ours, once a frame
+extern "C" void __cdecl Ocean_Site(BYTE* node, BYTE* ri, BYTE* list, int flag) {
+    if (!g_cfg.ocean || g_internal || g_rf.busy || Refl_Drawing() || g_lpPumping) return;
+    if (!node || !ri || !list || *(DWORD*)node != VA(RF_VT_CAMERA) || !*(void**)(list + 0x868)) return;
+    if (((RfCastFn)VA(RF_FUNC_CUBECAST))(*(void**)(node + 0x224))) return;   // (a cubemap being captured)
+    BYTE* sky = **(BYTE***)(list + 0x868);       // (the first sky node: {node, next})
+    if (!sky || !OcPlayersView(node, ri)) return;
+    g_ocEyeZ = *(const float*)(node + 0x1CC + 8);   // (the camera's origin in the world)
+    g_ocEyeFrame = g_frameNo ? g_frameNo : 1;
+    // the sky box's view x projection, for the check (the sea drawn in the sky's pass 2: before here)
+    if (!g_ocMir.check) {
+        OcMul4((const float*)(sky + 0x0C), (const float*)(sky + 0x8C), g_ocMir.vp);
+        g_ocMir.vpFrame = g_frameNo ? g_frameNo : 1;
+        OcMirrorCheck();
+    }
+    if (!g_ocBg.want || g_frameNo - g_ocBg.want > 8 || g_ocBg.frame == g_frameNo) return;
+    if (!g_ocMir.seaOk || g_ocMir.check <= 0) return;
+    BYTE* rdev = *(BYTE**)(ri + 0x1A4);
+    IDirect3DDevice9* d = rdev ? *(IDirect3DDevice9**)(rdev + 0x4D3C) : 0;
+    if (!d || !OcBgMake(d)) return;
+    const float zs = g_ocMir.seaZ;
+    // the sky nodes (the sky box seen through each of the level's sky portals: each its own view and
+    // projection, drawn by the game within its portal's stencil mark): grouped by their view, each
+    // group mirrored into a slot of its own; the seas find theirs by their own draw's view
+    // (OcDrawGrid)
+    struct Entry { BYTE* node; Entry* next; };
+    Entry** head = (Entry**)(list + 0x868);
+    Entry* const first = *head;
+    Entry ent[8];
+    int groupOf[8], nn = 0, ng = 0;
+    float gvp[OC_BG_SLOTS][16];
+    for (Entry* e = first; e && nn < 8; e = e->next) {
+        if (!e->node) continue;
+        float vp[16];
+        OcMul4((const float*)(e->node + 0x0C), (const float*)(e->node + 0x8C), vp);
+        int g = -1;
+        for (int k = 0; k < ng && g < 0; k++) {
+            float err = 0, mag = 0;
+            for (int q = 0; q < 16; q++) { err = std::max(err, fabsf(vp[q] - gvp[k][q])); mag = std::max(mag, fabsf(vp[q])); }
+            if (err <= mag * 1e-4f) g = k;
+        }
+        if (g < 0) {
+            if (ng == OC_BG_SLOTS) continue;     // (more views than slots: theirs left out)
+            g = ng++;
+            memcpy(gvp[g], vp, sizeof vp);
+        }
+        ent[nn].node = e->node;
+        groupOf[nn++] = g;
+    }
+    RfSaved sv;
+    static float s_saved[8][32];
+    for (int g = 0; g < ng; g++) {
+        // this view's nodes alone in the list while drawn, each with its camera mirrored
+        Entry* h0 = 0;
+        for (int k = nn - 1; k >= 0; k--)
+            if (groupOf[k] == g) { ent[k].next = h0; h0 = &ent[k]; }
+        if (!h0) continue;
+        for (int k = 0; k < nn; k++)
+            if (groupOf[k] == g) OcMirrorCamera(ent[k].node, zs, s_saved[k]);
+        g_ocBg.tex = g_ocBg.slotTex[g];
+        g_ocBg.rt = g_ocBg.slotRt[g];
+        *head = h0;
+        ReflBegin(d, sv, g_ocBg.rt, g_ocBg.ds, g_ocBg.w, g_ocBg.h);
+        g_ocMir.on = 1;
+        Refl_SkyPass2(ri, list, flag);           // (pass 2, as the camera's)
+        void** vt = *(void***)ri;
+        ((RfRiIntFn)vt[0x110 / 4])(ri, 0);       // (pass 1, as the level draw calls it after its surfaces)
+        ((RfRiIntFn)vt[0x4C / 4])(ri, 0);
+        ((RfSkyFn)VA(RF_FUNC_SKY))(list, ri, 1, flag);
+        g_ocMir.on = 0;
+        ReflEnd(d, sv);
+        *head = first;
+        for (int k = 0; k < nn; k++)
+            if (groupOf[k] == g) OcMirrorCameraBack(ent[k].node, s_saved[k]);
+        memcpy(g_ocBg.slotVp[g], gvp[g], sizeof gvp[g]);   // (the view, unmirrored: the seas' points into it)
+        g_ocBg.slotFrame[g] = g_frameNo ? g_frameNo : 1;
+    }
+    *head = first;
+    for (int g = ng; g < OC_BG_SLOTS; g++) g_ocBg.slotFrame[g] = 0;
+    g_ocBg.tex = g_ocBg.slotTex[0];
+    g_ocBg.rt = g_ocBg.slotRt[0];
+    if (ng) g_ocBg.frame = g_frameNo ? g_frameNo : 1;
 }
 
 // The sea drawn by ours with the game's matrices of its draw (the environment map pass: its
@@ -1002,6 +1621,17 @@ static bool OcDrawGrid(IDirect3DDevice9* d, OcRect& rc) {
     const bool world = !rc.sky;
     const float upm = rc.upm;
     const float amp = (world ? 0.45f : 1.0f) * sea.amp;
+    const float skyFade = world ? sea.worldFade : sea.skyFade;   // (where the waves fade out: m)
+    // within a circle (its mesh read: OcFoot): as far as its rim's top is seen from the eye (the eye's
+    // height over it in the object's units, the rim's over its middle), level at its middle's height
+    const bool circle = sea.circle && rc.circR > 0;
+    float circR = 0;
+    if (circle) {
+        const float H = oeye[2] - rc.z, dz = rc.circZ - rc.z;
+        circR = H > 1e-3f ? std::min(rc.circR * H / std::max(H - dz, H * 0.05f), rc.circR * 20) : rc.circR;
+        g_ocCircleFrame = g_frameNo ? g_frameNo : 1;
+        if (world && !Refl_Drawing()) { g_ocWorldSeaZ = planeZ; g_ocWorldUpm = upm; }
+    }
     const float S0 = OC_S0, S1 = OC_S1;
     // the sky's light (its cubemap's)
     OcSky sky = {{0.1f, 0.1f, 0.12f}, {0.05f, 0.05f, 0.06f}, {0, 0, 0}, {0, 0, 1}, 0, {0, 0, 0}};
@@ -1082,14 +1712,81 @@ static bool OcDrawGrid(IDirect3DDevice9* d, OcRect& rc) {
         wturn[0] = cosf(a);
         wturn[1] = sinf(a);
     }
-    const bool planar = world && fabsf(eye[2] - g_rf.eyeZ) < 1.0f && !Refl_Drawing();
+    // (the planar reflection: only where the game drew the sea with the reflections' own shader,
+    // their constants set for it)
+    const bool planar = world && g_curPS && g_rfShaders.count(g_curPS) && fabsf(eye[2] - g_rf.eyeZ) < 1.0f && !Refl_Drawing();
+    // the mirrored sky box (drawn this frame before the level's surfaces), for a sea within a circle
+    // only (Lighthouse's: its sky box's backdrop; the other seas keep their cubemap): a sky box's sea's
+    // height kept for it (and its view checked); read by the seas where they are on the screen
+    if (sea.circle && !Refl_Drawing()) {
+        g_ocBg.want = g_frameNo ? g_frameNo : 1;
+        if (!world) {
+            // (a sea within a circle: its rim, raised, is the horizon seen (what lies lower behind it
+            // hidden); mirrored halfway up to its top (at its middle's height: what the rim hides
+            // mirrored too, the reflection under the horizon seen; at its top: the mountains' feet
+            // cut away), below the eye)
+            float mz = planeZ;
+            if (circle && rc.circZ > rc.z) {
+                const float rimZ = ow[8] * cx + ow[9] * cy + ow[10] * rc.circZ + ow[11];
+                mz = std::min(planeZ + 0.5f * (rimZ - planeZ), planeZ + 0.8f * (eye[2] - planeZ));
+                mz = std::max(mz, planeZ);
+            }
+            OcMirrorSea(d, ow, mz);
+        }
+    }
+    // (this frame's, drawn at Ocean_Site; a frame or more may pass with none: the last kept, the sky
+    // box's sea's points into it as it was drawn)
+    const DWORD fr = g_frameNo ? g_frameNo : 1;
+    const bool mirOn = sea.circle && g_ocBg.tex && g_ocBg.frame && fr - g_ocBg.frame <= 8 && g_ocMir.check > 0 && !Refl_Drawing();
+    // (the sky box's sea: its world's points into the image, no inverse taken; the world's sea
+    // (drawn after Ocean_Site: the frame's own image): its clip space as the image's)
+    float mr[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1};   // (the columns x, y, w)
+    const float mrw = !world ? 1.0f : 0.0f;
+    IDirect3DTexture9* mirTex = g_ocBg.slotTex[0];
+    const float* V = g_ocBg.slotVp[0];
+    if (mirOn && !world) {
+        // (this draw's view: the sea's place out of its projection (c8 - c11 = its place x the view);
+        // the slot drawn with the nearest)
+        const float W[16] = {ow[0], ow[4], ow[8], 0, ow[1], ow[5], ow[9], 0, ow[2], ow[6], ow[10], 0, ow[3], ow[7], ow[11], 1};
+        float Wi[16], C[16], cc[16], vpSea[16];
+        d->GetVertexShaderConstantF(8, cc, 4);
+        for (int jj = 0; jj < 4; jj++)
+            for (int kk = 0; kk < 4; kk++) C[kk * 4 + jj] = cc[jj * 4 + kk];
+        if (OcInv4(W, Wi)) {
+            OcMul4(Wi, C, vpSea);
+            float best = 1e30f;
+            int bi = -1;
+            for (int k = 0; k < OC_BG_SLOTS; k++) {
+                if (!g_ocBg.slotFrame[k] || fr - g_ocBg.slotFrame[k] > 8) continue;
+                float err = 0, mag = 0;
+                for (int q = 0; q < 16; q++) {
+                    err = std::max(err, fabsf(vpSea[q] - g_ocBg.slotVp[k][q]));
+                    mag = std::max(mag, fabsf(vpSea[q]));
+                }
+                err /= std::max(mag, 1e-6f);
+                if (err < best) { best = err; bi = k; }
+            }
+            if (bi >= 0) { mirTex = g_ocBg.slotTex[bi]; V = g_ocBg.slotVp[bi]; }
+        }
+    }
+    if (mirOn && !world) {
+        for (int k = 0; k < 4; k++) {
+            mr[k] = V[k * 4 + 0];
+            mr[4 + k] = V[k * 4 + 1];
+            mr[8 + k] = V[k * 4 + 3];
+        }
+    }
     const float vc[OC_VNC * 4] = {
         wo[0], wo[1], wo[2], wo[3], wo[4], wo[5], wo[6], wo[7], wo[8], wo[9], wo[10], wo[11],
         rc.x0, rc.x1, rc.y0, rc.y1,
-        rc.z, upm / std::max(scale, 1e-6f), upm, std::max(rc.x1 - rc.x0, rc.y1 - rc.y0) * 0.08f,
+        rc.z, upm / std::max(scale, 1e-6f), upm, std::max(rc.x1 - rc.x0, rc.y1 - rc.y0) * (skyFade > 0 ? 0.2f : 0.08f),
         1 / S0, 1 / S1, g_oc.dispFmt != D3DFMT_UNKNOWN ? amp : 0.0f, 0,
-        600.0f, 1 / 600.0f, 60.0f, 1 / 80.0f,
+        skyFade > 0 ? skyFade : 600.0f, skyFade > 0 ? 1 / (skyFade * 2) : 1 / 600.0f,
+        skyFade > 0 ? skyFade * 0.5f : 60.0f, skyFade > 0 ? 1 / skyFade : 1 / 80.0f,
         OC_N / S0, OC_N / S1, wturn[0], wturn[1],
+        circle ? (rc.x0 + rc.x1) * 0.5f : 0.0f, circle ? (rc.y0 + rc.y1) * 0.5f : 0.0f, circle ? 1.0f : 0.0f, circR,
+        mr[0], mr[1], mr[2], mr[3], mr[4], mr[5], mr[6], mr[7], mr[8], mr[9], mr[10], mr[11],
+        mrw, 0, 0, 0,
     };
     const float Hs = 4.0f * 1.0f * amp;          // (the sea's rms height x 4)
     const float pc[OC_PNC * 4] = {
@@ -1099,12 +1796,14 @@ static bool OcDrawGrid(IDirect3DDevice9* d, OcRect& rc) {
         amb[0], amb[1], amb[2], 0.6f,
         sea.tint[0], sea.tint[1], sea.tint[2], 0.5f,
         1 / upm, 1 / std::max(Hs, 0.05f), 0.008f, 0.0000035f,
-        1.4f, 0.8f, 0.04f, 0.12f,
+        1.4f, 0.8f * sea.foam, 0.04f * sea.foam, 0.12f,
         sea.bright, skyGain, g_ocOpacity, planar ? 1.0f : 0.0f,
         wind[0], wind[1], 0.03f, 450.0f,
         S0, 0.0002f, turn[0], turn[1],
         wturn[0], wturn[1], (float)fmod(g_oc.t, 256.0) * 0.5625f, 0,   // (the lace drifting with the waves: 144 m a loop, whole tiles of both)
         lb[0], lb[1], lb[2], 0,
+        skyFade > 0 && circle ? 1 / (std::max(rc.x1 - rc.x0, rc.y1 - rc.y0) * 0.05f) : 0.0f, 0, 0, 0,
+        mirOn ? 1.0f : 0.0f, 0.012f, 0.5f / std::max(g_ocBg.w, 1u), 0.5f / std::max(g_ocBg.h, 1u),
     };
     OcSaved s;
     OcSave(d, s);
@@ -1120,6 +1819,13 @@ static bool OcDrawGrid(IDirect3DDevice9* d, OcRect& rc) {
     OcSampler(d, OC_PS_LACE, g_oc.lace, true);
     OcSampler(d, OC_VS_S0, g_oc.dispFmt != D3DFMT_UNKNOWN ? g_oc.disp[0] : 0, false);
     OcSampler(d, OC_VS_S1, g_oc.dispFmt != D3DFMT_UNKNOWN ? g_oc.disp[1] : 0, false);
+    o_SetTexture(d, OC_PS_BG, mirOn ? mirTex : 0);
+    d->SetSamplerState(OC_PS_BG, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+    d->SetSamplerState(OC_PS_BG, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+    d->SetSamplerState(OC_PS_BG, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
+    d->SetSamplerState(OC_PS_BG, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
+    d->SetSamplerState(OC_PS_BG, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+    d->SetSamplerState(OC_PS_BG, D3DSAMP_SRGBTEXTURE, FALSE);
     // (blended by its opacity; the frame's alpha, the game's glow mask, cleared: nothing under the sea
     // glowing through it. No depth written, as the game's sea: its rings drawn far to near, and the
     // foam and wakes drawn on it later not cut by its crests)
@@ -1142,28 +1848,84 @@ static bool OcDrawGrid(IDirect3DDevice9* d, OcRect& rc) {
     return SUCCEEDED(hr);
 }
 
+// glow_fix.inc H_CreatePS: a pixel shader reading a cubemap at s3 (the game's environment map pass;
+// its variants the reflections do not read too: Lighthouse's world sea's)
+static void Ocean_OnCreatePS(void* p, const DWORD* f) {
+    bool cube = false;
+    if (f && (f[0] >> 16) == 0xFFFF && ((f[0] >> 8) & 0xFF) >= 2) {
+        int at = 1;
+        for (int guard = 0; guard < 8192; guard++) {
+            const DWORD tok = f[at], op = tok & 0xFFFF;
+            if (tok == 0x0000FFFF) break;
+            if (op == 0xFFFE) { at += 1 + ((tok >> 16) & 0x7FFF); continue; }   // (a comment)
+            const DWORD len = (tok >> 24) & 0xF;
+            if (op == 31 && len >= 2) {                                      // dcl_cube s3
+                const DWORD r = f[at + 2];
+                if ((((r >> 28) & 7) | ((r >> 8) & 0x18)) == 10 && (r & 0x7FF) == 3 && ((f[at + 1] >> 27) & 0xF) == 3) cube = true;
+            }
+            at += 1 + len;
+        }
+    }
+    if (cube) g_ocCubePS.insert(p);
+    else g_ocCubePS.erase(p);
+}
+
+// the drawn mesh of the sea's material (its own: the material's may be a world's sea and a sky box's)
+static OcMatState* OcMeshState(IDirect3DDevice9* d, INT base, UINT minIdx, UINT nv) {
+    IDirect3DVertexBuffer9* vb = 0;
+    UINT off = 0, stride = 0;
+    if (FAILED(d->GetStreamSource(0, &vb, &off, &stride)) || !vb) return 0;
+    vb->Release();                               // (its address only)
+    const UINT64 draw = (UINT64)(UINT)base << 40 | (UINT64)minIdx << 20 | nv;
+    auto it = g_ocMats.find({g_ocMatPtr, {(void*)vb, draw}});
+    if (it == g_ocMats.end()) it = g_ocMats.insert({{g_ocMatPtr, {(void*)vb, draw}}, OcMatState{-1, 0, 0, 0, 0, nv, 0}}).first;
+    OcMatState& st = it->second;
+    if (st.call != g_ocCall) {                   // (its first draw in this material draw)
+        st.call = g_ocCall;
+        st.skipped = st.drawn = st.env = 0;
+        g_ocTouched.push_back(&st);
+    }
+    return &st;
+}
+
 // glow_fix.inc H_DrawIndexedPrimitive: a draw of the sea's material. Its environment map pass:
 // the sea drawn by ours in its place (true: the game's draw left out); its base pass: left out once
-// ours has drawn this material's sea.
-static bool Ocean_Draw(IDirect3DDevice9* d, INT base, UINT minIdx, UINT nv) {
+// ours has drawn this mesh's sea.
+static bool Ocean_Draw(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT si, UINT pc) {
     // (the reflections' views: the game's sea, as drawn there (its environment map pass maybe not ours
-    // to read), this material's choice left as it is)
-    if (!g_ocSea || g_internal || !g_ocMatPtr || Refl_Drawing()) return false;
-    auto it = g_ocMats.find(g_ocMatPtr);
-    if (it == g_ocMats.end()) return false;
-    OcMatState& st = it->second;
-    if (!g_curPS || !g_rfShaders.count(g_curPS)) {
-        if (st.ours != 1) return false;
-        st.skipped = 1;
+    // to read), this mesh's choice left as it is)
+    if (g_ocMir.on && g_ocSea) return true;      // (the mirrored sky box: its sea left out)
+    if (!g_ocSea || g_internal || !g_ocMatPtr || !g_ocCall || Refl_Drawing()) return false;
+    OcMatState* st = OcMeshState(d, base, minIdx, nv);
+    if (!st) return false;
+    // (the environment map pass: the reflections' shader; for a sea within a circle (Lighthouse's
+    // world sea: a variant the reflections do not patch) a shader reading a cubemap at s3 too)
+    if (!g_curPS || (!g_rfShaders.count(g_curPS) && !(OC_NAMES[g_ocSea - 1].circle && g_ocCubePS.count(g_curPS)))) {
+        // (a mesh with no environment map pass, over a sea of ours within a circle: left out while that
+        // is drawn)
+        // (Lighthouse's darker square by the lantern, seen from high up; at the sea's own level (the
+        // beach) the game's, with its waves on the shore, kept)
+        const bool high = g_ocWorldUpm > 0 && g_ocEyeFrame && g_frameNo - g_ocEyeFrame <= 2 &&
+                          g_ocEyeZ - g_ocWorldSeaZ > 10.0f * g_ocWorldUpm;
+        if (st->noEnv && OC_NAMES[g_ocSea - 1].under && high && g_ocCircleFrame && g_frameNo - g_ocCircleFrame <= 2) {
+            st->skipped = st->drawn = 1;
+            static int s_logged;
+            if (!s_logged++) RLog("ocean: %ls: left out over the sea of ours (first time)", OC_NAMES[g_ocSea - 1].name);
+            return true;
+        }
+        if (st->ours != 1) return false;         // (its base pass: left out while ours draws its environment map pass)
+        st->skipped = 1;
         return true;
     }
+    st->env = 1;
     OcRect* rc = OcEnsure(d) ? OcBounds(d, base, minIdx, nv) : 0;
-    if (!rc) { st.ours = 0; return false; }
+    if (!rc) { st->ours = 0; return false; }
     OcTakeFrame(d);
     if (!g_oc.ready) return false;               // (the waves' first step not taken yet: the game's sea meanwhile)
-    if (!OcDrawGrid(d, *rc)) { st.ours = 0; return false; }
-    st.ours = 1;
-    st.drawn = 1;
+    if (!rc->footTried && OC_NAMES[g_ocSea - 1].circle) OcFoot(d, *rc, t, base, minIdx, nv, si, pc);   // (its circle)
+    if (!OcDrawGrid(d, *rc)) { st->ours = 0; return false; }
+    st->ours = 1;
+    st->drawn = 1;
     return true;
 }
 

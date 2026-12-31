@@ -66,7 +66,10 @@ static bool Refl_ProbeBegin(IDirect3DDevice9* d);
 static void Refl_OnDraw(IDirect3DDevice9* d);
 static void Refl_ProbeEnd(IDirect3DDevice9* d);
 // ocean.inc: the sea drawn by ours in place of the game's; the caustics' texture swapped for ours
-static bool Ocean_Draw(IDirect3DDevice9* d, INT base, UINT minIdx, UINT nv);
+static bool Ocean_Draw(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT si, UINT pc);
+static bool Ocean_MirrorBegin(IDirect3DDevice9* d);   // (ocean.inc: the mirrored sky box's draws)
+static void Ocean_MirrorEnd(IDirect3DDevice9* d);
+static void Ocean_OnCreatePS(void* p, const DWORD* f);
 static IDirect3DBaseTexture9* Ocean_MapTex(IDirect3DDevice9* d, IDirect3DBaseTexture9* t);
 static void Dof_OnDraw();   // dof.inc: the draws a depth-stencil of ours is drawn with
 
@@ -692,7 +695,9 @@ static HRESULT MoonDraw(IDirect3DDevice9* d, F draw) {
 static HRESULT __stdcall H_DrawPrimitive(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT s, UINT c) {
     Refl_OnDraw(d);           // (reflections.inc: the materials' gloss)
     if (!g_internal) Dof_OnDraw();   // (dof.inc: the depth-stencils of ours drawn with)
+    const bool mir = Ocean_MirrorBegin(d);
     const HRESULT hr = MoonDraw(d, [&] { return GlowDraw(d, c, [&] { return o_DrawPrimitive(d, t, s, c); }); });
+    if (mir) Ocean_MirrorEnd(d);
     if (g_psSmokeDraw && !g_internal) SmokeMirror(d, [&] { o_DrawPrimitive(d, t, s, c); });
     if (Refl_ProbeBegin(d)) { o_DrawPrimitive(d, t, s, c); Refl_ProbeEnd(d); }   // (reflections.inc: the planes)
     return hr;
@@ -703,9 +708,11 @@ static HRESULT __stdcall H_DrawIndexedPrimitive(IDirect3DDevice9* d, D3DPRIMITIV
     Refl_OnDraw(d);           // (reflections.inc: the materials' gloss)
     if (!g_internal) Dof_OnDraw();   // (dof.inc: the depth-stencils of ours drawn with)
     const bool suit = Suit_BeginDraw(d);   // (shoulder_light.inc: the goggles colour)
-    const bool ocean = !suit && Ocean_Draw(d, b, mi, nv);   // (ocean.inc: the sea drawn by ours in its place)
+    const bool ocean = !suit && Ocean_Draw(d, t, b, mi, nv, si, pc);   // (ocean.inc: the sea drawn by ours in its place)
+    const bool mir = !ocean && Ocean_MirrorBegin(d);
     const HRESULT hr = ocean ? D3D_OK :
         MoonDraw(d, [&] { return GlowDraw(d, pc, [&] { return o_DrawIndexedPrimitive(d, t, b, mi, nv, si, pc); }); });
+    if (mir) Ocean_MirrorEnd(d);
     if (suit) Suit_EndDraw(d);
     if (!ocean && g_psSmokeDraw && !g_internal) SmokeMirror(d, [&] { o_DrawIndexedPrimitive(d, t, b, mi, nv, si, pc); });
     if (Refl_ProbeBegin(d)) { o_DrawIndexedPrimitive(d, t, b, mi, nv, si, pc); Refl_ProbeEnd(d); }   // (reflections.inc: the planes)
@@ -714,7 +721,9 @@ static HRESULT __stdcall H_DrawIndexedPrimitive(IDirect3DDevice9* d, D3DPRIMITIV
 
 static HRESULT __stdcall H_DrawPrimitiveUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT c, const void* v, UINT st) {
     if (!g_internal) Dof_OnDraw();   // (dof.inc: the depth-stencils of ours drawn with)
+    const bool mir = Ocean_MirrorBegin(d);
     const HRESULT hr = MoonDraw(d, [&] { return GlowDraw(d, c, [&] { return o_DrawPrimitiveUP(d, t, c, v, st); }); });
+    if (mir) Ocean_MirrorEnd(d);
     if (g_psSmokeDraw && !g_internal) SmokeMirror(d, [&] { o_DrawPrimitiveUP(d, t, c, v, st); });
     return hr;
 }
@@ -805,7 +814,10 @@ static HRESULT __stdcall H_SetTexture(IDirect3DDevice9* d, DWORD st, IDirect3DBa
 
 static HRESULT __stdcall H_CreatePS(IDirect3DDevice9* d, const DWORD* f, IDirect3DPixelShader9** p) {
     HRESULT hr = Refl_CreatePS(d, f, p, o_CreatePS);
-    if (SUCCEEDED(hr)) g_psSamplers[*p] = SamplerMask(f);
+    if (SUCCEEDED(hr)) {
+        g_psSamplers[*p] = SamplerMask(f);
+        Ocean_OnCreatePS(*p, f);   // (ocean.inc: the environment map pass's shaders)
+    }
     return hr;
 }
 

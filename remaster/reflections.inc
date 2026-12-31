@@ -1205,6 +1205,12 @@ asm(
     "    pushl %ebx\n"                  // draw list
     "    pushl %esi\n"                  // render interface
     "    pushl %ebp\n"                  // scene node
+    "    call _Ocean_Site\n"            // (ocean.inc: the sky box alone, for the sea's reflection)
+    "    addl $16, %esp\n"
+    "    pushl %edi\n"                  // (again: a cdecl callee may change its arguments)
+    "    pushl %ebx\n"
+    "    pushl %esi\n"
+    "    pushl %ebp\n"
     "    call _Refl_Site\n"
     "    addl $16, %esp\n"
     "    popal\n"

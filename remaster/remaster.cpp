@@ -528,6 +528,7 @@ static void Dof_OnPresent(IDirect3DDevice9* d);
 static void Dof_OnCreateDevice(IDirect3DDevice9* d);
 static void Dof_OnView(void* ctrl);
 static void Refl_Release();            // reflections.inc
+static void Ocean_OnRelease();         // ocean.inc
 static void Dof_AfterPresent(IDirect3DDevice9* d);
 static void Dof_Release(bool keepShaders);
 static int  g_hcActive;   // hardcore.inc: the game in progress was started on HARDCORE (or REALISTIC)
@@ -914,6 +915,7 @@ extern "C" void __stdcall OnRelease_C(BYTE*) {
     Cc_OnRelease(g_srInReset != 0);
     Shoulder_OnDeviceRelease();
     Refl_Release();
+    Ocean_OnRelease();
     Footprints_OnRelease();
     LoadingPump_Release();
     g_builtThisFrame = false;
