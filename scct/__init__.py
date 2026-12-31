@@ -10,7 +10,7 @@ Shared helpers for SCCT UMD, Unreal package, and DARE audio roundtrips.
 
 import sys
 
-__version__ = "2.2.1"
+__version__ = "2.2.2"
 
 
 def _wine_copy2() -> None:
