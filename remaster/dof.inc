@@ -16,7 +16,8 @@
 // The scene's depth: Direct3D 9 shaders can read a depth buffer only as an INTZ texture, and only
 // a single-sampled one. With the game's MSAA on, its multisampled depth is resolved into one at the
 // scene's end, where the driver can (DofResolveDepth: NVIDIA through NvAPI_D3D9_StretchRectEx, AMD /
-// Intel through RESZ; checked on its first use), and the frame is drawn as ever, with its MSAA.
+// Intel through RESZ but AMD's amdxn32.dll; checked on its first use), and the frame is drawn as
+// ever, with its MSAA.
 // Elsewhere (and with MSAA off), for the frames it is drawn in, every depth-stencil surface of the
 // screen's size the game binds is replaced by an INTZ texture of its own (z: the one the scene is
 // drawn with, the blur reads it), and every multisampled render target
@@ -504,7 +505,8 @@ static void DofSampler(IDirect3DDevice9* d, DWORD s, bool linear) {
 }
 
 // How the game's multisampled depth is read on this device (once): NvAPI on NVIDIA, RESZ where the
-// driver has it, else not at all (twins).
+// driver has it, else not at all (twins). AMD's newer Direct3D 9 driver (amdxn32.dll) offers RESZ
+// but crashes in it (AMDXN32.DLL+22BDDB, reading 288h, at the first resolve): not used there.
 static void DofChooseResolve(IDirect3DDevice9* d) {
     g_dof.resolveChecked = 1;
     g_dof.resolve = DOF_RESOLVE_NONE;
@@ -515,6 +517,9 @@ static void DofChooseResolve(IDirect3DDevice9* d) {
     if (SUCCEEDED(d->GetCreationParameters(&cp))) {
         if (SUCCEEDED(d3d->GetAdapterIdentifier(cp.AdapterOrdinal, 0, &id)) && id.VendorId == 0x10DE && DofNvLoad())
             g_dof.resolve = DOF_RESOLVE_NVAPI;
+        else if (GetModuleHandleA("amdxn32.dll"))   // (the driver in use: loaded with the device)
+            RLog("depth of field: AMD's driver amdxn32.dll: no RESZ (it crashes in it), the scene drawn without MSAA "
+                 "while blurred (with SMAA)");
         else if (SUCCEEDED(d3d->CheckDeviceFormat(cp.AdapterOrdinal, cp.DeviceType, D3DFMT_X8R8G8B8, D3DUSAGE_RENDERTARGET,
                                                   D3DRTYPE_SURFACE, DOF_FMT_RESZ)))
             g_dof.resolve = DOF_RESOLVE_RESZ;
