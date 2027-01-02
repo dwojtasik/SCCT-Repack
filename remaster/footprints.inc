@@ -6,10 +6,12 @@
 // ground's material says bLeaveFootStep and the level's FootStepSurfaceToSubTexLink has its
 // surface type), but no level gives them (no table, no texture): none are ever made. Ours:
 //   - a step: a foot planted, watched after every level tick for the players' pawns (co-op: both
-//     agents; their bones posed now) and the NPCs' within FT_FAR of them (FT_PAWNS in all; the
-//     pose they were last drawn in): its toe bone, lifted (moving fast or raised), slows down to
-//     nearly still, on the ground (the game's own footstep calls, EPawn.CurrentFoot, miss steps in
-//     a sprint); printed once the foot lies flat (FT_PLACE_LIE), one print a step (FT_SAME);
+//     agents) and the NPCs nearest them within FT_FAR (FT_PAWNS in all; Displace has over 20
+//     NPCs), their bones posed now (the pose kept from the last frame drawn can be an old one: the
+//     feet held in it, moving along with the pawn, never planted): its toe bone, lifted (moving
+//     fast or raised), slows down to nearly still, on the ground (the game's own footstep calls,
+//     EPawn.CurrentFoot, miss steps in a sprint); printed once the foot lies flat (FT_PLACE_LIE),
+//     one print a step (FT_SAME);
 //   - which ground: the last step's, as the game found it (EPawn.LastMaterial: Core ESurfaceType,
 //     the step's sound and noise go by it): sand, gravel, mud, snow, grass (FtSurface) a print;
 //     any other ground the boots' residue (below), or (Footprints 2, ON WITH HEAT) only a warm
@@ -48,7 +50,8 @@
 // ------------------------------------------------------------------------------------------------
 
 static const int   FT_MAX = 256;             // prints kept (the oldest given up first)
-static const int   FT_PAWNS = 8;             // pawns watched (the game has at most 8 at once: the players first, then the NPCs)
+static const int   FT_PAWNS = 12;            // pawns watched: the players first, then the NPCs nearest them
+static const int   FT_NPCS = 64;             // NPCs within FT_FAR weighed (the nearest watched)
 static const float FT_LIFE = 12.0f;          // seconds a print is seen
 static const float FT_FADE = 5.0f;           // its last seconds: fading out
 static const float FT_LEN = 22.0f;           // a print's size: Sam's boot (units: 52.5 a metre; the ankle 12.5 behind the toe bone)
@@ -218,10 +221,11 @@ static bool FtInWater(void* pawn, int surf) {
 }
 
 // A pawn's foot: its toe and ankle bones (EPawn ToeRightBoneName / ToeLeftBoneName, "B R Foot" /
-// "B L Foot"), posed now; the floor Sam walks on (Pawn.Floor: its normal; through the bottom of
+// "B L Foot"), posed now (the toe's read posing the skeleton, at most once a frame; the ankle's the
+// same pose); the floor Sam walks on (Pawn.Floor: its normal; through the bottom of
 // his collision, Location - CollisionHeight) under the toe. 0: not read, Sam not walking or the
 // floor too steep.
-static int FtReadFoot(void* pawn, int right, FtFoot& ft, int force) {
+static int FtReadFoot(void* pawn, int right, FtFoot& ft) {
     static int s_toeR = -2, s_toeL = -2, s_floor = -2, s_height = -2, s_phys = -2, s_footR, s_footL;
     if (s_toeR == -2) {
         s_toeR = BhPropOffset(pawn, L"ToeRightBoneName", L"NameProperty");
@@ -247,7 +251,7 @@ static int FtReadFoot(void* pawn, int right, FtFoot& ft, int force) {
     const int toe = *(int*)((BYTE*)pawn + (right ? s_toeR : s_toeL));
     FpCoords t, a;
     float loc[3];
-    if (!toe || !FpBone(pawn, toe, t, force) || !FpBone(pawn, right ? s_footR : s_footL, a, 0) || !BhLocation(pawn, loc))
+    if (!toe || !FpBone(pawn, toe, t, 1) || !FpBone(pawn, right ? s_footR : s_footL, a, 0) || !BhLocation(pawn, loc))
         return 0;
     memcpy(ft.toe, t.o, 12);
     memcpy(ft.ankle, a.o, 12);
@@ -348,10 +352,10 @@ static int FtStep(int slot, int right, const FtFoot& ft, FtFootState& st) {
 // it (placed where the foot lies flattest, not where it pushes off on its toes); then it stays;
 // planted again within FT_REPLANT seconds (a foot rolling off), the same step goes on. 'kind': 2
 // footprint ground, 1 any other (warm only), 0 none (water).
-static void FtTrackFoot(void* pawn, int slot, int right, float dt, int kind, int force) {
+static void FtTrackFoot(void* pawn, int slot, int right, float dt, int kind) {
     FtFootState& st = g_ft.pawn[slot].foot[right];
     FtFoot ft;
-    if (!FtReadFoot(pawn, right, ft, force)) {   // (not walking: jumping, climbing; planted again on landing)
+    if (!FtReadFoot(pawn, right, ft)) {   // (not walking: jumping, climbing; planted again on landing)
         st.hasPrev = st.planted = 0;
         return;
     }
@@ -463,28 +467,29 @@ static void Footprints_OnLevelTick(void* level, float dt) {
     }
     void* ctrl = info ? ReadObjectProp(info, L"ControllerList", &s_offList) : 0;
     int found = 0;
-    // the players' pawns (their bones posed now), then the NPCs' near them (the pose they were last
-    // drawn in: not drawn, it stays and leaves no print)
+    // the players' pawns, then the NPCs nearest them
     void* seen[FT_PAWNS] = {};
-    int isPlayer[FT_PAWNS] = {};
     float plLoc[4][3];
     int nPl = 0;
+    struct { void* pawn; float d2; } npc[FT_NPCS];
+    int nNpc = 0;
     for (int pass = 0; pass < 2; pass++) {
         void* c = ctrl;
-        for (int k = 0; c && k < 512 && found < FT_PAWNS; k++) {
+        for (int k = 0; c && k < 512 && (pass ? nNpc < FT_NPCS : found < FT_PAWNS); k++) {
             if (ObjPtrOk(c) && (FtPlayerCtrl(c) ? 1 : 0) == (pass == 0 ? 1 : 0)) {
                 void* pawn = ReadObjectProp(c, L"Pawn", &s_offPawn);
                 float loc[3];
                 if (pawn && ObjPtrOk(pawn) && FpLive(pawn) && FtIsEPawn(pawn) && BhLocation(pawn, loc)) {
-                    bool keep = pass == 0;
-                    for (int j = 0; !keep && j < nPl; j++) {
-                        const float dx = loc[0] - plLoc[j][0], dy = loc[1] - plLoc[j][1], dz = loc[2] - plLoc[j][2];
-                        keep = dx * dx + dy * dy + dz * dz < FT_FAR * FT_FAR;
-                    }
-                    if (keep) {
-                        if (pass == 0 && nPl < 4) memcpy(plLoc[nPl++], loc, 12);
-                        isPlayer[found] = pass == 0;
+                    if (pass == 0) {
+                        if (nPl < 4) memcpy(plLoc[nPl++], loc, 12);
                         seen[found++] = pawn;
+                    } else {
+                        float d2 = FT_FAR * FT_FAR;   // (to the nearest player)
+                        for (int j = 0; j < nPl; j++) {
+                            const float dx = loc[0] - plLoc[j][0], dy = loc[1] - plLoc[j][1], dz = loc[2] - plLoc[j][2];
+                            d2 = std::min(d2, dx * dx + dy * dy + dz * dz);
+                        }
+                        if (d2 < FT_FAR * FT_FAR) npc[nNpc++] = {pawn, d2};
                     }
                 }
             }
@@ -492,6 +497,13 @@ static void Footprints_OnLevelTick(void* level, float dt) {
             if (!next || next == c) break;
             c = next;
         }
+    }
+    while (found < FT_PAWNS && nNpc > 0) {   // (the nearest NPCs)
+        int best = 0;
+        for (int j = 1; j < nNpc; j++)
+            if (npc[j].d2 < npc[best].d2) best = j;
+        seen[found++] = npc[best].pawn;
+        npc[best] = npc[--nNpc];
     }
     for (auto& p : g_ft.pawn) p.seen = 0;
     for (int k = 0; k < found; k++) {   // (each pawn its slot: kept while it is seen)
@@ -514,8 +526,8 @@ static void Footprints_OnLevelTick(void* level, float dt) {
         auto& pw = g_ft.pawn[s];
         if (kind == 0) { pw.wet = 1; pw.dirt = 0; }                          // (in water: wet, washed)
         else if (kind == 2) { pw.dirt = 1; pw.soil = FtSoil(surf); pw.wet = 0; }   // (on soil: its soil)
-        FtTrackFoot(seen[k], s, 0, dt, kind, isPlayer[k]);
-        FtTrackFoot(seen[k], s, 1, dt, kind, isPlayer[k]);
+        FtTrackFoot(seen[k], s, 0, dt, kind);
+        FtTrackFoot(seen[k], s, 1, dt, kind);
     }
     for (auto& p : g_ft.pawn)
         if (!p.seen) p.pawn = 0;
